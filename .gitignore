@@ -26,3 +26,6 @@ Thumbs.db
 
 # Secrets
 .env
+
+# Logs Minecraft (tests JUnit avec bootstrap)
+logs/
