@@ -4,7 +4,7 @@ Seed Atlas garde sa propre liste de Pins par Seed Profile, et cette liste fait f
 
 L'ordre de priorité des adaptateurs :
 
-1. **JourneyMap** : API officielle.
+1. **JourneyMap** : API client officielle v2 (`info.journeymap:journeymap-api-fabric`, sur maven.blamejared.com, `compileOnly`). JourneyMap trouve notre plugin par l'entrypoint `journeymap` du `fabric.mod.json` et lui donne son `IClientAPI`. Chaque Pin devient un Waypoint persistant du mod `seedatlas`, rangé dans un groupe « Seed Atlas ». Le handle est le guid du Waypoint. JourneyMap range ses Waypoints par monde, comme nos Seed Profiles. Le mod JourneyMap lui-même ne sert qu'aux GameTests client.
 2. **Xaero's Minimap / World Map** : pas d'API publique. On passe par le système « third-party waypoints » (26.2+), comme le support Waystones de Xaero lui-même, plutôt que par un set de waypoints dédié : les Waypoints restent hors des sets du joueur et disparaissent avec Seed Atlas. Xaero ne les garde qu'en mémoire, donc Seed Atlas les redonne (`Pins.reexport`) à chaque monde ouvert dans Xaero. Ces internes ARR sont instables : tout accès vit dans le seul paquet `compat.xaero`, et une erreur coupe l'adaptateur pour la session.
 3. **VoxelMap-Updated**, puis **FTB Chunks**.
 
