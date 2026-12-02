@@ -8,6 +8,7 @@
         "fabric-gametest": [
             "dev.zeffut.seedatlas.fabric.gametest.SmokeGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.WorldModelKnownAnswerGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.CrackKnownAnswerGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.prototype.WorldgenPrototypeGameTest"
         ],
         "fabric-client-gametest": [
