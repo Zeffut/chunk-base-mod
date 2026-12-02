@@ -25,7 +25,7 @@ rootProject.name = 'ChunkBase'
 includeBuild('build-logic')
 include('common')
 include('fabric')
+include('neoforge')
 // SeedFinding libraries built from source at SeedcrackerX's commits (ADR-0006, seedfinding/seedfinding-lib.gradle).
 // mc_noise, mc_biome and mc_terrain are only needed to compile mc_feature; they are never shipped.
 ['mc_math', 'mc_seed', 'mc_core', 'mc_noise', 'mc_biome', 'mc_terrain', 'mc_feature'].each { include("seedfinding:${it}") }
-// NeoForge: module not created yet (ADR-0001, Fabric first).

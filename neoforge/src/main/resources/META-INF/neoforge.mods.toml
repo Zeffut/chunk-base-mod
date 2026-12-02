@@ -1,0 +1,49 @@
+modLoader = "javafml"
+loaderVersion = "${neoforge_loader_version_range}"
+license = "${license}"
+issueTrackerURL = "https://github.com/Zeffut/chunk-base-mod/issues"
+
+[[mods]]
+modId = "${mod_id}"
+version = "${version}"
+displayName = "${mod_name}"
+displayURL = "https://github.com/Zeffut/chunk-base-mod"
+iconFile = "assets/${mod_id}/icon.png"
+authors = "${mod_author}"
+credits = "${credits}"
+description = '''${description}'''
+# Client only: never asked of a server, and a server never asks it of the client.
+displayTest = "IGNORE_ALL_VERSION"
+
+# The packet mixin shared with Fabric (common/src/main/resources), its mixins all client-side.
+[[mixins]]
+config = "${mod_id}.mixins.json"
+
+[[dependencies.${mod_id}]]
+modId = "neoforge"
+type = "required"
+versionRange = "[${neoforge_version},)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.${mod_id}]]
+modId = "minecraft"
+type = "required"
+versionRange = "${minecraft_version_range}"
+ordering = "NONE"
+side = "CLIENT"
+
+# Map Mods receiving the Pins as Waypoints when installed (ADR-0004); never required.
+[[dependencies.${mod_id}]]
+modId = "xaerominimap"
+type = "optional"
+versionRange = "[0,)"
+ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.${mod_id}]]
+modId = "journeymap"
+type = "optional"
+versionRange = "[0,)"
+ordering = "NONE"
+side = "CLIENT"

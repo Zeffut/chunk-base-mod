@@ -1,0 +1,125 @@
+plugins {
+    id 'multiloader-loader'
+    id 'net.neoforged.moddev'
+}
+
+repositories {
+    // JourneyMap's client API (ADR-0004), published by TeamJM on BlameJared's Maven.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'BlameJared'
+                url = uri('https://maven.blamejared.com')
+            }
+        }
+        filter {
+            includeGroup('info.journeymap')
+        }
+    }
+    // Xaero's Minimap is published on Modrinth only, whose Maven serves the same files.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = uri('https://api.modrinth.com/maven')
+            }
+        }
+        filter {
+            includeGroup('maven.modrinth')
+        }
+    }
+}
+
+neoForge {
+    version = neoforge_version
+    def at = project(':common').file('src/main/resources/META-INF/accesstransformer.cfg')
+    if (at.exists()) {
+        accessTransformers.from(at.absolutePath)
+    }
+    runs {
+        configureEach {
+            ideName = "NeoForge ${it.name.capitalize()} (${project.path})"
+        }
+        client {
+            client()
+            gameDirectory = file('runs/client')
+        }
+        // Headless check of the shipped jar, without any window: a dedicated server whose mods folder holds the built
+        // jar alone (nested SeedFinding libraries, mods.toml, mixin config). The mod is client-only, so the server
+        // never makes its entry class nor applies its client mixins; this proves NeoForge reads and loads the jar.
+        jarServer {
+            server()
+            loadedMods = []
+            gameDirectory = file('runs/jarServer')
+            programArgument('--nogui')
+        }
+    }
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+    }
+}
+
+dependencies {
+    // SeedFinding libraries used by the Crack in common (ADR-0006), nested in the mod jar (Jar-in-Jar).
+    ['mc_math', 'mc_seed', 'mc_core', 'mc_feature'].each {
+        implementation(project(":seedfinding:${it}"))
+        jarJar(project(":seedfinding:${it}"))
+    }
+    // Only for the signature of Feature#isValidBiome, which common's TrialChambers overrides; never shipped.
+    compileOnly(project(':seedfinding:mc_biome'))
+
+    // Xaero's Minimap and JourneyMap's client API, optional (neoforge.mods.toml `optional`): compiled against, never
+    // shipped (ADR-0004). Their NeoForge builds have the same classes as the Fabric ones, which common's adapters use.
+    // https://api.modrinth.com/maven/maven/modrinth/xaeros-minimap/maven-metadata.xml
+    compileOnly("maven.modrinth:xaeros-minimap:${xaeros_minimap_neoforge_version}")
+    // https://maven.blamejared.com/info/journeymap/journeymap-api-neoforge/maven-metadata.xml
+    compileOnly("info.journeymap:journeymap-api-neoforge:${journeymap_api_version}") { transitive = false }
+}
+
+// Clients started by Gradle are muted: master volume 0 in their options.txt (as on Fabric). The rest of the file is
+// kept; the game writes its defaults around this line on first start.
+def muteGameSound = { File options ->
+    options.parentFile.mkdirs()
+    def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('soundCategory_master:') } : []
+    lines << 'soundCategory_master:0.0'
+    options.write(lines.join('\n') + '\n', 'UTF-8')
+}
+tasks.matching { it.name == 'runClient' }.configureEach {
+    doFirst { muteGameSound(file('runs/client/options.txt')) }
+}
+tasks.matching { it.name == 'runJarServer' }.configureEach { task ->
+    task.dependsOn(tasks.named('jar'))
+    task.doFirst {
+        def dir = file('runs/jarServer')
+        delete(fileTree(dir: new File(dir, 'mods'), include: '*.jar'))
+        delete(new File(dir, 'world'))
+        copy {
+            from(tasks.named('jar').get().archiveFile)
+            into(new File(dir, 'mods'))
+        }
+        new File(dir, 'eula.txt').text = 'eula=true\n'
+        // Port 0: any free port, so the check never clashes with another server on the machine.
+        new File(dir, 'server.properties').text = 'server-port=0\nonline-mode=false\n'
+    }
+}
+
+// Implement mcgradleconventions loader attribute
+def loaderAttribute = Attribute.of('io.github.mcgradleconventions.loader', String)
+['apiElements', 'runtimeElements', 'sourcesElements'].each { variant ->
+    configurations.named(variant) {
+        attributes {
+            attribute(loaderAttribute, 'neoforge')
+        }
+    }
+}
+sourceSets.configureEach {
+    [it.compileClasspathConfigurationName, it.runtimeClasspathConfigurationName].each { variant ->
+        configurations.named(variant) {
+            attributes {
+                attribute(loaderAttribute, 'neoforge')
+            }
+        }
+    }
+}
