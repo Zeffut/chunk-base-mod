@@ -13,8 +13,9 @@ Mod client Minecraft Java : retrouve la World Seed en jouant, affiche une Seed M
 Versions exactes dans `gradle.properties`, `build.gradle` (plugins) et `gradle/wrapper/gradle-wrapper.properties`.
 
 - Build complet (compile, tests JUnit **et** GameTests) : `./gradlew build`
-- Tests unitaires JUnit 5 (`common/src/test`) : `./gradlew test`
+- Tests unitaires JUnit 5 (`common/src/test`) : `./gradlew test`. Minecraft vanilla est sur leur classpath : `SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();` suffit pour tester le World Model ou la Seed Map.
 - GameTests seuls (serveur headless, génération vanilla réelle) : `./gradlew :fabric:runGameTest`. Sources dans `fabric/src/gametest/` (mod `seedatlas-gametest`, entrypoint `fabric-gametest`, méthodes `@GameTest public void x(GameTestHelper)`). Logs : `fabric/build/run/gameTest/logs/latest.log`.
+- GameTests client (hors `build`, ouvre une fenêtre de jeu, pilote la Seed Map : monde solo, touche, pan, zoom, multijoueur) : `./gradlew :fabric:runClientGameTest`. Entrypoint `fabric-client-gametest`, captures dans `fabric/build/run/clientGameTest/screenshots/`.
 - Client de dev : `./gradlew :fabric:runClient` (logs : `fabric/runs/client/logs/latest.log`).
 
 ## Règles
