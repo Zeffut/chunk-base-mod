@@ -49,6 +49,8 @@ public final class CrackSession implements AutoCloseable {
     private final Consumer<List<Long>> seedCandidates;
     private final Executor io;
     private final int workerThreads;
+    /** Seed Resolution's biome Observations, for the upper bits without a Hashed Seed (ticket 19); null without. */
+    private final BiomeCheck biomeCheck;
 
     // Guarded by this.
     private final Set<StructureObservation> observations = new LinkedHashSet<>();
@@ -66,7 +68,8 @@ public final class CrackSession implements AutoCloseable {
     private CrackState announced = CrackState.NEED_MORE_DATA;
 
     private CrackSession(PlayedWorld world, SeedProfiles profiles, Consumer<List<Long>> seedCandidates, Executor io,
-                         int workerThreads) {
+                         int workerThreads, BiomeCheck biomeCheck) {
+        this.biomeCheck = biomeCheck;
         this.world = world;
         this.profiles = profiles;
         this.seedCandidates = seedCandidates;
@@ -86,7 +89,16 @@ public final class CrackSession implements AutoCloseable {
     /** As {@link #open(PlayedWorld, SeedProfiles, Consumer, Executor)}, the Crack computing on {@code workerThreads}. */
     public static CrackSession open(PlayedWorld world, SeedProfiles profiles, Consumer<List<Long>> seedCandidates, Executor io,
                                     int workerThreads) {
-        CrackSession session = new CrackSession(world, profiles, seedCandidates, io, workerThreads);
+        return open(world, profiles, seedCandidates, io, workerThreads, null);
+    }
+
+    /**
+     * As {@link #open(PlayedWorld, SeedProfiles, Consumer, Executor, int)}, falling back on {@code biomeCheck} (Seed
+     * Resolution's biome Observations) for the upper 16 bits when the Hashed Seed is spoofed or missing (ticket 19).
+     */
+    public static CrackSession open(PlayedWorld world, SeedProfiles profiles, Consumer<List<Long>> seedCandidates, Executor io,
+                                    int workerThreads, BiomeCheck biomeCheck) {
+        CrackSession session = new CrackSession(world, profiles, seedCandidates, io, workerThreads, biomeCheck);
         SeedProfiles.StoredCrack stored = profiles.crack(world);
         synchronized (session) {
             session.observations.addAll(stored.observations());
@@ -158,6 +170,13 @@ public final class CrackSession implements AutoCloseable {
         this.hashedSeed = OptionalLong.of(hashedSeed);
         if (crack != null) {
             crack.hashedSeed(hashedSeed);
+        }
+    }
+
+    /** The biome Observations changed (a new biome was seen): a biome check that waits for them goes on. */
+    public synchronized void biomesChanged() {
+        if (crack != null) {
+            crack.biomesChanged();
         }
     }
 
@@ -237,10 +256,11 @@ public final class CrackSession implements AutoCloseable {
         return switch (progress.state()) {
             case FOUND -> CrackStatus.Hint.DONE;
             case FAILED -> CrackStatus.Hint.RESET;
-            case RUNNING, CANCELLED -> CrackStatus.Hint.COMPUTING;
+            case RUNNING, CANCELLED -> progress.biomeCheckRunning() ? CrackStatus.Hint.BIOME_CHECK : CrackStatus.Hint.COMPUTING;
             case NEED_MORE_DATA -> !progress.enoughBits()
                 ? progress.pillarsSeen() ? CrackStatus.Hint.FIND_ANY_STRUCTURES : CrackStatus.Hint.FIND_STRUCTURES
                 : progress.structureSeedCandidates() > Crack.MAX_STRUCTURE_SEEDS_FOR_HASH ? CrackStatus.Hint.KEEP_COLLECTING
+                : progress.structureSeedCandidates() > 0 && biomeCheck != null ? CrackStatus.Hint.FIND_BIOMES
                 : progress.structureSeedCandidates() > 0 && hashedSeed.isEmpty() ? CrackStatus.Hint.WAIT_HASHED_SEED
                 : CrackStatus.Hint.COMPUTING;
         };
@@ -264,7 +284,7 @@ public final class CrackSession implements AutoCloseable {
     }
 
     private void startCrack() {
-        crack = Crack.start(seedCandidates, workerThreads);
+        crack = biomeCheck != null ? Crack.start(seedCandidates, workerThreads, biomeCheck) : Crack.start(seedCandidates, workerThreads);
         observations.forEach(crack::observe);
         if (pillars != null) {
             crack.observe(pillars);

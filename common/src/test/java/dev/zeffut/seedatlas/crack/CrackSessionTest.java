@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas.crack;
 
 import dev.zeffut.seedatlas.seed.PlayedWorld;
 import dev.zeffut.seedatlas.seed.SeedProfiles;
+import dev.zeffut.seedatlas.seed.SeedResolution;
 import dev.zeffut.seedatlas.world.VanillaWorldgen;
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.Registries;
@@ -256,6 +257,28 @@ class CrackSessionTest {
         session.hashedSeed(BiomeManager.obfuscateSeed(SEED));
         await(session, () -> state(session) == CrackState.FOUND);
         assertEquals(CrackStatus.Hint.DONE, session.status().hint());
+    }
+
+    @Test
+    void withASpoofedHashedSeedTheHintAsksForBiomesThenFollowsTheBiomeCheck() throws InterruptedException {
+        SeedResolution resolution = SeedResolution.start(SERVER, new SeedProfiles(dir.resolve("resolution")), Runnable::run);
+        CrackSession session = CrackSession.open(SERVER, new SeedProfiles(dir), proposed::add, Runnable::run, 1, resolution.biomeCheck());
+        session.activate(true);
+        sessions.add(session);
+        session.hashedSeed(BiomeManager.obfuscateSeed(SEED) + 1);
+
+        vanillaPlacements(SEED, 2).forEach(session::observe);
+        await(session, () -> session.status().hint() == CrackStatus.Hint.FIND_BIOMES);
+        assertEquals(CrackState.NEED_MORE_DATA, state(session));
+
+        CrackBiomeCheckTest.observeBiomesOf(SEED, resolution, 0, 32);
+        session.biomesChanged();
+        await(session, () -> session.status().hint() == CrackStatus.Hint.BIOME_CHECK);
+        assertTrue(session.status().progress().biomeChecked() < session.status().progress().biomeToCheck());
+
+        await(session, () -> state(session) == CrackState.FOUND);
+        assertEquals(CrackStatus.Hint.DONE, session.status().hint());
+        assertEquals(List.of(List.of(SEED)), proposed);
     }
 
     /** Two desert pyramids and two shipwrecks: 35.6 bits, enough with the pillars (32), not for the lifting (40). */

@@ -27,6 +27,13 @@ public record CrackStatus(CrackProgress progress, Map<StructureObservation.Kind,
         KEEP_COLLECTING,
         /** Few Structure Seeds left, but the server has not sent the Hashed Seed (rejoin or change dimension). */
         WAIT_HASHED_SEED,
+        /**
+         * Few Structure Seeds left, but the Hashed Seed fits none of them (the server spoofs it) or never came, and
+         * the biome Observations are too few, or still fit several World Seeds: explore the Overworld (ticket 19).
+         */
+        FIND_BIOMES,
+        /** The 2^16 World Seeds of each Structure Seed left are being checked against the observed biomes. */
+        BIOME_CHECK,
         /** The Crack is computing in the background. */
         COMPUTING,
         /** Paused by the player ({@code /seedatlas crack resume}). */
