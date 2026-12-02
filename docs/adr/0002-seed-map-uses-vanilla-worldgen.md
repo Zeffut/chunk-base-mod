@@ -51,3 +51,15 @@ var structures = generator.createState(regs.lookupOrThrow(Registries.STRUCTURE_S
 ```
 
 Points ouverts : le `StructureTemplateManager` vient du serveur dans le prototype. Côté client, il faudra l'instancier sur le même resource manager. La carte de biomes est échantillonnée à y=64.
+
+## Structures côté client (ticket 06, 2026-12)
+
+Le point ouvert du prototype est tranché : le client construit son propre `StructureTemplateManager`, sans le serveur. `VanillaWorldgen.templates()` l'instancie sur un `MultiPackResourceManager` du data pack vanilla du jar, laissé ouvert pour la session (les templates se lisent à la demande puis restent en cache). Le constructeur exige un `LevelStorageAccess` pour les templates « generated » des blocs de structure : on lui donne un dossier temporaire vide, supprimé aussitôt, donc seul le data pack est lu. Ce n'est pas le gestionnaire du serveur intégré, même en solo : le résultat ne dépend pas d'un monde ouvert.
+
+Deux étapes par Feature Kind et région de 32 × 32 chunks, en cache dans la `SeedMap` :
+- **estimation** (`WorldModel.predictFeatures`) : placement du structure set, puis biome au centre du chunk à la hauteur de départ habituelle (y = −27 pour les ancient cities, −30 pour les trial chambers, 50 pour les mines, 64 sinon), en essayant les structures du set dans l'ordre pondéré du jeu ;
+- **vérification** (`WorldModel.features`) : même placement, puis `Structure#generate` du jeu, comme l'étape STRUCTURE_STARTS du serveur.
+
+Exactitude (`FeaturesKnownAnswerGameTest`, seeds 8675309 et −4530634556500121041, 4096 × 4096 blocs, les 16 Feature Kinds) : 913 starts générés par le serveur, 913 vérifiés côté client, 0 manquant, 0 en trop. L'estimation, à l'échelle du kind et du chunk, rate 4 starts sur 501 et en ajoute 9 (première seed), rate 4 sur 412 et en ajoute 10 (seconde) : environ 97 % de justes, surtout des mines et des portails en ruine ; la variante (village de plaine ou de désert, portail de montagne…) diffère un peu plus souvent.
+
+Temps (même machine, pools réels, Layers par défaut, fenêtre 640 × 360 px d'interface) : vue de 1 280 × 720 blocs (8 régions) premières icônes en 9 ms, tout vérifié en 0,34 s ; 5 120 × 2 880 blocs (60 régions) 12 ms et 1,2 s ; 10 240 × 5 760 blocs (240 régions) 13 ms et 4,0 s (`FeatureViewTimingGameTest`). En jeu, à l'ouverture de la carte dans une session neuve : premières icônes 0,3 à 0,4 s après la touche, tout vérifié en 0,55 à 0,75 s sur trois exécutions (`SeedMapScreenClientGameTest`).

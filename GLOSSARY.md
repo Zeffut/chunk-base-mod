@@ -53,6 +53,9 @@ Le type d'une Feature (village, stronghold, ancient city…).
 **Predicted vs Observed**:
 Une Feature est prédite tant qu'elle n'a été que calculée depuis la seed ; elle devient observée quand le joueur l'a vue en jeu.
 
+**Estimated vs Checked**:
+Les deux étapes du calcul d'une Feature prédite : estimée (placement et biome, instantané), puis vérifiée par la génération exacte du jeu. Une Feature estimée que la vérification rejette disparaît de la Seed Map.
+
 **Completed**:
 Marque posée par le joueur sur une Feature déjà visitée ou pillée.
 
