@@ -74,19 +74,19 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             clickWidget(context, "screen.seedatlas.tab.map");
             context.waitFor(mc -> screen(mc).tab() == SeedMapScreen.Tab.MAP);
             awaitCoverage(context, BiomePalette.CLASSIC, 0.6, "settings_map_classic");
-            double oldColours = coverage(read(context.takeScreenshot("settings_map_classic_check")), colours(context, BiomePalette.IN_GAME));
+            double oldColours = coverage(SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot("settings_map_classic_check"))), colours(context, BiomePalette.IN_GAME));
             assertThat(oldColours < 0.2, "the in-game colours are gone, still " + oldColours);
 
             // Default Layers: hiding the biomes by default hides them on the open map too.
             clickWidget(context, "screen.seedatlas.tab.settings");
             context.waitFor(mc -> screen(mc).tab() == SeedMapScreen.Tab.SETTINGS);
-            clickWidget(context, "seedatlas.settings.layer.biomes");
+            clickWidget(context, "seedatlas.layer.biomes");
             awaitSetting(context, s -> !s.shownByDefault(Layer.BIOMES), "biomes hidden by default");
             assertFile("layer.biomes.default=false");
             clickWidget(context, "screen.seedatlas.tab.map");
             context.waitFor(mc -> screen(mc).tab() == SeedMapScreen.Tab.MAP && !screen(mc).shows(Layer.BIOMES));
             context.waitTicks(5);
-            double hidden = coverage(read(context.takeScreenshot("settings_map_biomes_hidden")), colours(context, BiomePalette.CLASSIC));
+            double hidden = coverage(SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot("settings_map_biomes_hidden"))), colours(context, BiomePalette.CLASSIC));
             assertThat(hidden < 0.05, "no biome drawn with the biome Layer hidden, got " + hidden);
 
             // Crack: the same setting as /seedatlas crack disable, saved at once.
@@ -237,7 +237,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
         double coverage = 0;
         for (int attempt = 0; attempt < 30; attempt++) {
             context.waitTicks(10);
-            coverage = coverage(read(context.takeScreenshot(name)), colours);
+            coverage = coverage(SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot(name))), colours);
             if (coverage >= min) {
                 LOGGER.info("[SeedAtlasSettingsTest] {}: {}% pixels in the {} palette", name, Math.round(coverage * 100), palette);
                 return;

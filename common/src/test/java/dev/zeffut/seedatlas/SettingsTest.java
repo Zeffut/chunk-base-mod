@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas;
 
 import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.map.Layer;
+import dev.zeffut.seedatlas.world.FeatureKind;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -32,13 +33,32 @@ class SettingsTest {
     }
 
     @Test
-    void withoutAFileEveryLayerIsShownByDefaultWithTheInGamePalette() {
+    void withoutAFileTheBiomesAndTheUsualHuntTargetsAreShownWithTheInGamePalette() {
         Settings settings = Settings.load(dir.resolve("seedatlas.properties"));
 
         assertEquals(BiomePalette.IN_GAME, settings.palette());
-        for (Layer layer : Layer.values()) {
+        for (Layer layer : List.of(Layer.BIOMES, Layer.VILLAGE, Layer.ANCIENT_CITY, Layer.TRIAL_CHAMBERS, Layer.OCEAN_MONUMENT,
+            Layer.WOODLAND_MANSION, Layer.DESERT_PYRAMID, Layer.BURIED_TREASURE)) {
             assertTrue(settings.shownByDefault(layer), layer.name());
         }
+        // The densest kinds would bury the others under icons: one click away in the sidebar.
+        for (Layer layer : List.of(Layer.MINESHAFT, Layer.OCEAN_RUIN, Layer.RUINED_PORTAL)) {
+            assertFalse(settings.shownByDefault(layer), layer.name());
+        }
+    }
+
+    @Test
+    void everyFeatureKindHasItsLayer_withItsDefaultInThePlainFile() throws IOException {
+        Path file = dir.resolve("seedatlas.properties");
+        Settings.load(file);
+        String written = Files.readString(file);
+
+        for (FeatureKind kind : FeatureKind.values()) {
+            assertEquals(kind, Layer.of(kind).featureKind().orElseThrow());
+            assertTrue(written.contains("layer." + kind.id() + ".default="), kind.id());
+        }
+        assertTrue(written.contains("layer.mineshaft.default=false"), written);
+        assertTrue(Layer.BIOMES.featureKind().isEmpty());
     }
 
     @Test

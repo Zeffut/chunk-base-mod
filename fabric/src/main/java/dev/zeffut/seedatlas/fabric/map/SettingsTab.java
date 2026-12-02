@@ -28,17 +28,18 @@ import org.jspecify.annotations.Nullable;
 /**
  * The Settings tab of the Seed Map: every setting of the mod, in sections, made of vanilla widgets (so reachable
  * with Tab and Enter). Each change goes through the {@link SettingsStore}, which saves it at once and lets the game
- * apply it (the Crack starts or stops, the map is recoloured...).
+ * apply it (the Crack starts or stops, the map is recoloured...). The panel scrolls with the mouse wheel when it is
+ * taller than the screen.
  *
  * <p>Extension point: {@link #rows()} lists the rows in display order. A later setting (hide Completed, a Map Mod
- * receiving Pins, a new Layer...) is one more {@link Row}, usually from {@link #toggle} or {@link #choice}; a new
- * {@link Layer} gets its row with no change here.
+ * receiving Pins...) is one more {@link Row}, usually from {@link #toggle} or {@link #choice}; a new {@link Layer}
+ * gets its row with no change here (half-width rows, two per line, in the Layers section).
  */
 final class SettingsTab {
 
     /** Sections of the tab, in display order; their titles are {@code seedatlas.settings.section.<id>}. */
     enum Section {
-        SEED, MAP, CONTROLS;
+        SEED, MAP, CONTROLS, LAYERS;
 
         Component title() {
             return Component.translatable("seedatlas.settings.section." + name().toLowerCase(Locale.ROOT));
@@ -51,23 +52,31 @@ final class SettingsTab {
 
     /**
      * One row: an optional label on the left (a text widget, read by the narrator), and its widget (the whole row width without a label, the right half
-     * with one).
+     * with one). A {@code half} row takes half the width, so two of them share a line.
      */
-    record Row(Section section, @Nullable Supplier<Component> label, Function<Context, AbstractWidget> widget) {
+    record Row(Section section, @Nullable Supplier<Component> label, Function<Context, AbstractWidget> widget, boolean half) {
+        Row(Section section, @Nullable Supplier<Component> label, Function<Context, AbstractWidget> widget) {
+            this(section, label, widget, false);
+        }
     }
 
     static final int ROW_HEIGHT = 20;
+    private static final int HALF_ROW_HEIGHT = 16;
     private static final int ROW_GAP = 4;
+    private static final int HALF_ROW_GAP = 2;
     private static final int SECTION_GAP = 14;
     private static final int MAX_WIDTH = 320;
+    private static final int SCROLL_STEP = 20;
     private static final int PANEL = 0xD0101418;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int SECTION_TEXT = 0xFFE0C060;
 
     private final List<Placed> placed = new ArrayList<>();
-    private int left, top, width, bottom;
+    private int left, top, width, bottom, screenHeight;
+    private int scroll;
 
-    private record Placed(int x, int y, @Nullable Section header) {
+    /** A widget (or a section title) at its unscrolled position. */
+    private record Placed(@Nullable AbstractWidget widget, int x, int y, @Nullable Section header) {
     }
 
     /** The rows of the tab, in display order. */
@@ -76,16 +85,25 @@ final class SettingsTab {
         rows.add(toggle(Section.SEED, Settings.CRACK_ENABLED, "seedatlas.settings.crack"));
         rows.add(choice(Section.MAP, Settings.BIOME_PALETTE, List.of(BiomePalette.values()),
             palette -> Component.translatable("seedatlas.settings.palette." + palette.id()), "seedatlas.settings.palette"));
-        for (Layer layer : Layer.values()) {
-            rows.add(toggle(Section.MAP, Settings.shownByDefaultSetting(layer), "seedatlas.settings.layer." + layer.id()));
-        }
         rows.add(new Row(Section.CONTROLS,
             () -> Component.translatable("seedatlas.settings.key", SeedAtlasFabricClient.openSeedMapKey().getTranslatedKeyMessage()),
             context -> Button.builder(Component.translatable("seedatlas.settings.key.change"),
                     button -> context.minecraft().gui.setScreen(new KeyBindsScreen(context.screen(), context.minecraft().options)))
                 .tooltip(Tooltip.create(Component.translatable("seedatlas.settings.key.change.tooltip")))
                 .build()));
+        for (Layer layer : Layer.values()) {
+            rows.add(layerDefault(layer));
+        }
         return rows;
+    }
+
+    /** A half-width on/off row: is {@code layer} shown when the Seed Map opens. */
+    private static Row layerDefault(Layer layer) {
+        Setting<Boolean> setting = Settings.shownByDefaultSetting(layer);
+        Component name = Component.translatable("seedatlas.layer." + layer.id());
+        return new Row(Section.LAYERS, null, context -> CycleButton.onOffBuilder(context.store().get().get(setting))
+            .withTooltip(value -> Tooltip.create(Component.translatable("seedatlas.settings.layer.tooltip", name)))
+            .create(name, (button, value) -> context.store().update(s -> s.with(setting, value))), true);
     }
 
     /** An on/off row for {@code setting}, named {@code key}, explained by the tooltip {@code key + ".tooltip"}. */
@@ -103,41 +121,92 @@ final class SettingsTab {
             .create(Component.translatable(key), (button, value) -> context.store().update(s -> s.with(setting, value))));
     }
 
-    /** Builds the widgets of every row below {@code top}, centred in {@code screenWidth}, and adds them with {@code add}. */
-    void init(Context context, int screenWidth, int top, Consumer<AbstractWidget> add) {
+    /**
+     * Builds the widgets of every row below {@code top}, centred in {@code screenWidth}, and adds them with {@code add}.
+     * Rows below {@code screenHeight} are reached by scrolling.
+     */
+    void init(Context context, int screenWidth, int screenHeight, int top, Consumer<AbstractWidget> add) {
         placed.clear();
         this.width = Math.min(MAX_WIDTH, screenWidth - 20);
         this.left = (screenWidth - width) / 2;
         this.top = top;
+        this.screenHeight = screenHeight;
         int y = top + 16;
         Section current = null;
+        boolean rightColumnFree = false;
         for (Row row : rows()) {
-            Section header = null;
             if (row.section() != current) {
+                if (rightColumnFree) {
+                    y += HALF_ROW_HEIGHT + HALF_ROW_GAP;
+                    rightColumnFree = false;
+                }
                 current = row.section();
-                header = current;
                 y += SECTION_GAP;
+                placed.add(new Placed(null, left, y, current));
             }
             if (row.label() != null) {
-                add.accept(new StringWidget(left, y + (ROW_HEIGHT - 9) / 2, width / 2 - 4, 9, row.label().get(), context.minecraft().font));
+                StringWidget label = new StringWidget(left, y + (ROW_HEIGHT - 9) / 2, width / 2 - 4, 9, row.label().get(), context.minecraft().font);
+                add.accept(label);
+                placed.add(new Placed(label, label.getX(), label.getY(), null));
             }
             AbstractWidget widget = row.widget().apply(context);
-            int x = row.label() == null ? left : left + width / 2;
-            widget.setRectangle(row.label() == null ? width : width / 2, ROW_HEIGHT, x, y);
+            if (row.half()) {
+                int half = (width - 4) / 2;
+                int x = rightColumnFree ? left + width - half : left;
+                widget.setRectangle(half, HALF_ROW_HEIGHT, x, y);
+                if (rightColumnFree) {
+                    y += HALF_ROW_HEIGHT + HALF_ROW_GAP;
+                }
+                rightColumnFree = !rightColumnFree;
+            } else {
+                if (rightColumnFree) {
+                    y += HALF_ROW_HEIGHT + HALF_ROW_GAP;
+                    rightColumnFree = false;
+                }
+                int x = row.label() == null ? left : left + width / 2;
+                widget.setRectangle(row.label() == null ? width : width / 2, ROW_HEIGHT, x, y);
+                y += ROW_HEIGHT + ROW_GAP;
+            }
             add.accept(widget);
-            placed.add(new Placed(left, y, header));
-            y += ROW_HEIGHT + ROW_GAP;
+            placed.add(new Placed(widget, widget.getX(), widget.getY(), null));
+        }
+        if (rightColumnFree) {
+            y += HALF_ROW_HEIGHT + HALF_ROW_GAP;
         }
         this.bottom = y;
+        scrollBy(0);
+    }
+
+    /** Scrolls the panel by {@code amount} wheel notches (positive goes up); returns true if over the panel. */
+    boolean mouseScrolled(double mouseX, double scrollY) {
+        if (mouseX < left - 6 || mouseX > left + width + 6) {
+            return false;
+        }
+        scrollBy((int) Math.round(-scrollY * SCROLL_STEP));
+        return true;
+    }
+
+    private void scrollBy(int delta) {
+        int maxScroll = Math.max(0, bottom + 4 - screenHeight);
+        scroll = Math.clamp(scroll + delta, 0, maxScroll);
+        int visibleTop = top + 14;
+        for (Placed row : placed) {
+            if (row.widget() != null) {
+                int y = row.y() - scroll;
+                row.widget().setY(y);
+                row.widget().visible = y >= visibleTop && y + row.widget().getHeight() <= screenHeight;
+            }
+        }
     }
 
     /** Draws the backing panel, the title and the section titles (the rows are widgets and draw themselves). */
     void extract(GuiGraphicsExtractor graphics, Font font) {
-        graphics.fill(left - 6, top, left + width + 6, bottom + 2, PANEL);
+        graphics.fill(left - 6, top, left + width + 6, Math.min(bottom + 2 - scroll, screenHeight), PANEL);
         graphics.centeredText(font, Component.translatable("seedatlas.settings.title"), left + width / 2, top + 5, TEXT);
         for (Placed row : placed) {
-            if (row.header() != null) {
-                graphics.text(font, row.header().title(), row.x(), row.y() - 11, SECTION_TEXT);
+            int y = row.y() - scroll - 11;
+            if (row.header() != null && y >= top + 14 && y < screenHeight) {
+                graphics.text(font, row.header().title(), row.x(), y, SECTION_TEXT);
             }
         }
     }

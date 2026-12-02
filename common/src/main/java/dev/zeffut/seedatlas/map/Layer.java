@@ -1,22 +1,72 @@
 package dev.zeffut.seedatlas.map;
 
+import dev.zeffut.seedatlas.world.FeatureKind;
+import java.util.Optional;
+
 /**
- * The Layers of the Seed Map. Each one can be shown or hidden by default in the settings ({@code layer.<id>.default}
- * in the settings file); the structure Layers of tickets 06 to 08 are added here and get their setting with no
- * other change.
+ * The Layers of the Seed Map: the biomes, then one per Feature Kind. Each one can be shown or hidden by default in
+ * the settings ({@code layer.<id>.default} in the settings file) and toggled for the session from the map's sidebar;
+ * a new Layer gets its setting and its rows with no other change.
+ *
+ * <p>Shown by default: the biomes and the structures players usually hunt. Hidden by default: mineshafts, ocean
+ * ruins and ruined portals, so dense that they would bury the others under icons.
  */
 public enum Layer {
 
-    BIOMES("biomes");
+    BIOMES("biomes", null, true),
+    VILLAGE(FeatureKind.VILLAGE, true),
+    PILLAGER_OUTPOST(FeatureKind.PILLAGER_OUTPOST, true),
+    DESERT_PYRAMID(FeatureKind.DESERT_PYRAMID, true),
+    JUNGLE_TEMPLE(FeatureKind.JUNGLE_TEMPLE, true),
+    SWAMP_HUT(FeatureKind.SWAMP_HUT, true),
+    IGLOO(FeatureKind.IGLOO, true),
+    SHIPWRECK(FeatureKind.SHIPWRECK, true),
+    OCEAN_RUIN(FeatureKind.OCEAN_RUIN, false),
+    BURIED_TREASURE(FeatureKind.BURIED_TREASURE, true),
+    OCEAN_MONUMENT(FeatureKind.OCEAN_MONUMENT, true),
+    WOODLAND_MANSION(FeatureKind.WOODLAND_MANSION, true),
+    RUINED_PORTAL(FeatureKind.RUINED_PORTAL, false),
+    MINESHAFT(FeatureKind.MINESHAFT, false),
+    ANCIENT_CITY(FeatureKind.ANCIENT_CITY, true),
+    TRAIL_RUINS(FeatureKind.TRAIL_RUINS, true),
+    TRIAL_CHAMBERS(FeatureKind.TRIAL_CHAMBERS, true);
 
     private final String id;
+    private final FeatureKind featureKind;
+    private final boolean shownByDefault;
 
-    Layer(String id) {
-        this.id = id;
+    Layer(FeatureKind featureKind, boolean shownByDefault) {
+        this(featureKind.id(), featureKind, shownByDefault);
     }
 
-    /** The id used in the settings file and the translation keys, e.g. {@code biomes}. */
+    Layer(String id, FeatureKind featureKind, boolean shownByDefault) {
+        this.id = id;
+        this.featureKind = featureKind;
+        this.shownByDefault = shownByDefault;
+    }
+
+    /** The Layer drawing the Features of {@code kind}. */
+    public static Layer of(FeatureKind kind) {
+        for (Layer layer : values()) {
+            if (layer.featureKind == kind) {
+                return layer;
+            }
+        }
+        throw new IllegalArgumentException("No Layer for " + kind);
+    }
+
+    /** The id used in the settings file and the translation keys, e.g. {@code biomes} or {@code ancient_city}. */
     public String id() {
         return id;
+    }
+
+    /** The Feature Kind this Layer draws, or empty for the biomes. */
+    public Optional<FeatureKind> featureKind() {
+        return Optional.ofNullable(featureKind);
+    }
+
+    /** Whether the Layer is shown when the Seed Map opens, unless the settings file says otherwise. */
+    public boolean shownByDefault() {
+        return shownByDefault;
     }
 }

@@ -162,7 +162,7 @@ public final class Settings {
     private static Map<Layer, Setting<Boolean>> layerDefaults() {
         Map<Layer, Setting<Boolean>> settings = new EnumMap<>(Layer.class);
         for (Layer layer : Layer.values()) {
-            settings.put(layer, Setting.bool("layer." + layer.id() + ".default", true,
+            settings.put(layer, Setting.bool("layer." + layer.id() + ".default", layer.shownByDefault(),
                 "Show the " + layer.id() + " Layer when the Seed Map opens (true or false)"));
         }
         return Collections.unmodifiableMap(settings);
