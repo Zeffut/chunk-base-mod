@@ -67,6 +67,8 @@ public final class Crack implements AutoCloseable {
      * filter does not change the lower bits to lift: it is applied once the lifting is done).
      */
     private volatile int liftingCount;
+    /** Structure Observations in {@code observations}, read by a biome check in progress to start over with more. */
+    private volatile int observationCount;
 
     // Results, written by the coordinator only.
     private volatile CrackState state = CrackState.NEED_MORE_DATA;
@@ -78,6 +80,10 @@ public final class Crack implements AutoCloseable {
     private boolean pillarsApplied;
     private List<Long> worldSeeds = List.of();
     private List<Long> proposed = List.of();
+    /** The World Seeds the Hashed Seed {@code hashTried} gave for the Structure Seeds {@code hashTriedOn}. */
+    private long hashTried;
+    private Set<Long> hashTriedOn;
+    private List<Long> hashResult = List.of();
     /** What the last biome check over all the World Seeds of {@code biomeSearched} left (null before one ran). */
     private List<Long> biomeSurvivors;
     private Set<Long> biomeSearched = Set.of();
@@ -128,6 +134,7 @@ public final class Crack implements AutoCloseable {
     /** A structure seen in the world. Repeated Observations are ignored. */
     public synchronized void observe(StructureObservation observation) {
         if (observations.add(observation)) {
+            observationCount = observations.size();
             if (observation.kind().lifting()) {
                 liftingCount++;
             }
@@ -273,23 +280,30 @@ public final class Crack implements AutoCloseable {
             return CrackState.NEED_MORE_DATA;
         }
         if (hashed.isPresent()) {
-            running(cancelled);
-            worldSeeds = List.copyOf(Lifting.worldSeeds(structureSeeds, hashed.getAsLong(), cancelled));
+            if (hashTriedOn == null || hashTried != hashed.getAsLong() || !hashTriedOn.equals(structureSeeds)) {
+                // 2^16 hashes per Structure Seed: not again for every new biome Observation.
+                running(cancelled);
+                hashResult = List.copyOf(Lifting.worldSeeds(structureSeeds, hashed.getAsLong(), cancelled));
+                hashTried = hashed.getAsLong();
+                hashTriedOn = Set.copyOf(structureSeeds);
+            }
+            worldSeeds = hashResult;
             worldSeedCount = worldSeeds.size();
             if (!worldSeeds.isEmpty() || biomeCheck == null) {
                 return worldSeeds.isEmpty() ? CrackState.FAILED : CrackState.FOUND;
             }
             // The Hashed Seed fits none of the Structure Seeds: the server spoofs it. The biomes tell instead.
         }
-        return fromBiomes(cancelled);
+        return fromBiomes(seen.size(), cancelled);
     }
 
     /**
      * The upper 16 bits from the biome Observations (ticket 19): FOUND with a single World Seed that fits, FAILED
      * with none, NEED_MORE_DATA while the Observations are too few or fit several. Once a search over all the World
-     * Seeds ran, later Observations only recheck the World Seeds it left (the true one is among them).
+     * Seeds ran, later Observations only recheck the World Seeds it left (the true one is among them). A check in
+     * progress starts over when structures arrive.
      */
-    private CrackState fromBiomes(BooleanSupplier cancelled) {
+    private CrackState fromBiomes(int observed, BooleanSupplier cancelled) {
         Optional<BiomeCheck.Snapshot> snapshot = biomeCheck.snapshot();
         worldSeeds = List.of();
         if (snapshot.isEmpty()) {
@@ -306,7 +320,10 @@ public final class Crack implements AutoCloseable {
             biomeChecked.set(0);
             biomeToCheck = UpperBits.PER_STRUCTURE_SEED * structureSeeds.size();
             running(cancelled);
-            survivors = UpperBits.fromBiomes(structureSeeds, biomes, workers, cancelled, biomeChecked);
+            // Structures seen meanwhile reduce the Structure Seeds at little cost, and the check is 0.1 ms per World
+            // Seed: start over with them (next run), as the lifting does.
+            survivors = UpperBits.fromBiomes(structureSeeds, biomes, workers,
+                () -> cancelled.getAsBoolean() || observationCount > observed, biomeChecked);
             biomeSearched = Set.copyOf(structureSeeds);
         }
         biomeSurvivors = survivors;

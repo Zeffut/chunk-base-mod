@@ -11,6 +11,8 @@ Le **Crack intégré fait partie de la v1** (décision de l'utilisateur, 2026-12
 
 Quelle que soit la Seed Source, une seed venue du multijoueur est confrontée aux Observations (Hashed Seed et biomes observés autour du joueur) avant d'être enregistrée dans un Seed Profile. Les serveurs équipés d'anti-seedcrack falsifient la Hashed Seed et les salts : on préfère afficher « seed non confirmée » plutôt qu'une carte fausse présentée comme vraie.
 
+**Hashed Seed falsifiée ou absente (ticket 19).** Quand la Hashed Seed ne correspond à aucune des Structure Seeds restantes (au plus 1000), ou qu'aucune n'est reçue, le Crack teste les 2^16 World Seeds de chacune contre les biomes observés, avec la même règle que Seed Resolution (au moins 16 Observations, au plus 10 % d'écarts). Une seule World Seed retenue est proposée comme Seed Source « Crack ». Seed Resolution la classe alors selon sa table habituelle : Candidate « Hashed Seed falsifiée » si une Hashed Seed a été reçue, Confirmed si aucune ne l'a été. Une Hashed Seed fausse ne confirme donc jamais, même quand les biomes sont exacts : les salts du serveur peuvent l'être aussi.
+
 ## Considered Options
 
 - Pont vers SeedcrackerX (API `pushWorldSeed`) : abandonné, voir le ticket 05 (`wontfix`).

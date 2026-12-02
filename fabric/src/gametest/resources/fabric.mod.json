@@ -25,9 +25,13 @@
             "dev.zeffut.seedatlas.fabric.gametest.SettingsClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.MultiplayerSeedClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CrackClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CrackPillarsClientGameTest"
+            "dev.zeffut.seedatlas.fabric.gametest.CrackPillarsClientGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.CrackSpoofedHashedSeedClientGameTest"
         ]
     },
+    "mixins": [
+        "seedatlas-gametest.mixins.json"
+    ],
     "depends": {
         "fabric-gametest-api-v1": "*"
     }

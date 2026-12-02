@@ -20,8 +20,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Collects biome Observations from the Overworld chunks the client has loaded around the player: once a second, a
- * few not yet sampled chunks, one quart each (an array lookup, no generation, no network). Goes on past
- * {@link SeedResolution#MAX_BIOMES} while the World Seed is not Confirmed: Seed Resolution then only keeps biomes seen
+ * few not yet sampled chunks, one quart each (an array lookup, no generation, no network), up to
+ * {@link SeedResolution#MAX_BIOMES}, and on past them while the World Seed is not Confirmed: Seed Resolution then only keeps biomes seen
  * less often than others, which tell World Seeds apart when the Crack needs the biomes for the upper bits of the
  * World Seed (ticket 19). Nothing is collected in singleplayer, where the seed needs no check.
  */
@@ -52,7 +52,8 @@ public final class BiomeObserver {
         ClientLevel level = minecraft.level;
         LocalPlayer player = minecraft.player;
         if (level == null || player == null || !Level.OVERWORLD.equals(level.dimension())
-            || resolution.status().state() == SeedState.CONFIRMED || ++ticks % INTERVAL_TICKS != 0) {
+            || sampled.size() >= SeedResolution.MAX_BIOMES && resolution.status().state() == SeedState.CONFIRMED
+            || ++ticks % INTERVAL_TICKS != 0) {
             return;
         }
         if (sampled.size() > MAX_SAMPLED) {

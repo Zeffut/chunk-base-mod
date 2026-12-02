@@ -226,6 +226,33 @@ class CrackBiomeCheckTest {
         }
     }
 
+    @Test
+    void aBiomeCheckInProgressStartsOverWithTheStructuresThatArriveMeanwhile() throws InterruptedException {
+        // As in play: the check starts on the many Structure Seeds a few structures leave (minutes on one worker);
+        // the structures seen meanwhile leave far fewer, and the check starts over on those.
+        SeedResolution resolution = resolutionWithBiomesOf(SEED, 32);
+        crack = Crack.start(proposed::add, 1, resolution.biomeCheck());
+        // One structure of each lifting kind and a buried treasure leave 78 Structure Seeds.
+        for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
+            if (kind.lifting()) {
+                CrackTest.vanillaPlacements(SEED, kind, 1).forEach(crack::observe);
+            }
+        }
+        CrackTest.vanillaPlacements(SEED, StructureObservation.Kind.BURIED_TREASURE, 1).forEach(crack::observe);
+        await(() -> crack.progress().biomeCheckRunning());
+        int many = crack.progress().structureSeedCandidates();
+        System.out.println("[SeedAtlasCrack] biome check started on " + many + " Structure Seeds");
+        assertTrue(many > 20, "Structure Seeds " + many);
+
+        long started = System.nanoTime();
+        observeStructuresOf(SEED);
+        await(this::ended);
+
+        assertEquals(List.of(List.of(SEED)), proposed);
+        long seconds = (System.nanoTime() - started) / 1_000_000_000L;
+        assertTrue(seconds < many * 7L / 2, "found in " + seconds + " s");
+    }
+
     private static int workers() {
         return Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
     }

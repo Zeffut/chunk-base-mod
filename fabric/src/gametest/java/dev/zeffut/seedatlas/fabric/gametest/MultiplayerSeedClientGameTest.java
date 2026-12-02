@@ -136,12 +136,17 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
     }
 
     static void awaitMapDrawn(ClientGameTestContext context, String name) {
+        awaitMapDrawn(context, name, 0.6);
+    }
+
+    /** As {@link #awaitMapDrawn(ClientGameTestContext, String)}, with the share of biome pixels expected. */
+    static void awaitMapDrawn(ClientGameTestContext context, String name, double minCoverage) {
         Set<Integer> colours = biomeColours(context);
         double coverage = 0;
         for (int attempt = 0; attempt < 30; attempt++) {
             context.waitTicks(10);
             coverage = biomeCoverage(SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot(name))), colours);
-            if (coverage >= 0.6) {
+            if (coverage >= minCoverage) {
                 LOGGER.info("[SeedAtlasClientTest] {}: {}% biome pixels", name, Math.round(coverage * 100));
                 return;
             }
