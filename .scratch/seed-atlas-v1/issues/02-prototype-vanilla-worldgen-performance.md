@@ -10,8 +10,17 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Mesures reproductibles notées dans l'ADR-0002 (machine, chiffres)
-- [ ] Verdict explicite : vanilla retenu ou repli cubiomes
-- [ ] Le code de prototype est supprimé ou isolé hors du build principal
+- [x] Mesures reproductibles notées dans l'ADR-0002 (machine, chiffres)
+- [x] Verdict explicite : vanilla retenu ou repli cubiomes
+- [x] Le code de prototype est supprimé ou isolé hors du build principal
+
+## Comments
+
+- Prototype isolé dans le source set `gametest` (`fabric/src/gametest/java/dev/zeffut/seedatlas/fabric/gametest/prototype/`), absent du jar du mod. Le recoupement d'exactitude tourne à chaque `./gradlew build` (environ 5 s). Le benchmark ne tourne qu'avec `SEEDATLAS_BENCH=1`.
+- Non vérifié : l'exécution dans un vrai client. Il n'y a pas de client GameTest, les mesures sont prises sur le serveur headless. Tout le code utilisé (`ServerPacksSource`, `RegistryDataLoader`, `TagLoader`, `data/minecraft/worldgen/**`) est présent dans le jar client 26.3, mais ce n'est vérifié que par lecture du jar.
+- Non vérifié : un `StructureTemplateManager` construit côté client. Le prototype utilise celui du serveur pour `Structure#generate`.
+- Le recoupement compare aux étapes de génération réelles du serveur (`createBiomes` et `createStructures` sur des `ProtoChunk`, registres JSON du serveur, preset `normal`). Il ne compare pas à un `ServerLevel` en jeu, car le monde GameTest est plat (`FLAT_ALL_DIMENSIONS`) et ignore les dimensions de datapack.
+- Strongholds : seul le temps de calcul des anneaux est mesuré (91 ms). Leur placement n'est pas recoupé, car le premier anneau tombe au-delà de 1 280 blocs, hors de la zone de recoupement 2048×2048.
+

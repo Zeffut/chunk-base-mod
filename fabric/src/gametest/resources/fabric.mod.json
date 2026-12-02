@@ -6,7 +6,8 @@
     "environment": "*",
     "entrypoints": {
         "fabric-gametest": [
-            "dev.zeffut.seedatlas.fabric.gametest.SmokeGameTest"
+            "dev.zeffut.seedatlas.fabric.gametest.SmokeGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.prototype.WorldgenPrototypeGameTest"
         ]
     },
     "depends": {
