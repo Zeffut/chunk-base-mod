@@ -213,6 +213,15 @@ public final class WorldModel {
     }
 
     /**
+     * The world spawn of a new world of this seed: the chunk the server picks, found when the model is built (the
+     * generator's origin, which the structure state already needs). Instant.
+     */
+    public WorldSpawn worldSpawn() {
+        ChunkPos origin = structureState.getDimensionOrigin();
+        return new WorldSpawn(origin.x(), origin.z());
+    }
+
+    /**
      * The chunks where the 128 strongholds start, in the game's ring order (the 3 of the first ring, then the 6 of
      * the second...): the stronghold set's concentric rings, each position moved to a nearby preferred biome, as the
      * game computes them once per world ({@code ChunkGeneratorStructureState#getRingPositionsFor}, which
