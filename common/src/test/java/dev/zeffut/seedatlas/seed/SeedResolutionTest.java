@@ -258,6 +258,84 @@ class SeedResolutionTest {
     }
 
     @Test
+    void aCandidateWithASpoofedHashedSeedIsNotRemembered() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(0x5EEDL);
+        resolution.propose(SeedSource.CRACK, List.of(SEED));
+        observeBiomesOf(SEED, resolution, 32);
+        assertEquals(Optional.of(SeedStatus.Reason.HASHED_SEED_SPOOFED), resolution.status().reason());
+
+        assertEquals(SeedStatus.UNKNOWN, start(SERVER).status());
+    }
+
+    @Test
+    void aCandidateOfANonVanillaWorldgenSeenBeforeItsHashedSeedIsNotRemembered() {
+        SeedResolution resolution = start(SERVER);
+        resolution.manualSeed(SEED + 1);
+        observeBiomesOf(SEED, resolution, 32);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED + 1));
+        assertEquals(Optional.of(SeedStatus.Reason.WORLDGEN_NOT_VANILLA), resolution.status().reason());
+
+        assertEquals(SeedStatus.UNKNOWN, start(SERVER).status());
+    }
+
+    @Test
+    void anUnverifiedMultiplayerSeedIsRememberedOnceTheBiomesConfirmIt() {
+        SeedResolution resolution = start(SERVER);
+        resolution.manualSeed(SEED);
+
+        observeBiomesOf(SEED, resolution, 32);
+
+        SeedStatus remembered = start(SERVER).status();
+        assertEquals(OptionalLong.of(SEED), remembered.worldSeed());
+        assertEquals(Optional.of(SeedSource.MANUAL), remembered.source());
+        assertEquals(Optional.of(new SeedProfiles.StoredSeed(SEED, SeedSource.MANUAL, SeedState.CONFIRMED)),
+            new SeedProfiles(configDir).seed(SERVER));
+    }
+
+    @Test
+    void aRememberedSeedStaysWhenItIsNoLongerConfirmed() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED + 1));
+        resolution.manualSeed(SEED + 1);
+        assertEquals(SeedState.CONFIRMED, resolution.status().state());
+
+        observeBiomesOf(SEED, resolution, 32);
+        assertEquals(Optional.of(SeedStatus.Reason.WORLDGEN_NOT_VANILLA), resolution.status().reason());
+
+        assertEquals(Optional.of(new SeedProfiles.StoredSeed(SEED + 1, SeedSource.MANUAL, SeedState.CONFIRMED)),
+            new SeedProfiles(configDir).seed(SERVER));
+    }
+
+    @Test
+    void aCandidateRememberedByAnEarlierVersionIsVerifiedAgainNotTrusted() {
+        // Earlier versions remembered every seed that was not Rejected, Candidates included.
+        SeedProfiles profiles = new SeedProfiles(configDir);
+        profiles.saveSeed(SERVER, new SeedProfiles.StoredSeed(SEED, SeedSource.THIRD_PARTY, SeedState.CANDIDATE));
+
+        SeedResolution reconnected = start(SERVER);
+        assertEquals(OptionalLong.of(SEED), reconnected.status().worldSeed());
+        assertEquals(SeedState.CANDIDATE, reconnected.status().state(), "nothing verified it yet");
+        assertEquals(SeedState.CANDIDATE, profiles.seed(SERVER).orElseThrow().state());
+
+        reconnected.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+
+        assertEquals(SeedState.CONFIRMED, reconnected.status().state());
+        assertEquals(Optional.of(new SeedProfiles.StoredSeed(SEED, SeedSource.THIRD_PARTY, SeedState.CONFIRMED)),
+            profiles.seed(SERVER));
+    }
+
+    @Test
+    void aCandidateRememberedByAnEarlierVersionThatTheHashedSeedContradictsIsRejected() {
+        new SeedProfiles(configDir).saveSeed(SERVER, new SeedProfiles.StoredSeed(SEED, SeedSource.MANUAL, SeedState.CANDIDATE));
+
+        SeedResolution reconnected = start(SERVER);
+        reconnected.hashedSeed(BiomeManager.obfuscateSeed(SEED + 1));
+
+        assertEquals(SeedState.REJECTED, reconnected.status().state());
+    }
+
+    @Test
     void forgettingTheSeedMakesItUnknownNowAndOnTheNextConnection() {
         SeedResolution resolution = start(SERVER);
         resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
