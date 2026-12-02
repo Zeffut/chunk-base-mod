@@ -30,7 +30,11 @@
             "dev.zeffut.seedatlas.fabric.gametest.CrackPillarsClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CrackSpoofedHashedSeedClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CompletedFeaturesClientGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.JourneyMapClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.PinsClientGameTest"
+        ],
+        "journeymap": [
+            "dev.zeffut.seedatlas.fabric.gametest.journeymap.JourneyMapProbe"
         ]
     },
     "mixins": [
