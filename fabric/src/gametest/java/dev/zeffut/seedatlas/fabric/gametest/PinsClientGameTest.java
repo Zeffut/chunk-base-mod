@@ -221,7 +221,17 @@ public class PinsClientGameTest implements FabricClientGameTest {
             assertThat(mapMod.calls.getLast().equals("delete wp1") && mapMod.waypoints.isEmpty(),
                 "the Waypoint made before the reload is deleted: " + mapMod.calls);
             LOGGER.info("[SeedAtlasPins] Map Mod calls: {}", mapMod.calls);
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+
+            // The Settings tab has an Export section with a row for the registered Map Mod.
+            context.runOnClient(mc -> screen(mc).showTab(SeedMapScreen.Tab.SETTINGS));
+            context.waitTicks(2);
+            String title = I18n.get("seedatlas.settings.section.export");
+            List<String> rows = context.computeOnClient(mc -> screen(mc).children().stream().filter(AbstractWidget.class::isInstance)
+                .map(w -> ((AbstractWidget) w).getMessage().getString()).toList());
+            assertThat(rows.stream().anyMatch(row -> row.startsWith("Fake Map Mod")), "a row for the Fake Map Mod (" + title + "): " + rows);
+            shot = context.takeScreenshot("pins_settings_export");
+            LOGGER.info("[SeedAtlasPins] Settings tab with the Export section: {}", shot.toAbsolutePath());
+            // On the Settings tab, Esc closes the screen at once.
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
             context.waitFor(mc -> mc.gui.screen() == null);
         }
