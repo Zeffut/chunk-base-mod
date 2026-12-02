@@ -15,7 +15,20 @@ repositories {
             includeGroup('com.terraformersmc')
         }
     }
-    // Xaero's Minimap (ticket 12): no Maven of its own, published on Modrinth, whose Maven serves the same files.
+    // JourneyMap's client API (ADR-0004), published by TeamJM on BlameJared's Maven.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'BlameJared'
+                url = uri('https://maven.blamejared.com')
+            }
+        }
+        filter {
+            includeGroup('info.journeymap')
+        }
+    }
+    // Xaero's Minimap and World Map (ticket 12), and JourneyMap itself on the client GameTest runtime (ticket 11): none
+    // has a Maven of its own, they are published on Modrinth, whose Maven serves the same files.
     exclusiveContent {
         forRepository {
             maven {
@@ -50,6 +63,17 @@ dependencies {
     // use of its (unofficial, All Rights Reserved) classes stays in the `compat.xaero` package.
     // https://api.modrinth.com/maven/maven/modrinth/xaeros-minimap/maven-metadata.xml
     compileOnly("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
+    // JourneyMap client API, optional (fabric.mod.json `suggests`): compiled against, never shipped (its licence forbids it).
+    // https://maven.blamejared.com/info/journeymap/journeymap-api-fabric/maven-metadata.xml
+    compileOnly("info.journeymap:journeymap-api-fabric:${journeymap_api_version}") { transitive = false }
+}
+
+// JourneyMap for the client GameTests only (added to their classpath below), not for the server GameTests.
+configurations {
+    journeyMapRuntime {
+        canBeConsumed = false
+        canBeResolved = true
+    }
 }
 
 fabricApi {
@@ -69,6 +93,10 @@ dependencies {
     gametestImplementation("com.terraformersmc:modmenu:${modmenu_version}")
     // The Xaero's client GameTest compiles against Xaero's Minimap; its jars reach only the `runXaeroClientGameTest` run.
     gametestCompileOnly("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
+    // JourneyMap (which embeds its API) on the client GameTest runtime only, to check its Waypoints through its own API.
+    // https://api.modrinth.com/maven/maven/modrinth/journeymap/maven-metadata.xml
+    gametestCompileOnly("info.journeymap:journeymap-api-fabric:${journeymap_api_version}") { transitive = false }
+    journeyMapRuntime("maven.modrinth:journeymap:${journeymap_version}") { transitive = false }
 }
 
 // Clients started by Gradle (dev client, client GameTests) are muted: master volume 0 in their options.txt.
@@ -84,7 +112,11 @@ tasks.matching { it.name == 'runClient' }.configureEach {
 }
 
 // Mod Menu's update checker would call Modrinth during the client GameTests: turn it off in their run folder.
+// JourneyMap joins the client GameTests, unless `-PwithoutJourneyMap` (to check that Seed Atlas works without it).
 tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+    if (!project.hasProperty('withoutJourneyMap')) {
+        classpath(configurations.journeyMapRuntime)
+    }
     doFirst {
         muteGameSound(file('build/run/clientGameTest/options.txt'))
         def config = file('build/run/clientGameTest/config/modmenu.json')
