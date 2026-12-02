@@ -63,3 +63,10 @@ Deux étapes par Feature Kind et région de 32 × 32 chunks, en cache dans la `S
 Exactitude (`FeaturesKnownAnswerGameTest`, seeds 8675309 et −4530634556500121041, 4096 × 4096 blocs, les 16 Feature Kinds) : 913 starts générés par le serveur, 913 vérifiés côté client, 0 manquant, 0 en trop. L'estimation, à l'échelle du kind et du chunk, rate 4 starts sur 501 et en ajoute 9 (première seed), rate 4 sur 412 et en ajoute 10 (seconde) : environ 97 % de justes, surtout des mines et des portails en ruine ; la variante (village de plaine ou de désert, portail de montagne…) diffère un peu plus souvent.
 
 Temps (même machine, pools réels, Layers par défaut, fenêtre 640 × 360 px d'interface) : vue de 1 280 × 720 blocs (8 régions) premières icônes en 9 ms, tout vérifié en 0,34 s ; 5 120 × 2 880 blocs (60 régions) 12 ms et 1,2 s ; 10 240 × 5 760 blocs (240 régions) 13 ms et 4,0 s (`FeatureViewTimingGameTest`). En jeu, à l'ouverture de la carte dans une session neuve : premières icônes 0,3 à 0,4 s après la touche, tout vérifié en 0,55 à 0,75 s sur trois exécutions (`SeedMapScreenClientGameTest`).
+
+## Strongholds, world spawn et slime chunks (ticket 07, 2026-12)
+
+Les trois viennent du jeu, sans réimplémentation :
+- **strongholds** : `ChunkGeneratorStructureState#getRingPositionsFor` sur l'état des structures du World Model, comme `/locate` et l'étape STRUCTURE_STARTS. Les 128 positions sont calculées une fois par World Model (environ 85 ms, sur l'executor de fond du jeu, sous un verrou car l'état n'est pas thread-safe), puis filtrées par région : le Feature Kind `STRONGHOLD` passe par l'estimation et la vérification comme les autres ;
+- **world spawn** : `ChunkGenerator#getOrigin`, déjà calculé pour l'état des structures, donne le chunk que `MinecraftServer#setInitialSpawn` choisit. Le bloc exact demande le terrain généré (heightmaps, arbres compris), donc la carte montre le coin nord-ouest du chunk, où la recherche du serveur commence ;
+- **slime chunks** : `WorldgenRandom.seedSlimeChunk(x, z, seed, 987234911).nextInt(10) == 0`, la règle de `Slime#checkSlimeSpawnRules`, calculée par région de 32 × 32 chunks en fond.
