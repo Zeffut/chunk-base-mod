@@ -1,9 +1,11 @@
 package dev.zeffut.seedatlas.fabric.map;
 
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.map.Layer;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Optional;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.resources.Identifier;
@@ -17,11 +19,13 @@ final class FeatureIcons {
     /** Texture side, in texture pixels. */
     static final int TEXTURE_SIZE = 16;
 
-    private static final Map<FeatureKind, Identifier> TEXTURES = new EnumMap<>(FeatureKind.class);
+    private static final Map<Layer, Identifier> TEXTURES = new EnumMap<>(Layer.class);
 
     static {
-        for (FeatureKind kind : FeatureKind.values()) {
-            TEXTURES.put(kind, Identifier.fromNamespaceAndPath(Constants.MOD_ID, "textures/feature/" + kind.id() + ".png"));
+        for (Layer layer : Layer.values()) {
+            if (layer != Layer.BIOMES) {
+                TEXTURES.put(layer, Identifier.fromNamespaceAndPath(Constants.MOD_ID, "textures/feature/" + layer.id() + ".png"));
+            }
         }
     }
 
@@ -30,7 +34,18 @@ final class FeatureIcons {
 
     /** Draws the icon of {@code kind} in the square at ({@code x}, {@code y}) of side {@code size}, tinted by {@code colour} (ARGB). */
     static void draw(GuiGraphicsExtractor graphics, FeatureKind kind, int x, int y, int size, int colour) {
-        graphics.blit(RenderPipelines.GUI_TEXTURED, TEXTURES.get(kind), x, y, 0, 0, size, size,
+        draw(graphics, Layer.of(kind), x, y, size, colour);
+    }
+
+    /** True if {@code layer} has an icon (every Layer but the biomes). */
+    static boolean has(Layer layer) {
+        return TEXTURES.containsKey(layer);
+    }
+
+    /** Draws the icon of {@code layer}, which must have one ({@link #has}). */
+    static void draw(GuiGraphicsExtractor graphics, Layer layer, int x, int y, int size, int colour) {
+        Identifier texture = Optional.ofNullable(TEXTURES.get(layer)).orElseThrow(() -> new IllegalArgumentException("No icon for " + layer));
+        graphics.blit(RenderPipelines.GUI_TEXTURED, texture, x, y, 0, 0, size, size,
             TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_SIZE, TEXTURE_SIZE, colour);
     }
 }

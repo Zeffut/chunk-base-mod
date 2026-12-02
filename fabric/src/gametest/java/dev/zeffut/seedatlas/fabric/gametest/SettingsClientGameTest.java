@@ -182,8 +182,25 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             .findFirst();
     }
 
-    /** Clicks the middle of the widget named {@code key} with the real (emulated) mouse. */
+    /**
+     * Clicks the middle of the widget named {@code key} with the real (emulated) mouse, first scrolling the wheel over
+     * it while it is scrolled out of view (rows of the Layer sidebar).
+     */
     static void clickWidget(ClientGameTestContext context, String key) {
+        for (int i = 0; i < 40; i++) {
+            double[] scroll = context.computeOnClient(mc -> widget(mc, key).filter(w -> !w.visible).map(w -> {
+                double scale = mc.getWindow().getGuiScale();
+                return new double[] {(w.getX() + w.getWidth() / 2.0) * scale, mc.getWindow().getHeight() / 2.0,
+                    w.getY() > mc.getWindow().getGuiScaledHeight() / 2 ? -1 : 1};
+            }).orElse(null));
+            if (scroll == null) {
+                break;
+            }
+            context.getInput().setCursorPos(scroll[0], scroll[1]);
+            context.waitTick();
+            context.getInput().scroll(scroll[2]);
+            context.waitTick();
+        }
         double[] at = context.computeOnClient(mc -> {
             AbstractWidget widget = widget(mc, key).orElseThrow(() -> new AssertionError("expected: a widget " + key + " on "
                 + mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance)

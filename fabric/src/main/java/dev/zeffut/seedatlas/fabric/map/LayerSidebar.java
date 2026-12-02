@@ -16,9 +16,9 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * The Layer sidebar of the Map tab, on the right under the tabs: one row per Layer (the biomes, then each Feature
- * Kind with its icon) that shows or hides it for the session, with "All" and "None" for the Feature Kinds and a
- * button folding the sidebar away. The Settings tab sets which Layers are on when the map opens; this changes only
+ * The Layer sidebar of the Map tab, on the right under the tabs: one row per Layer (the biomes, then the slime chunks,
+ * the world spawn and each Feature Kind with its icon) that shows or hides it for the session, with "All" and "None"
+ * for every Layer but the biomes and a button folding the sidebar away. The Settings tab sets which Layers are on when the map opens; this changes only
  * the open map. Rows are widgets (Tab and Enter work, the narrator reads "Villages: ON"); the list scrolls with the
  * mouse wheel when taller than the screen.
  */
@@ -43,7 +43,7 @@ final class LayerSidebar {
 
         void setShown(Layer layer, boolean shown);
 
-        /** True if {@code layer} is on but left out at this zoom because its icons would pile up. */
+        /** True if {@code layer} is on but left out at this zoom (icons that would pile up, chunks too small to see). */
         boolean tooDenseAtThisZoom(Layer layer);
     }
 
@@ -93,7 +93,7 @@ final class LayerSidebar {
 
     private static void setAll(Target target, boolean shown) {
         for (Layer layer : Layer.values()) {
-            if (layer.featureKind().isPresent()) {
+            if (layer != Layer.BIOMES) {
                 target.setShown(layer, shown);
             }
         }
@@ -194,15 +194,15 @@ final class LayerSidebar {
                 graphics.fill(x + 4, y + 4, x + 9, y + 9, 0xFF70D070);
             }
             int iconX = x + 14;
-            layer.featureKind().ifPresentOrElse(
-                kind -> FeatureIcons.draw(graphics, kind, iconX, y, ICON, shown ? 0xFFFFFFFF : 0x90FFFFFF),
-                () -> {
-                    // The biome Layer: four biome-like colours.
-                    graphics.fill(iconX + 1, y + 1, iconX + 6, y + 6, 0xFF5E9D34);
-                    graphics.fill(iconX + 6, y + 1, iconX + 11, y + 6, 0xFFD9C98A);
-                    graphics.fill(iconX + 1, y + 6, iconX + 6, y + 11, 0xFF3F76E4);
-                    graphics.fill(iconX + 6, y + 6, iconX + 11, y + 11, 0xFFF0F0F0);
-                });
+            if (FeatureIcons.has(layer)) {
+                FeatureIcons.draw(graphics, layer, iconX, y, ICON, shown ? 0xFFFFFFFF : 0x90FFFFFF);
+            } else {
+                // The biome Layer: four biome-like colours.
+                graphics.fill(iconX + 1, y + 1, iconX + 6, y + 6, 0xFF5E9D34);
+                graphics.fill(iconX + 6, y + 1, iconX + 11, y + 6, 0xFFD9C98A);
+                graphics.fill(iconX + 1, y + 6, iconX + 6, y + 11, 0xFF3F76E4);
+                graphics.fill(iconX + 6, y + 6, iconX + 11, y + 11, 0xFFF0F0F0);
+            }
             int colour = !shown ? TEXT_OFF : target.tooDenseAtThisZoom(layer) ? TEXT_TOO_DENSE : TEXT;
             Minecraft minecraft = Minecraft.getInstance();
             graphics.text(minecraft.font, minecraft.font.plainSubstrByWidth(name(layer).getString(), width - 30), iconX + ICON + 3, y + 3, colour);

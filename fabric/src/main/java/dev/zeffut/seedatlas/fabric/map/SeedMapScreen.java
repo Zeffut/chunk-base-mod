@@ -17,11 +17,14 @@ import dev.zeffut.seedatlas.seed.SeedStatus;
 import dev.zeffut.seedatlas.world.Feature;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.FeatureRegion;
+import dev.zeffut.seedatlas.world.SlimeChunks;
+import dev.zeffut.seedatlas.world.WorldSpawn;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -45,7 +48,8 @@ import org.jspecify.annotations.Nullable;
  * visible warning. Once the Crack's seed is verified the screen switches to the map by itself. Drag to pan, wheel to zoom, hover for
  * the biome and coordinates. Tiles are computed by the {@link SeedMap} in the background and shown as they arrive.
  * Feature icons of the shown Feature Kinds come the same way: estimated first (faded), then checked by the exact
- * generation; hover one for its kind and coordinates. Far out, the densest kinds and then all Features are left out
+ * generation; hover one for its kind and coordinates. The world spawn has its icon at any zoom, and the slime chunks
+ * tint their chunks green once zoomed in close enough to tell chunks apart. Far out, the densest kinds and then all Features are left out
  * so icons never pile up. The {@link LayerSidebar} on the right shows or hides each Layer for the session.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
@@ -72,6 +76,10 @@ public final class SeedMapScreen extends Screen {
     private static final int MAX_FEATURE_ICONS = 1500;
     /** Estimated Features are drawn faded until the exact check confirms them. */
     private static final int ESTIMATED_TINT = 0x99FFFFFF;
+    /** No slime chunk beyond this zoom: a chunk would be under 4 GUI pixels wide. */
+    static final double MAX_SLIME_BLOCKS_PER_PIXEL = 4;
+    private static final int SLIME_FILL = 0x6048E048;
+    private static final int SLIME_EDGE = 0xA0207020;
 
     /** The tabs of the screen. */
     public enum Tab {
@@ -107,16 +115,23 @@ public final class SeedMapScreen extends Screen {
 
         @Override
         public boolean tooDenseAtThisZoom(Layer layer) {
-            return camera != null && layer.featureKind().map(kind -> !visibleAtZoom(kind, camera.blocksPerPixel())).orElse(false);
+            if (camera == null) {
+                return false;
+            }
+            if (layer == Layer.SLIME_CHUNKS) {
+                return camera.blocksPerPixel() > MAX_SLIME_BLOCKS_PER_PIXEL;
+            }
+            return layer.featureKind().map(kind -> !visibleAtZoom(kind, camera.blocksPerPixel())).orElse(false);
         }
     };
-    /** The Features drawn last frame, with their screen position, for hovering. */
-    private final List<DrawnFeature> drawnFeatures = new ArrayList<>();
+    /** The icons drawn last frame (Features, world spawn), with their screen position, for hovering. */
+    private final List<DrawnIcon> drawnIcons = new ArrayList<>();
     private SeedMap.@Nullable FeatureView featureView;
+    private SeedMap.@Nullable SlimeChunkView slimeChunkView;
     /** True while a left-button drag that started on the map (not on a widget) pans it. */
     private boolean panning;
 
-    private record DrawnFeature(Feature feature, int x, int y) {
+    private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip) {
     }
 
     private SeedMapScreen(@Nullable SeedMap map, boolean vanillaOverworld) {
@@ -193,6 +208,11 @@ public final class SeedMapScreen extends Screen {
     /** The Features of the last frame and how far their computation is, if any were asked for (tests and tooling). */
     public SeedMap.@Nullable FeatureView featureView() {
         return featureView;
+    }
+
+    /** The slime chunks of the last frame, if the Layer is shown and the zoom close enough (tests and tooling). */
+    public SeedMap.@Nullable SlimeChunkView slimeChunkView() {
+        return slimeChunkView;
     }
 
     /** Left edge of the Layer sidebar in GUI pixels, or the screen width when it is folded (tests and tooling). */
@@ -304,7 +324,9 @@ public final class SeedMapScreen extends Screen {
             } else {
                 map.retainOnly(List.of());
             }
+            drawSlimeChunks(graphics);
             drawFeatures(graphics);
+            drawWorldSpawn(graphics);
             drawPlayer(graphics);
             if (mapTab) {
                 drawHud(graphics);
@@ -338,7 +360,7 @@ public final class SeedMapScreen extends Screen {
      * faded until checked). Asks for nothing when no Feature Layer is visible, which also drops queued work.
      */
     private void drawFeatures(GuiGraphicsExtractor graphics) {
-        drawnFeatures.clear();
+        drawnIcons.clear();
         double blocksPerPixel = camera.blocksPerPixel();
         Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
         for (Layer layer : shownLayers) {
@@ -365,11 +387,78 @@ public final class SeedMapScreen extends Screen {
                 continue;
             }
             FeatureIcons.draw(graphics, feature.kind(), x - half, y - half, FEATURE_ICON, feature.checked() ? 0xFFFFFFFF : ESTIMATED_TINT);
-            drawnFeatures.add(new DrawnFeature(feature, x, y));
-            if (drawnFeatures.size() >= MAX_FEATURE_ICONS) {
+            drawnIcons.add(new DrawnIcon(x, y, () -> featureTooltip(feature)));
+            if (drawnIcons.size() >= MAX_FEATURE_ICONS) {
                 break;
             }
         }
+    }
+
+    /**
+     * Tints the slime chunks of the view, once zoomed in to {@link #MAX_SLIME_BLOCKS_PER_PIXEL} or closer. They are
+     * computed per region in the background; asks for nothing when the Layer is hidden or the zoom too far, which
+     * also drops queued work.
+     */
+    private void drawSlimeChunks(GuiGraphicsExtractor graphics) {
+        if (!shownLayers.contains(Layer.SLIME_CHUNKS) || camera.blocksPerPixel() > MAX_SLIME_BLOCKS_PER_PIXEL) {
+            map.slimeChunks(List.of());
+            slimeChunkView = null;
+            return;
+        }
+        double minX = camera.blockX(0, width), minZ = camera.blockZ(0, height);
+        double maxX = camera.blockX(width, width), maxZ = camera.blockZ(height, height);
+        slimeChunkView = map.slimeChunks(FeatureRegion.covering(minX, minZ, maxX, maxZ));
+        int minCx = Math.floorDiv((int) Math.floor(minX), 16), maxCx = Math.floorDiv((int) Math.floor(maxX), 16);
+        int minCz = Math.floorDiv((int) Math.floor(minZ), 16), maxCz = Math.floorDiv((int) Math.floor(maxZ), 16);
+        for (SlimeChunks.Region region : slimeChunkView.regions()) {
+            FeatureRegion r = region.region();
+            for (int cz = Math.max(minCz, r.minChunkZ()); cz <= Math.min(maxCz, r.minChunkZ() + FeatureRegion.SIZE_CHUNKS - 1); cz++) {
+                for (int cx = Math.max(minCx, r.minChunkX()); cx <= Math.min(maxCx, r.minChunkX() + FeatureRegion.SIZE_CHUNKS - 1); cx++) {
+                    if (!region.isSlimeChunk(cx, cz)) {
+                        continue;
+                    }
+                    // Rounded like the tiles, so neighbouring slime chunks meet without seams.
+                    int x0 = (int) Math.round(camera.screenX(cx * 16, width)), x1 = (int) Math.round(camera.screenX(cx * 16 + 16, width));
+                    int y0 = (int) Math.round(camera.screenY(cz * 16, height)), y1 = (int) Math.round(camera.screenY(cz * 16 + 16, height));
+                    graphics.fill(x0, y0, x1, y1, SLIME_FILL);
+                    if (x1 - x0 >= 8) {
+                        graphics.outline(x0, y0, x1 - x0, y1 - y0, SLIME_EDGE);
+                    }
+                }
+            }
+        }
+    }
+
+    /** True if the slime chunks are drawn now and chunk ({@code chunkX}, {@code chunkZ}) is one. */
+    private boolean drawnSlimeChunk(int chunkX, int chunkZ) {
+        if (slimeChunkView == null) {
+            return false;
+        }
+        FeatureRegion region = FeatureRegion.ofChunk(chunkX, chunkZ);
+        return slimeChunkView.regions().stream().anyMatch(r -> r.region().equals(region) && r.isSlimeChunk(chunkX, chunkZ));
+    }
+
+    /** Draws the world spawn's icon, at any zoom: one icon, the map's landmark. */
+    private void drawWorldSpawn(GuiGraphicsExtractor graphics) {
+        if (!shownLayers.contains(Layer.WORLD_SPAWN)) {
+            return;
+        }
+        map.worldSpawn().ifPresent(spawn -> {
+            int half = FEATURE_ICON / 2;
+            int x = (int) Math.round(camera.screenX(spawn.blockX() + 0.5, width));
+            int y = (int) Math.round(camera.screenY(spawn.blockZ() + 0.5, height));
+            if (x < -half || y < -half || x > width + half || y > height + half || tab == Tab.MAP && sidebar.contains(x, y)) {
+                return;
+            }
+            FeatureIcons.draw(graphics, Layer.WORLD_SPAWN, x - half, y - half, FEATURE_ICON, 0xFFFFFFFF);
+            drawnIcons.add(new DrawnIcon(x, y, () -> spawnTooltip(spawn)));
+        });
+    }
+
+    private static List<Component> spawnTooltip(WorldSpawn spawn) {
+        return List.of(Component.translatable("seedatlas.feature.world_spawn"),
+            Component.translatable("screen.seedatlas.coordinates", spawn.blockX(), spawn.blockZ()),
+            Component.translatable("seedatlas.feature.world_spawn.chunk", spawn.chunkX(), spawn.chunkZ()).withStyle(ChatFormatting.GRAY));
     }
 
     private int sampleStep() {
@@ -479,6 +568,9 @@ public final class SeedMapScreen extends Screen {
         } else if (featureView == null && shownLayers.stream().anyMatch(layer -> layer.featureKind().isPresent())) {
             lines.add(new Line(Component.translatable("screen.seedatlas.features.zoom_in"), TEXT_DIM));
         }
+        if (slimeChunkView == null && shownLayers.contains(Layer.SLIME_CHUNKS)) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.slime_chunks.zoom_in"), TEXT_DIM));
+        }
         int maxWidth = Math.max(100, Math.min(width / 2, 260));
         List<List<FormattedCharSequence>> wrapped = lines.stream().map(line -> font.split(line.text(), maxWidth)).toList();
         int panelWidth = wrapped.stream().flatMap(List::stream).mapToInt(font::width).max().orElse(0);
@@ -494,38 +586,36 @@ public final class SeedMapScreen extends Screen {
     }
 
     private void hoverTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int sampleStep) {
-        Optional<DrawnFeature> feature = featureUnder(mouseX, mouseY);
-        if (feature.isPresent()) {
-            graphics.setComponentTooltipForNextFrame(font, featureTooltip(feature.get().feature()), mouseX, mouseY);
-            return;
-        }
-        if (!shownLayers.contains(Layer.BIOMES)) {
-            graphics.setTooltipForNextFrame(font, Component.translatable("screen.seedatlas.coordinates",
-                (int) Math.floor(camera.blockX(mouseX, width)), (int) Math.floor(camera.blockZ(mouseY, height))), mouseX, mouseY);
+        Optional<DrawnIcon> icon = iconUnder(mouseX, mouseY);
+        if (icon.isPresent()) {
+            graphics.setComponentTooltipForNextFrame(font, icon.get().tooltip().get(), mouseX, mouseY);
             return;
         }
         int blockX = (int) Math.floor(camera.blockX(mouseX, width));
         int blockZ = (int) Math.floor(camera.blockZ(mouseY, height));
-        TileKey key = TileKey.containing(blockX, blockZ, sampleStep);
-        Optional<BiomeTile> tile = map.tile(key);
-        Component coordinates = Component.translatable("screen.seedatlas.coordinates", blockX, blockZ);
-        if (tile.isEmpty()) {
-            graphics.setTooltipForNextFrame(font, coordinates, mouseX, mouseY);
-            return;
+        List<Component> lines = new ArrayList<>();
+        if (shownLayers.contains(Layer.BIOMES)) {
+            TileKey key = TileKey.containing(blockX, blockZ, sampleStep);
+            map.tile(key).ifPresent(tile -> {
+                ResourceKey<Biome> biome = tile.biomeAt(Math.floorDiv(blockX - key.minBlockX(), sampleStep),
+                    Math.floorDiv(blockZ - key.minBlockZ(), sampleStep));
+                lines.add(Component.translatable(biome.identifier().toLanguageKey("biome")));
+            });
         }
-        int sx = Math.floorDiv(blockX - key.minBlockX(), sampleStep);
-        int sz = Math.floorDiv(blockZ - key.minBlockZ(), sampleStep);
-        ResourceKey<Biome> biome = tile.get().biomeAt(sx, sz);
-        graphics.setComponentTooltipForNextFrame(font,
-            List.of(Component.translatable(biome.identifier().toLanguageKey("biome")), coordinates), mouseX, mouseY);
+        lines.add(Component.translatable("screen.seedatlas.coordinates", blockX, blockZ));
+        int chunkX = Math.floorDiv(blockX, 16), chunkZ = Math.floorDiv(blockZ, 16);
+        if (drawnSlimeChunk(chunkX, chunkZ)) {
+            lines.add(Component.translatable("screen.seedatlas.slime_chunk", chunkX, chunkZ).withStyle(ChatFormatting.GREEN));
+        }
+        graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
     }
 
-    /** The drawn Feature whose icon is under the mouse, the closest to its centre if icons overlap. */
-    private Optional<DrawnFeature> featureUnder(int mouseX, int mouseY) {
+    /** The drawn icon under the mouse, the closest to its centre if icons overlap. */
+    private Optional<DrawnIcon> iconUnder(int mouseX, int mouseY) {
         int half = FEATURE_ICON / 2;
-        DrawnFeature best = null;
+        DrawnIcon best = null;
         int bestDistance = Integer.MAX_VALUE;
-        for (DrawnFeature drawn : drawnFeatures) {
+        for (DrawnIcon drawn : drawnIcons) {
             int dx = Math.abs(drawn.x() - mouseX), dz = Math.abs(drawn.y() - mouseY);
             if (dx <= half && dz <= half && dx * dx + dz * dz < bestDistance) {
                 best = drawn;
