@@ -258,6 +258,61 @@ class CrackSessionTest {
         assertEquals(CrackStatus.Hint.DONE, session.status().hint());
     }
 
+    /** Two desert pyramids and two shipwrecks: 35.6 bits, enough with the pillars (32), not for the lifting (40). */
+    private static List<StructureObservation> fewStructuresOf(long worldSeed) {
+        List<StructureObservation> few = new ArrayList<>(CrackTest.vanillaPlacements(worldSeed, StructureObservation.Kind.DESERT_PYRAMID, 2));
+        few.addAll(CrackTest.vanillaPlacements(worldSeed, StructureObservation.Kind.SHIPWRECK, 2));
+        return few;
+    }
+
+    @Test
+    void theEndPillarsAreRecordedOnceKeptInTheSeedProfileAndCrackWithFewStructures() throws InterruptedException {
+        PillarObservation pillars = PillarObservationTest.vanillaPillars(SEED);
+        CrackSession first = open();
+        assertTrue(first.observe(pillars));
+        assertFalse(first.observe(pillars));
+        assertFalse(first.observe(PillarObservationTest.vanillaPillars(OTHER_SEED)), "a world has one set of pillars");
+        assertEquals(List.of(CrackSession.Milestone.PILLARS), first.takeMilestones());
+        assertTrue(first.status().progress().pillarsSeen());
+        assertEquals(CrackStatus.Hint.FIND_ANY_STRUCTURES, first.status().hint());
+        assertEquals(java.util.Optional.of(pillars), new SeedProfiles(dir).crack(SERVER).pillars());
+        first.close();
+
+        CrackSession second = open();
+        assertTrue(second.status().progress().pillarsSeen(), "the pillars are read back from the Seed Profile");
+        fewStructuresOf(SEED).forEach(second::observe);
+        assertEquals(List.of(CrackSession.Milestone.FIRST_STRUCTURE, CrackSession.Milestone.ENOUGH_BITS), second.takeMilestones());
+        second.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        await(second, () -> state(second) == CrackState.FOUND || state(second) == CrackState.FAILED);
+
+        assertEquals(CrackState.FOUND, state(second));
+        assertEquals(List.of(List.of(SEED)), proposed);
+    }
+
+    @Test
+    void withoutThePillarsTheHintAlsoPointsToTheEnd() {
+        CrackSession session = open();
+        fewStructuresOf(SEED).forEach(session::observe);
+
+        assertFalse(session.status().progress().pillarsSeen());
+        assertEquals(CrackStatus.Hint.FIND_STRUCTURES, session.status().hint());
+        assertEquals(List.of(CrackSession.Milestone.FIRST_STRUCTURE), session.takeMilestones());
+    }
+
+    @Test
+    void resetAndPauseApplyToThePillarsToo() {
+        CrackSession session = open();
+        session.observe(PillarObservationTest.vanillaPillars(SEED));
+
+        session.reset();
+        assertFalse(session.status().progress().pillarsSeen());
+        assertEquals(java.util.Optional.empty(), new SeedProfiles(dir).crack(SERVER).pillars());
+
+        session.pause();
+        assertFalse(session.observe(PillarObservationTest.vanillaPillars(SEED)));
+        assertFalse(session.status().progress().pillarsSeen());
+    }
+
     @Test
     void nothingIsComputedUntilTheCrackIsWantedNorAfterTheSeedIsConfirmed() throws InterruptedException {
         CrackSession session = CrackSession.open(SERVER, new SeedProfiles(dir), proposed::add, Runnable::run);

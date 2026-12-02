@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,10 +30,12 @@ import java.util.Optional;
  *
  * <p>Format (versioned by {@code "format"}): {@code {"format": 2, "world": {"kind": "server", "id": "host:port"},
  * "seed": {"worldSeed": "-123", "source": "manual", "state": "confirmed"},
- * "crack": {"paused": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}]}}}. The World
+ * "crack": {"paused": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}],
+ * "pillars": [85, 76, 103, 97, 79, 88, 100, 82, 91, 94]}}}. The World
  * Seed is a string so that tools reading the file with doubles do not round it. Format 2 added the optional
  * {@code "crack"} object (the Crack's structure Observations, so a Crack spans sessions); a format 1 file simply has
- * none. Fields this version does not know (Pins and Completed Features later, Feature Kinds of later Cracks) are
+ * none. {@code "pillars"} (the End's pillar heights, spike by spike) is optional too, and skipped if this version cannot
+ * read it. Fields this version does not know (Pins and Completed Features later, Feature Kinds of later Cracks) are
  * kept or skipped, never an error: they are kept as they are when the file is rewritten. Writes go to a temporary
  * file then replace the profile atomically.
  */
@@ -99,7 +102,7 @@ public final class SeedProfiles {
                     observation(element).ifPresent(observations::add);
                 }
             }
-            return new StoredCrack(List.copyOf(observations), paused);
+            return new StoredCrack(List.copyOf(observations), paused, pillars(json.get("pillars")));
         }).orElse(StoredCrack.NONE);
     }
 
@@ -117,6 +120,16 @@ public final class SeedProfiles {
             observations.add(entry);
         }
         json.add("observations", observations);
+        crack.pillars().ifPresentOrElse(pillars -> {
+            JsonArray heights = new JsonArray();
+            pillars.heights().forEach(heights::add);
+            json.add("pillars", heights);
+        }, () -> {
+            // Forgotten (a reset), unless written in a form of a later version, which is kept as it is.
+            if (pillars(json.get("pillars")).isPresent()) {
+                json.remove("pillars");
+            }
+        });
         profile.add("crack", json);
         write(world, profile);
     }
@@ -127,6 +140,20 @@ public final class SeedProfiles {
             JsonObject json = element.getAsJsonObject();
             return Optional.of(new StructureObservation(enumValue(StructureObservation.Kind.class, json.get("kind").getAsString()),
                 json.get("chunkX").getAsInt(), json.get("chunkZ").getAsInt()));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /** The End's pillars, or none (absent, or a form this version cannot read). */
+    private static Optional<PillarObservation> pillars(JsonElement element) {
+        if (!(element instanceof JsonArray array)) {
+            return Optional.empty();
+        }
+        try {
+            List<Integer> heights = new ArrayList<>();
+            array.forEach(height -> heights.add(height.getAsInt()));
+            return Optional.of(new PillarObservation(heights));
         } catch (RuntimeException e) {
             return Optional.empty();
         }
@@ -201,12 +228,20 @@ public final class SeedProfiles {
         return Enum.valueOf(type, name.toUpperCase(Locale.ROOT));
     }
 
-    /** A Crack as remembered in a Seed Profile: its structure Observations, in the order they were made. */
-    public record StoredCrack(List<StructureObservation> observations, boolean paused) {
+    /**
+     * A Crack as remembered in a Seed Profile: its structure Observations, in the order they were made, and the End's
+     * pillars if they were seen.
+     */
+    public record StoredCrack(List<StructureObservation> observations, boolean paused, Optional<PillarObservation> pillars) {
         public static final StoredCrack NONE = new StoredCrack(List.of(), false);
 
         public StoredCrack {
             observations = List.copyOf(observations);
+        }
+
+        /** Without the End's pillars. */
+        public StoredCrack(List<StructureObservation> observations, boolean paused) {
+            this(observations, paused, Optional.empty());
         }
     }
 

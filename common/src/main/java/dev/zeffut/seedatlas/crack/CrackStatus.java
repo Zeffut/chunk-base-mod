@@ -13,8 +13,13 @@ public record CrackStatus(CrackProgress progress, Map<StructureObservation.Kind,
 
     /** What the player can do next for the Crack to progress. */
     public enum Hint {
-        /** Fewer than 40 lifting bits: find desert or jungle pyramids, swamp huts, igloos or shipwrecks. */
+        /**
+         * Fewer than 40 lifting bits and no pillars: find desert or jungle pyramids, swamp huts, igloos or shipwrecks,
+         * or visit the End's central island, whose pillars then need only 32 bits of any structures.
+         */
         FIND_STRUCTURES,
+        /** The End's pillars are recorded: structures of any kind, up to 32 bits, are enough. */
+        FIND_ANY_STRUCTURES,
         /**
          * Lifted, but more than 1000 Structure Seeds are left (SeedcrackerX's cap before trying the Hashed Seed):
          * every further structure narrows them down cheaply.

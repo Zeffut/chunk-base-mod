@@ -8,6 +8,7 @@ import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -15,7 +16,7 @@ import java.util.function.Consumer;
 
 /**
  * The Crack of one played world, from join to disconnect (ticket 16). It records the structure Observations made in
- * play once each, keeps them in the world's Seed Profile so that a Crack spans sessions, and runs a {@link Crack} on
+ * play once each, and the End's pillars (ticket 18), keeps them in the world's Seed Profile so that a Crack spans sessions, and runs a {@link Crack} on
  * them while it is wanted: the player has not paused it and the World Seed is not confirmed yet. The Seed Candidates
  * found go to {@code seedCandidates}, meant to be Seed Resolution's port:
  *
@@ -30,7 +31,12 @@ public final class CrackSession implements AutoCloseable {
     public enum Milestone {
         /** The first structure of this Crack was recorded. */
         FIRST_STRUCTURE,
-        /** The structures now carry the {@value CrackProgress#LIFTING_BITS_NEEDED} bits the lifting needs. */
+        /** The End's pillars were recorded. */
+        PILLARS,
+        /**
+         * The Observations are now enough to search: {@value CrackProgress#LIFTING_BITS_NEEDED} lifting bits, or the
+         * pillars and {@value CrackProgress#PILLAR_BITS_NEEDED} bits of any structures.
+         */
         ENOUGH_BITS,
         /** The Crack found the World Seed (handed to Seed Resolution for verification). */
         SEED_FOUND,
@@ -47,6 +53,9 @@ public final class CrackSession implements AutoCloseable {
     // Guarded by this.
     private final Set<StructureObservation> observations = new LinkedHashSet<>();
     private OptionalLong hashedSeed = OptionalLong.empty();
+    private PillarObservation pillars;
+    /** The pillar seeds of {@code pillars} (2^16 tries: found once). */
+    private List<Integer> pillarSeeds = List.of();
     private boolean active;
     private boolean paused;
     private boolean closed;
@@ -82,6 +91,7 @@ public final class CrackSession implements AutoCloseable {
         synchronized (session) {
             session.observations.addAll(stored.observations());
             session.paused = stored.paused();
+            stored.pillars().ifPresent(session::setPillars);
         }
         return session;
     }
@@ -100,14 +110,14 @@ public final class CrackSession implements AutoCloseable {
      * Crack is paused, is ignored).
      */
     public synchronized boolean observe(StructureObservation observation) {
-        double before = bits();
+        boolean before = enoughBits();
         if (closed || paused || !observations.add(observation)) {
             return false;
         }
         if (observations.size() == 1) {
             milestones.add(Milestone.FIRST_STRUCTURE);
         }
-        if (before < CrackProgress.LIFTING_BITS_NEEDED && bits() >= CrackProgress.LIFTING_BITS_NEEDED) {
+        if (!before && enoughBits()) {
             milestones.add(Milestone.ENOUGH_BITS);
         }
         if (crack != null) {
@@ -115,6 +125,32 @@ public final class CrackSession implements AutoCloseable {
         }
         save();
         return true;
+    }
+
+    /**
+     * The End's pillars seen in the world. Returns whether they were recorded: only the first are (a world has one set
+     * of pillars), and none while the Crack is paused.
+     */
+    public synchronized boolean observe(PillarObservation pillars) {
+        boolean before = enoughBits();
+        if (closed || paused || this.pillars != null) {
+            return false;
+        }
+        setPillars(pillars);
+        milestones.add(Milestone.PILLARS);
+        if (!before && enoughBits()) {
+            milestones.add(Milestone.ENOUGH_BITS);
+        }
+        if (crack != null) {
+            crack.observe(pillars);
+        }
+        save();
+        return true;
+    }
+
+    /** Whether the End's pillars are recorded (they need not be looked for any more). */
+    public synchronized boolean pillarsSeen() {
+        return pillars != null;
     }
 
     /** The Hashed Seed sent by the server. */
@@ -166,6 +202,8 @@ public final class CrackSession implements AutoCloseable {
         stopCrack();
         stopped = null;
         observations.clear();
+        pillars = null;
+        pillarSeeds = List.of();
         update();
         save();
     }
@@ -173,8 +211,8 @@ public final class CrackSession implements AutoCloseable {
     /** Where the Crack stands (never blocks on the computation). */
     public synchronized CrackStatus status() {
         CrackProgress progress = crack != null ? crack.progress()
-            : stopped != null && stopped.observations() == observations.size() ? stopped
-            : new CrackProgress(CrackState.NEED_MORE_DATA, bits(), CrackProgress.filterBits(observations), observations.size(), 0, 0);
+            : stopped != null && stopped.observations() == observations.size() && stopped.pillarsSeen() == (pillars != null) ? stopped
+            : idleProgress();
         Map<StructureObservation.Kind, Integer> perKind = new EnumMap<>(StructureObservation.Kind.class);
         observations.forEach(o -> perKind.merge(o.kind(), 1, Integer::sum));
         return new CrackStatus(progress, Collections.unmodifiableMap(perKind), paused, hint(progress));
@@ -200,7 +238,8 @@ public final class CrackSession implements AutoCloseable {
             case FOUND -> CrackStatus.Hint.DONE;
             case FAILED -> CrackStatus.Hint.RESET;
             case RUNNING, CANCELLED -> CrackStatus.Hint.COMPUTING;
-            case NEED_MORE_DATA -> progress.liftingBits() < CrackProgress.LIFTING_BITS_NEEDED ? CrackStatus.Hint.FIND_STRUCTURES
+            case NEED_MORE_DATA -> !progress.enoughBits()
+                ? progress.pillarsSeen() ? CrackStatus.Hint.FIND_ANY_STRUCTURES : CrackStatus.Hint.FIND_STRUCTURES
                 : progress.structureSeedCandidates() > Crack.MAX_STRUCTURE_SEEDS_FOR_HASH ? CrackStatus.Hint.KEEP_COLLECTING
                 : progress.structureSeedCandidates() > 0 && hashedSeed.isEmpty() ? CrackStatus.Hint.WAIT_HASHED_SEED
                 : CrackStatus.Hint.COMPUTING;
@@ -227,6 +266,9 @@ public final class CrackSession implements AutoCloseable {
     private void startCrack() {
         crack = Crack.start(seedCandidates, workerThreads);
         observations.forEach(crack::observe);
+        if (pillars != null) {
+            crack.observe(pillars);
+        }
         hashedSeed.ifPresent(crack::hashedSeed);
     }
 
@@ -235,18 +277,29 @@ public final class CrackSession implements AutoCloseable {
             CrackProgress progress = crack.progress();
             crack.close();
             crack = null;
-            stopped = progress.state() == CrackState.RUNNING ? new CrackProgress(CrackState.CANCELLED,
-                progress.liftingBits(), progress.filterBits(), progress.observations(), progress.structureSeedCandidates(),
-                progress.worldSeedCandidates()) : progress;
+            stopped = progress.state() == CrackState.RUNNING ? progress.withState(CrackState.CANCELLED) : progress;
         }
     }
 
-    private double bits() {
-        return CrackProgress.liftingBits(observations);
+    /** The progress while no Crack runs: what the Observations give, nothing computed. */
+    private CrackProgress idleProgress() {
+        return new CrackProgress(CrackState.NEED_MORE_DATA, CrackProgress.liftingBits(observations),
+            CrackProgress.filterBits(observations), observations.size(), 0, 0, pillars != null, pillarSeeds);
+    }
+
+    private void setPillars(PillarObservation pillars) {
+        this.pillars = pillars;
+        this.pillarSeeds = List.copyOf(pillars.pillarSeeds());
+    }
+
+    private boolean enoughBits() {
+        return new CrackProgress(CrackState.NEED_MORE_DATA, CrackProgress.liftingBits(observations),
+            CrackProgress.filterBits(observations), observations.size(), 0, 0, pillars != null, List.of()).enoughBits();
     }
 
     private void save() {
-        SeedProfiles.StoredCrack snapshot = new SeedProfiles.StoredCrack(List.copyOf(observations), paused);
+        SeedProfiles.StoredCrack snapshot = new SeedProfiles.StoredCrack(List.copyOf(observations), paused,
+            Optional.ofNullable(pillars));
         io.execute(() -> profiles.saveCrack(world, snapshot));
     }
 }

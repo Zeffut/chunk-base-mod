@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas.seed;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -158,6 +159,39 @@ class SeedProfilesTest {
         Files.writeString(file, v1.toString());
         assertEquals(new SeedProfiles.StoredCrack(List.of(new StructureObservation(StructureObservation.Kind.IGLOO, 3, 4)), false),
             profiles.crack(SERVER));
+    }
+
+    @Test
+    void theEndPillarsAreStoredAsTheirHeightsAndReadBack() throws IOException {
+        PillarObservation pillars = new PillarObservation(List.of(85, 76, 103, 97, 79, 88, 100, 82, 91, 94));
+        SeedProfiles.StoredCrack withPillars = new SeedProfiles.StoredCrack(CRACK.observations(), false, Optional.of(pillars));
+        new SeedProfiles(dir).saveCrack(SERVER, withPillars);
+
+        JsonObject crack = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject().getAsJsonObject("crack");
+        assertEquals(JsonParser.parseString("[85, 76, 103, 97, 79, 88, 100, 82, 91, 94]"), crack.get("pillars"));
+        assertEquals(withPillars, new SeedProfiles(dir).crack(SERVER));
+        assertEquals(Optional.empty(), CRACK.pillars());
+
+        // A reset forgets them.
+        new SeedProfiles(dir).saveCrack(SERVER, CRACK);
+        assertEquals(CRACK, new SeedProfiles(dir).crack(SERVER));
+    }
+
+    @Test
+    void pillarsThisVersionCannotReadAreSkippedAndTheRestOfTheCrackKept() throws IOException {
+        new SeedProfiles(dir).saveCrack(SERVER, CRACK);
+        Path file = onlyFile();
+        for (String unreadable : List.of("[76, 79]", "\"high\"", "{\"heights\": [1]}", "[76, 76, 79, 82, 85, 88, 91, 94, 97, 100]")) {
+            JsonObject json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+            json.getAsJsonObject("crack").add("pillars", JsonParser.parseString(unreadable));
+            Files.writeString(file, json.toString());
+
+            assertEquals(CRACK, new SeedProfiles(dir).crack(SERVER), unreadable);
+            // Written back without pillars, a form of a later version is kept.
+            new SeedProfiles(dir).saveCrack(SERVER, CRACK);
+            assertEquals(JsonParser.parseString(unreadable),
+                JsonParser.parseString(Files.readString(file)).getAsJsonObject().getAsJsonObject("crack").get("pillars"));
+        }
     }
 
     @Test
