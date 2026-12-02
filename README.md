@@ -11,6 +11,7 @@ Settings tab). None is required, none is shipped with Seed Atlas.
 
 | Map mod | Tested versions | How |
 | --- | --- | --- |
+| JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3) | Its official client API: one persistent waypoint per pin, in a "Seed Atlas" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint deleted inside JourneyMap is not made again. |
 | Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3) | Third-party waypoints of origin `seedatlas:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
 
 ## Disclaimer

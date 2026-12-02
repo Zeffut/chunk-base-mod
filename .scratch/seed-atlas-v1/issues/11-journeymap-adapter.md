@@ -27,7 +27,7 @@
 
 **Décisions prises seul :**
 - Pas de test JUnit pour l'adaptateur : la correspondance Pin → Waypoint est une recopie de champs ; un test « pur » recalculerait la même chose (tautologique). Tout est vérifié à travers la vraie API de JourneyMap dans un GameTest client.
-- Un Waypoint que le joueur a supprimé dans JourneyMap n'est pas recréé au renommage du Pin (`update` rend le handle tel quel).
+- Un Waypoint que le joueur a supprimé dans JourneyMap n'est pas recréé, ni au renommage du Pin ni au rattrapage (`update` rend le handle tel quel) : le joueur a choisi de l'enlever de sa carte.
 - Le GameTest lit JourneyMap par un plugin propre au mod de GameTest (`JourneyMapProbe`, entrypoint `journeymap` du mod de GameTest), donc par l'API publique, pas par les internes de Seed Atlas.
 
 **Vérifié :**
@@ -38,8 +38,12 @@
 **Limites :**
 - JourneyMap dans un GameTest : en solo, son serveur intégré garde les Waypoints et le client lui envoie chaque changement en paquet ; le test attend 2 s avant de quitter le monde, sinon les derniers changements sont perdus (un joueur qui quitte une fraction de seconde après un renommage pourrait le perdre aussi).
 - Deux Pins exactement au même bloc, même dimension : JourneyMap prend le second Waypoint pour un doublon (même position et même groupe) et ne le garde pas ; le Pin reste, sans Waypoint.
-- Pas de resynchronisation (comme ticket 10) : un Pin créé avant que JourneyMap cartographie le monde (`isAvailable()` faux) n'est pas exporté après coup.
 - Couleur : JourneyMap reçoit le RGB du Pin ; son icône par défaut est utilisée (pas d'icône propre à Seed Atlas).
 - `getWorldId()` de JourneyMap vaut `null` en solo (journalisé tel quel par le test).
+
+**Rattrapage (après rebase sur `main`, qui a apporté ticket 12 et `Pins.reexport`) :**
+- `JourneyMapCompat` (calqué sur `XaeroCompat`) enregistre l'adaptateur si JourneyMap est chargé et, à chaque tick client, appelle `Pins.reexport("journeymap")` **une fois** quand JourneyMap devient disponible pour le monde joué : nouveaux Pins (nouveau monde ou monde rouvert), nouveau dossier de données JourneyMap (`getDataPath`, non nul seulement quand JourneyMap cartographie), ou `export.journeymap.enabled` rallumé. Ainsi un Pin créé pendant que JourneyMap ne cartographiait pas encore, ou pendant que son export était coupé, reçoit son Waypoint.
+- Idempotent, sans doublon, car JourneyMap garde ses Waypoints (contrairement à Xaero) : un Pin sans handle → `create` ; un handle dont le guid existe → `update`, qui ne touche à rien si nom, couleur, position et dimension sont déjà à jour (sinon retire/rajoute le même objet, même guid) ; un handle dont le guid n'existe plus (Waypoint supprimé par le joueur dans JourneyMap) → rien, handle gardé. Une erreur (API JourneyMap changée) coupe l'adaptateur pour la session, comme les autres appels.
+- `JourneyMapClientGameTest` étendu : Pin « Outpost » créé export coupé → pas de Waypoint ; export rallumé → Waypoint créé (bonne position, couleur, groupe) ; Waypoint « Ruin » supprimé dans JourneyMap (par le plugin de test) → pas recréé quand l'export est recoupé puis rallumé ; monde rouvert → exactement « Home base » et « Outpost », mêmes guids, aucun doublon.
 
 **Reste manuel :** en client de dev avec JourneyMap installé (`runClient` ne le charge pas : mettre le jar dans `fabric/runs/client/mods`), poser des Pins sur la Seed Map, ouvrir la carte plein écran de JourneyMap et sa liste de Waypoints (groupe « Seed Atlas »), changer de dimension, et essayer un serveur multijoueur sans JourneyMap côté serveur (Waypoints rangés côté client).
