@@ -22,11 +22,11 @@
 **Status:** in-progress
 
 - [x] Tests JUnit par la façade : éteint par défaut ; le relevé ne lance pas le calcul ; calcul refusé avec une raison tant que les conditions manquent ; transitions start / stop / compute / annuler ; migration du réglage
-- [ ] GameTests client du Crack passés au nouveau flux, dont au moins un qui lance le cracker par le vrai bouton (vrais clics) et presse « Cracker la seed » ; captures de la liste des conditions et de la barre de progression
+- [x] GameTests client du Crack passés au nouveau flux, dont au moins un qui lance le cracker par le vrai bouton (vrais clics) et presse « Cracker la seed » ; captures de la liste des conditions et de la barre de progression
 - [x] `PinsClientGameTest` reste la dernière classe des GameTests client
 - [x] Corrections a, b, c
 - [x] spec, ADR-0003 / 0006 si la sémantique change, README
-- [ ] `./gradlew build`, `:fabric:runClientGameTest`, `:fabric:runClientGameTest -PwithoutJourneyMap`, `:fabric:runXaeroClientGameTest`
+- [x] `./gradlew build`, `:fabric:runClientGameTest`, `:fabric:runClientGameTest -PwithoutJourneyMap`, `:fabric:runXaeroClientGameTest`
 - [ ] Vérification manuelle
 
 ## Comments
@@ -38,3 +38,5 @@
 - Brigadier : `seed forget`, `seed set <texte>` et `seed <nombre>` (argument long) ne se chevauchent plus ; `/cbm seed 1` marche toujours. Un GameTest client vérifie `findAmbiguities` sur l'arbre réel.
 - Correction c : `VanillaWorldgen` lit `ServerPacksSource.createVanillaPackSource()` directement, sans PackRepository (Fabric et d'autres mods y ajoutent leurs packs) ; GameTest serveur `VanillaDataPackGameTest` (namespaces lus = `minecraft` seul ; le template `intact_horizontal_wall_stairs_5`, absent du jar vanilla lui-même, reste vide et n'est cherché qu'une fois par id). Ce test passait déjà avant le changement dans l'environnement de test (sans Essential) : le cas de l'instance du propriétaire n'est pas reproduit ici.
 - La page « World Seed inconnue » se compacte quand le panneau ne tient pas (fenêtre 854x480) : seul le titre reste au-dessus de la saisie, l'indication disparaît pendant le calcul, et les lignes redondantes (raison du bouton grisé, Structure Seeds restantes) sautent faute de place. Les GameTests vérifient que les boutons et la barre restent à l'écran.
+
+**Vérifications (agent, 2026-12-03, après rebase sur main 6a8371a, fenêtre cachée).** `./gradlew build` : JUnit 235 tests (0 échec, 0 erreur, 1 ignoré), GameTests serveur 22/22. `:fabric:runClientGameTest`, `-PwithoutJourneyMap` et `:fabric:runXaeroClientGameTest` : BUILD SUCCESSFUL. Les captures à 854x480 montrent la liste des conditions, les boutons et la barre de progression à l'écran (`crack_checklist_collecting`, `crack_checklist_ready`, `crack_progress_bar`). Reste la vérification manuelle par le propriétaire (case laissée ouverte).
