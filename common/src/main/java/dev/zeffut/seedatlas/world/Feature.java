@@ -10,12 +10,15 @@ import net.minecraft.resources.Identifier;
  * the game's locate offset), then checked by the game's exact generation ({@code checked} true, shown at the centre
  * of the generated structure). Estimated Features that the exact generation rejects disappear.
  *
- * @param structure the vanilla structure, e.g. {@code minecraft:village_desert}: the variant within the kind
+ * @param structure the vanilla structure, e.g. {@code minecraft:village_desert}
+ * @param variant   the variant within the kind: the structure's name ({@code village_desert},
+ *                  {@code ruined_portal_mountain}...), or what the exact generation tells apart within one structure
+ *                  ({@code end_city_ship} for an end city with its ship)
  */
-public record Feature(FeatureKind kind, Identifier structure, int chunkX, int chunkZ, int blockX, int blockZ, boolean checked) {
+public record Feature(FeatureKind kind, Identifier structure, int chunkX, int chunkZ, int blockX, int blockZ, boolean checked, String variant) {
 
-    /** The variant within the kind, e.g. {@code village_desert} or {@code ruined_portal_mountain}. */
-    public String variant() {
-        return structure.getPath();
+    /** A Feature whose variant is its structure's name. */
+    public Feature(FeatureKind kind, Identifier structure, int chunkX, int chunkZ, int blockX, int blockZ, boolean checked) {
+        this(kind, structure, chunkX, chunkZ, blockX, blockZ, checked, structure.getPath());
     }
 }

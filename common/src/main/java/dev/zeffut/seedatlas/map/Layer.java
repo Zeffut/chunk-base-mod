@@ -1,16 +1,25 @@
 package dev.zeffut.seedatlas.map;
 
 import dev.zeffut.seedatlas.world.FeatureKind;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 /**
- * The Layers of the Seed Map: the biomes, the slime chunks, the world spawn, then one per Feature Kind. Each one can be shown or hidden by default in
+ * The Layers of the Seed Map: the biomes, the slime chunks, the world spawn, then one per Feature Kind. Each Layer
+ * belongs to the dimensions it makes sense in ({@link #in}): the biomes everywhere, the slime chunks, the world spawn
+ * and the Overworld's structures in the Overworld, the fortresses, bastion remnants and ruined portals in the Nether,
+ * the end cities in the End. Each one can be shown or hidden by default in
  * the settings ({@code layer.<id>.default} in the settings file) and toggled for the session from the map's sidebar;
  * a new Layer gets its setting and its rows with no other change.
  *
  * <p>Shown by default: the biomes, the world spawn, the strongholds and the other structures players usually hunt.
  * Hidden by default: the slime chunks, a tint over the biomes that only farm builders want, and mineshafts, ocean
- * ruins and ruined portals, so dense that they would bury the others under icons.
+ * ruins and ruined portals, so dense that they would bury the others under icons. In the Nether and the End every
+ * structure is shown by default: there are few of them, far apart, and they are what players go there for.
  */
 public enum Layer {
 
@@ -33,7 +42,13 @@ public enum Layer {
     MINESHAFT(FeatureKind.MINESHAFT, false),
     ANCIENT_CITY(FeatureKind.ANCIENT_CITY, true),
     TRAIL_RUINS(FeatureKind.TRAIL_RUINS, true),
-    TRIAL_CHAMBERS(FeatureKind.TRIAL_CHAMBERS, true);
+    TRIAL_CHAMBERS(FeatureKind.TRIAL_CHAMBERS, true),
+    FORTRESS(FeatureKind.FORTRESS, true),
+    BASTION_REMNANT(FeatureKind.BASTION_REMNANT, true),
+    NETHER_RUINED_PORTAL(FeatureKind.NETHER_RUINED_PORTAL, true),
+    END_CITY(FeatureKind.END_CITY, true);
+
+    private static final Set<ResourceKey<Level>> MAPPED = Set.of(Level.OVERWORLD, Level.NETHER, Level.END);
 
     private final String id;
     private final FeatureKind featureKind;
@@ -47,6 +62,19 @@ public enum Layer {
         this.id = id;
         this.featureKind = featureKind;
         this.shownByDefault = shownByDefault;
+    }
+
+    /** The Layers of the Seed Map of {@code dimension}, in sidebar order; none for a dimension without a map. */
+    public static List<Layer> in(ResourceKey<Level> dimension) {
+        return Arrays.stream(values()).filter(layer -> layer.isIn(dimension)).toList();
+    }
+
+    /** True if this Layer has something to draw on the Seed Map of {@code dimension}. */
+    public boolean isIn(ResourceKey<Level> dimension) {
+        if (featureKind != null) {
+            return featureKind.dimension().equals(dimension);
+        }
+        return this == BIOMES ? MAPPED.contains(dimension) : Level.OVERWORLD.equals(dimension);
     }
 
     /** The Layer drawing the Features of {@code kind}. */

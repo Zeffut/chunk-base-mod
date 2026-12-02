@@ -29,7 +29,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class SeedMap {
 
-    /** Height at which the biome Layer is sampled (surface level for most of the Overworld). */
+    /**
+     * Height at which the biome Layer is sampled: surface level for most of the Overworld, and mid-height in the Nether
+     * (whose biomes change with height: the map shows the layer between the lava sea at 31 and the roof at 128, where
+     * players travel). The End's biomes do not depend on height.
+     */
     public static final int SAMPLE_Y = 64;
     /** Ready tiles kept in memory, about 130 KB each. */
     static final int TILE_CAPACITY = 256;
@@ -144,9 +148,9 @@ public final class SeedMap {
         return model.isCompletedExceptionally();
     }
 
-    /** The world spawn of the seed, once the World Model is built. */
+    /** The world spawn of the seed, once the World Model is built; never outside the Overworld. */
     public Optional<WorldSpawn> worldSpawn() {
-        return isReady() ? Optional.of(model.join().worldSpawn()) : Optional.empty();
+        return isReady() && Level.OVERWORLD.equals(dimension) ? Optional.of(model.join().worldSpawn()) : Optional.empty();
     }
 
     /** The tile if it is ready; otherwise queues it (once the World Model is ready) and returns empty. */
@@ -225,9 +229,13 @@ public final class SeedMap {
     /**
      * The slime chunks of {@code regions}, as far as computed. Queues what is missing (in the order of
      * {@code regions}) and drops queued work for any other region, so pass everything wanted each frame (an empty
-     * list when the Layer is hidden or the zoom too far).
+     * list when the Layer is hidden or the zoom too far). Slimes only spawn in slime chunks of the Overworld: none
+     * anywhere else.
      */
     public SlimeChunkView slimeChunks(Collection<FeatureRegion> regions) {
+        if (!Level.OVERWORLD.equals(dimension)) {
+            return new SlimeChunkView(List.of(), 0);
+        }
         slimeChunks.retainOnly(regions);
         List<SlimeChunks.Region> ready = new ArrayList<>(regions.size());
         int waiting = 0;

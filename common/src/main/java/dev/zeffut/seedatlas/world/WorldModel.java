@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas.world;
 
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -19,9 +20,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
+import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
+import net.minecraft.world.level.biome.TheEndBiomeSource;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -36,14 +40,18 @@ import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.TemplateStructurePiece;
 import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 
 /**
- * What a World Seed generates in one dimension, computed with the game's own worldgen classes and no chunk
- * (ADR-0002): biomes, and the Features of each Feature Kind. Stateless towards callers and safe to share between
+ * What a World Seed generates in one dimension (the Overworld, the Nether or the End), computed with the game's own
+ * worldgen classes and no chunk (ADR-0002): biomes, and the Features of the dimension's Feature Kinds. Each dimension
+ * uses its vanilla generator, as the normal world preset builds it: its noise settings, and its biome source (the
+ * multi-noise Overworld and Nether presets, the End's own source). Stateless towards callers and safe to share between
  * threads (tile and Feature workers, tooltip).
  */
 public final class WorldModel {
@@ -51,7 +59,7 @@ public final class WorldModel {
     private final long worldSeed;
     private final ResourceKey<Level> dimension;
     private final RegistryAccess registries;
-    private final MultiNoiseBiomeSource biomeSource;
+    private final BiomeSource biomeSource;
     private final RandomState randomState;
     private final NoiseBasedChunkGenerator generator;
     private final ChunkGeneratorStructureState structureState;
@@ -61,7 +69,7 @@ public final class WorldModel {
     /** The stronghold chunks, computed on first use (about 100 ms), guarded by {@code this}. */
     private @Nullable List<ChunkPos> strongholdChunks;
 
-    private WorldModel(long worldSeed, ResourceKey<Level> dimension, RegistryAccess registries, MultiNoiseBiomeSource biomeSource,
+    private WorldModel(long worldSeed, ResourceKey<Level> dimension, RegistryAccess registries, BiomeSource biomeSource,
                        NoiseBasedChunkGenerator generator, RandomState randomState, LevelHeightAccessor height) {
         this.worldSeed = worldSeed;
         this.dimension = dimension;
@@ -73,6 +81,9 @@ public final class WorldModel {
         // Same call as ChunkMap's constructor: keeps the sets whose structures have a biome in this dimension.
         this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, worldSeed);
         for (FeatureKind kind : FeatureKind.values()) {
+            if (!kind.dimension().equals(dimension)) {
+                continue;
+            }
             structureState.possibleStructureSets().stream()
                 .filter(set -> set.is(kind.structureSet()))
                 .findFirst()
@@ -84,23 +95,40 @@ public final class WorldModel {
      * Builds the model of {@code dimension} for {@code worldSeed}. The first call in a session also loads the
      * vanilla worldgen registries (tens of ms): call it off the render thread.
      *
-     * @throws IllegalArgumentException for a dimension not supported yet (only the Overworld for now)
+     * @throws IllegalArgumentException for a dimension other than the Overworld, the Nether and the End
      */
     public static WorldModel create(long worldSeed, ResourceKey<Level> dimension) {
-        if (!Level.OVERWORLD.equals(dimension)) {
-            throw new IllegalArgumentException("Dimension not supported yet: " + dimension.identifier());
-        }
         RegistryAccess registries = VanillaWorldgen.registries();
-        Holder<NoiseGeneratorSettings> settings =
-            registries.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.OVERWORLD);
-        MultiNoiseBiomeSource biomeSource = MultiNoiseBiomeSource.createFromPreset(
-            registries.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST).getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
+        ResourceKey<NoiseGeneratorSettings> settingsKey;
+        ResourceKey<DimensionType> typeKey;
+        BiomeSource biomeSource;
+        // The generators of the normal world preset (data/minecraft/worldgen/world_preset/normal.json).
+        if (Level.OVERWORLD.equals(dimension)) {
+            settingsKey = NoiseGeneratorSettings.OVERWORLD;
+            typeKey = BuiltinDimensionTypes.OVERWORLD;
+            biomeSource = multiNoise(registries, MultiNoiseBiomeSourceParameterLists.OVERWORLD);
+        } else if (Level.NETHER.equals(dimension)) {
+            settingsKey = NoiseGeneratorSettings.NETHER;
+            typeKey = BuiltinDimensionTypes.NETHER;
+            biomeSource = multiNoise(registries, MultiNoiseBiomeSourceParameterLists.NETHER);
+        } else if (Level.END.equals(dimension)) {
+            settingsKey = NoiseGeneratorSettings.END;
+            typeKey = BuiltinDimensionTypes.END;
+            biomeSource = TheEndBiomeSource.create(registries.lookupOrThrow(Registries.BIOME));
+        } else {
+            throw new IllegalArgumentException("Not a vanilla dimension: " + dimension.identifier());
+        }
+        Holder<NoiseGeneratorSettings> settings = registries.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(settingsKey);
         NoiseBasedChunkGenerator generator = new NoiseBasedChunkGenerator(biomeSource, settings);
         // Same call as ChunkMap's constructor.
         RandomState randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), worldSeed, settings.value());
-        DimensionType type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD).value();
+        DimensionType type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(typeKey).value();
         return new WorldModel(worldSeed, dimension, registries, biomeSource, generator, randomState,
             LevelHeightAccessor.create(type.minY(), type.height()));
+    }
+
+    private static MultiNoiseBiomeSource multiNoise(RegistryAccess registries, ResourceKey<MultiNoiseBiomeSourceParameterList> preset) {
+        return MultiNoiseBiomeSource.createFromPreset(registries.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST).getOrThrow(preset));
     }
 
     public long worldSeed() {
@@ -119,7 +147,9 @@ public final class WorldModel {
 
     /**
      * Biomes on a {@code size} x {@code size} grid at height {@code blockY}, one sample every {@code sampleStep}
-     * blocks from ({@code minBlockX}, {@code minBlockZ}). Batched: much faster than one {@link #biomeAt} per sample.
+     * blocks from ({@code minBlockX}, {@code minBlockZ}). Batched for the multi-noise sources (Overworld, Nether):
+     * much faster than one {@link #biomeAt} per sample. The End's biome is decided once per chunk (from the island
+     * noise at the chunk's centre, whatever the height), so it is computed once per chunk of the grid.
      *
      * @throws IllegalArgumentException unless the origin and step are whole quarts (multiples of 4)
      */
@@ -129,6 +159,9 @@ public final class WorldModel {
                 + ", step " + sampleStep + ", size " + size);
         }
         Climate.Sampler sampler = newSampler();
+        if (!(biomeSource instanceof MultiNoiseBiomeSource multiNoise)) {
+            return sampleOneByOne(minBlockX, minBlockZ, size, sampleStep, blockY, sampler);
+        }
         int quartY = blockY & ~3;
         DensityVolume volume = new DensityVolume(size, 1, size, minBlockX, quartY, minBlockZ, sampleStep, 1, sampleStep);
         // Same batched sampling as MultiNoiseBiomeSource#createResolverForChunk, with a free horizontal step.
@@ -149,8 +182,27 @@ public final class WorldModel {
         for (int z = 0; z < size; z++) {
             for (int x = 0; x < size; x++) {
                 int i = volume.indexUnchecked(x, 0, z);
-                biomes[z * size + x] = key(biomeSource.getNoiseBiome(Climate.target(temperature.get(i), humidity.get(i),
+                biomes[z * size + x] = key(multiNoise.getNoiseBiome(Climate.target(temperature.get(i), humidity.get(i),
                     continentalness.get(i), erosion.get(i), depth.get(i), weirdness.get(i))));
+            }
+        }
+        return new BiomeGrid(minBlockX, minBlockZ, size, sampleStep, biomes);
+    }
+
+    private BiomeGrid sampleOneByOne(int minBlockX, int minBlockZ, int size, int sampleStep, int blockY, Climate.Sampler sampler) {
+        BiomeResolver resolver = biomeSource.createResolver(sampler);
+        // TheEndBiomeSource answers per chunk: several samples of one chunk share its answer.
+        boolean perChunk = biomeSource instanceof TheEndBiomeSource;
+        HashMap<Long, Holder<Biome>> chunks = new HashMap<>();
+        @SuppressWarnings("unchecked")
+        ResourceKey<Biome>[] biomes = new ResourceKey[size * size];
+        for (int z = 0; z < size; z++) {
+            for (int x = 0; x < size; x++) {
+                int bx = minBlockX + x * sampleStep, bz = minBlockZ + z * sampleStep;
+                Holder<Biome> biome = perChunk
+                    ? chunks.computeIfAbsent(ChunkPos.pack(bx >> 4, bz >> 4), c -> resolver.getNoiseBiome(bx >> 2, blockY >> 2, bz >> 2))
+                    : resolver.getNoiseBiome(bx >> 2, blockY >> 2, bz >> 2);
+                biomes[z * size + x] = key(biome);
             }
         }
         return new BiomeGrid(minBlockX, minBlockZ, size, sampleStep, biomes);
@@ -172,7 +224,7 @@ public final class WorldModel {
         for (ChunkPos chunk : placementCandidates(set.value().placement(), region)) {
             int x = chunk.getMiddleBlockX(), z = chunk.getMiddleBlockZ();
             Holder<Biome> biome = resolver.getNoiseBiome(x >> 2, kind.probeY() >> 2, z >> 2);
-            select(set.value(), chunk, structure -> structure.value().biomes().contains(biome)).ifPresent(structure -> {
+            select(set.value(), chunk, structure -> structure.value().biomes().contains(biome)).filter(kind::keeps).ifPresent(structure -> {
                 BlockPos locate = set.value().placement().getLocatePos(chunk);
                 boolean offset = !set.value().placement().locateOffset().equals(Vec3i.ZERO);
                 features.add(new Feature(kind, id(structure), chunk.x(), chunk.z(),
@@ -203,20 +255,41 @@ public final class WorldModel {
                     randomState, VanillaWorldgen.templates(), worldSeed, chunk, 0, height, structure.value().biomes()::contains);
                 generated[0] = start;
                 return start.isValid();
-            }).ifPresent(structure -> {
+            }).filter(kind::keeps).ifPresent(structure -> {
                 BoundingBox box = generated[0].getBoundingBox();
-                features.add(new Feature(kind, id(structure), chunk.x(), chunk.z(),
-                    (box.minX() + box.maxX()) / 2, (box.minZ() + box.maxZ()) / 2, true));
+                Identifier id = id(structure);
+                String variant = kind == FeatureKind.END_CITY && hasShip(generated[0]) ? END_CITY_SHIP : id.getPath();
+                features.add(new Feature(kind, id, chunk.x(), chunk.z(),
+                    (box.minX() + box.maxX()) / 2, (box.minZ() + box.maxZ()) / 2, true, variant));
             });
         }
         return features;
     }
 
+    /** The variant of a checked end city that carries an end ship (and its elytra). */
+    public static final String END_CITY_SHIP = "end_city_ship";
+
+    /** True if the end city has the ship piece, which only some cities draw while their towers are assembled. */
+    private static boolean hasShip(StructureStart start) {
+        var ship = VanillaWorldgen.templates().getOrCreate(Identifier.withDefaultNamespace("end_city/ship"));
+        for (StructurePiece piece : start.getPieces()) {
+            if (piece instanceof TemplateStructurePiece template && template.template() == ship) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /**
      * The world spawn of a new world of this seed: the chunk the server picks, found when the model is built (the
      * generator's origin, which the structure state already needs). Instant.
+     *
+     * @throws IllegalStateException outside the Overworld, where nobody spawns
      */
     public WorldSpawn worldSpawn() {
+        if (!Level.OVERWORLD.equals(dimension)) {
+            throw new IllegalStateException("No world spawn in " + dimension.identifier());
+        }
         ChunkPos origin = structureState.getDimensionOrigin();
         return new WorldSpawn(origin.x(), origin.z());
     }
