@@ -232,10 +232,12 @@ public final class SeedResolution {
         return true;
     }
 
-    /** Keeps the Seed Profile in step with any seed that is not Rejected. Runs on the verifier. */
+    /**
+     * Records a Confirmed World Seed in the Seed Profile (ADR-0003: verified before it is recorded). A Candidate only
+     * lives in this session; a seed recorded earlier stays when it is no longer Confirmed. Runs on the verifier.
+     */
     private void remember(SeedStatus result) {
-        if (result.worldSeed().isEmpty() || result.source().isEmpty()
-            || result.state() == SeedState.REJECTED || result.state() == SeedState.UNKNOWN) {
+        if (result.worldSeed().isEmpty() || result.source().isEmpty() || result.state() != SeedState.CONFIRMED) {
             return;
         }
         SeedProfiles.StoredSeed stored =

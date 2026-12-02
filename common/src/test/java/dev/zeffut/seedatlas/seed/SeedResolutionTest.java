@@ -212,7 +212,9 @@ class SeedResolutionTest {
 
     @Test
     void theStatusIsSettledOnlyOnceEveryPendingVerificationHasRun() {
-        start(SERVER).manualSeed(SEED);
+        SeedResolution firstSession = start(SERVER);
+        firstSession.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        firstSession.manualSeed(SEED);
         java.util.Queue<Runnable> pending = new java.util.ArrayDeque<>();
 
         SeedResolution reconnected = SeedResolution.start(SERVER, new SeedProfiles(configDir), pending::add);
@@ -226,7 +228,9 @@ class SeedResolutionTest {
 
     @Test
     void aRememberedSeedIsRejectedWhenTheServerWasReset() {
-        start(SERVER).propose(SeedSource.THIRD_PARTY, List.of(SEED));
+        SeedResolution beforeReset = start(SERVER);
+        beforeReset.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        beforeReset.propose(SeedSource.THIRD_PARTY, List.of(SEED));
 
         SeedResolution afterReset = start(SERVER);
         afterReset.hashedSeed(BiomeManager.obfuscateSeed(SEED + 1));
@@ -240,6 +244,15 @@ class SeedResolutionTest {
         SeedResolution resolution = start(SERVER);
         resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
         resolution.manualSeed(SEED + 1);
+
+        assertEquals(SeedStatus.UNKNOWN, start(SERVER).status());
+    }
+
+    @Test
+    void aMultiplayerSeedNothingHasVerifiedYetIsNotRemembered() {
+        SeedResolution resolution = start(SERVER);
+        resolution.manualSeed(SEED);
+        assertEquals(Optional.of(SeedStatus.Reason.AWAITING_OBSERVATIONS), resolution.status().reason());
 
         assertEquals(SeedStatus.UNKNOWN, start(SERVER).status());
     }
