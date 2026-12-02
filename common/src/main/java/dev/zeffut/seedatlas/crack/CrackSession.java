@@ -90,6 +90,11 @@ public final class CrackSession implements AutoCloseable {
         return world;
     }
 
+    /** The structure Observations recorded, in the order they were made. */
+    public synchronized List<StructureObservation> observations() {
+        return List.copyOf(observations);
+    }
+
     /**
      * A structure seen in the world. Returns whether it is new and was recorded (a known one, or any while the
      * Crack is paused, is ignored).

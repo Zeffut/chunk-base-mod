@@ -1,6 +1,7 @@
 package dev.zeffut.seedatlas.fabric.map;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.zeffut.seedatlas.fabric.seed.CrackStatusText;
 import dev.zeffut.seedatlas.fabric.seed.SeedSession;
 import dev.zeffut.seedatlas.fabric.seed.SeedStatusText;
 import dev.zeffut.seedatlas.map.BiomeTile;
@@ -27,8 +28,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The Seed Map: the Overworld biomes of the resolved World Seed, centred on the player, with a status panel (state
- * and Seed Source). Without a usable seed (unknown or rejected) it explains how to get one instead; an unconfirmed
- * seed is drawn with a visible warning. Drag to pan, wheel to zoom, hover for
+ * and Seed Source, and the built-in Crack's progress while the seed is not confirmed). Without a usable seed (unknown
+ * or rejected) it explains how to get one instead, with the Crack's progress; an unconfirmed seed is drawn with a
+ * visible warning. Once the Crack's seed is verified the screen switches to the map by itself. Drag to pan, wheel to zoom, hover for
  * the biome and coordinates. Tiles are computed by the {@link SeedMap} in the background and shown as they arrive.
  */
 public final class SeedMapScreen extends Screen {
@@ -195,7 +197,11 @@ public final class SeedMapScreen extends Screen {
             lines.add(new Line(Component.translatable("screen.seedatlas.seed_unknown.why"), TEXT_DIM));
         }
         lines.add(new Line(Component.translatable("seedatlas.status.how_to"), TEXT));
-        int y = height / 2 - 20;
+        SeedSession.crack().ifPresent(crack -> {
+            lines.add(new Line(Component.empty(), TEXT));
+            CrackStatusText.lines(crack.status()).forEach(line -> lines.add(new Line(line.text(), line.colour())));
+        });
+        int y = height / 2 - 6 * lines.size();
         for (Line line : lines) {
             for (FormattedCharSequence part : font.split(line.text(), width - 20)) {
                 graphics.centeredText(font, part, width / 2, y, line.colour());
@@ -223,6 +229,10 @@ public final class SeedMapScreen extends Screen {
         }
         if (!vanillaOverworld) {
             lines.add(new Line(Component.translatable("screen.seedatlas.not_vanilla"), SeedStatusText.WARNING_COLOUR));
+        }
+        if (status.state() != SeedState.CONFIRMED) {
+            SeedSession.crack().ifPresent(crack ->
+                CrackStatusText.lines(crack.status()).forEach(line -> lines.add(new Line(line.text(), line.colour()))));
         }
         LocalPlayer player = minecraft.player;
         if (player != null && !Level.OVERWORLD.equals(player.level().dimension())) {

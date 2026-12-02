@@ -1,6 +1,11 @@
 package dev.zeffut.seedatlas.fabric.seed;
 
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.Settings;
+import dev.zeffut.seedatlas.SettingsStore;
+import dev.zeffut.seedatlas.crack.CrackSession;
+import dev.zeffut.seedatlas.crack.StructureObservation;
+import dev.zeffut.seedatlas.fabric.crack.StructureObserver;
 import dev.zeffut.seedatlas.fabric.map.SingleplayerSeed;
 import dev.zeffut.seedatlas.seed.PlayedWorld;
 import dev.zeffut.seedatlas.seed.SeedProfiles;
@@ -15,6 +20,7 @@ import java.util.concurrent.Executors;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
@@ -22,7 +28,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The Seed Resolution of the world being played, from join to disconnect, fed by the Fabric hooks: the singleplayer
- * seed, the Hashed Seed of the Login and Respawn packets, the biome Observations and the client commands.
+ * seed, the Hashed Seed of the Login and Respawn packets, the biome Observations and the client commands. In
+ * multiplayer it also runs the built-in Crack (ticket 16) unless the settings disable it: the structures recognised in
+ * the received chunks become Observations of a {@link CrackSession}, whose Seed Candidates are proposed to Seed
+ * Resolution as {@link SeedSource#CRACK}. Structures are only looked for, and the Crack only computes, while the World
+ * Seed is not Confirmed.
  */
 public final class SeedSession {
 
@@ -34,7 +44,10 @@ public final class SeedSession {
     });
 
     private static @Nullable SeedProfiles profiles;
+    private static @Nullable SettingsStore settings;
+    private static final StructureObserver STRUCTURES = new StructureObserver();
     private static volatile @Nullable SeedResolution current;
+    private static volatile @Nullable CrackSession crack;
     private static volatile OptionalLong lastHashedSeed = OptionalLong.empty();
     /** The status last told to the player in chat, to announce only real changes. */
     private static SeedStatus announced = SeedStatus.UNKNOWN;
@@ -44,11 +57,19 @@ public final class SeedSession {
 
     public static void register() {
         profiles = new SeedProfiles(FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("profiles"));
+        settings = new SettingsStore(FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("seedatlas.properties"));
+        settings.onChange(changed -> Minecraft.getInstance().execute(() -> settingsChanged(changed)));
         ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> join(handler, minecraft));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> {
             current = null;
+            closeCrack();
             lastHashedSeed = OptionalLong.empty();
         });
+    }
+
+    /** The player's settings: read and changed here by the commands, by the settings panel later (ticket 14). */
+    public static SettingsStore settings() {
+        return settings;
     }
 
     /** Called with the Hashed Seed of every Login and Respawn packet (before the join for the Login one). */
@@ -57,6 +78,93 @@ public final class SeedSession {
         SeedResolution resolution = current;
         if (resolution != null) {
             resolution.hashedSeed(hashedSeed);
+        }
+        CrackSession session = crack;
+        if (session != null) {
+            session.hashedSeed(hashedSeed);
+        }
+    }
+
+    /** Called on the client thread for every chunk received: queues its structure scan while the Crack wants it. */
+    public static void chunkReceived(ClientLevel level, int chunkX, int chunkZ) {
+        CrackSession session = crack;
+        if (session != null && wantsStructures(session)) {
+            STRUCTURES.chunkReceived(level, chunkX, chunkZ, SeedSession::structureFound);
+        }
+    }
+
+    private static void structureFound(StructureObservation observation) {
+        CrackSession session = crack;
+        if (session != null && session.observe(observation)) {
+            Constants.LOG.info("Seed Atlas: {} recorded for the Crack (start chunk {}, {})", observation.kind(),
+                observation.chunkX(), observation.chunkZ());
+        }
+    }
+
+    /** Structures matter while the Crack runs: not paused, and the World Seed not (known to be) Confirmed. */
+    private static boolean wantsStructures(CrackSession session) {
+        SeedResolution resolution = current;
+        return resolution != null && resolution.settled() && resolution.status().state() != SeedState.CONFIRMED
+            && !session.status().paused();
+    }
+
+    private static void openCrack(SeedResolution resolution) {
+        CrackSession session = CrackSession.open(resolution.world(), profiles,
+            seeds -> resolution.propose(SeedSource.CRACK, seeds), VERIFIER);
+        lastHashedSeed.ifPresent(session::hashedSeed);
+        STRUCTURES.clear();
+        crack = session;
+    }
+
+    private static void closeCrack() {
+        CrackSession session = crack;
+        crack = null;
+        STRUCTURES.clear();
+        if (session != null) {
+            session.close();
+        }
+    }
+
+    /** The Crack of the world being played, if it runs (multiplayer, enabled in the settings). */
+    public static Optional<CrackSession> crack() {
+        return Optional.ofNullable(crack);
+    }
+
+    /** The structure scans of this session. */
+    public static StructureObserver structures() {
+        return STRUCTURES;
+    }
+
+    /**
+     * Scans again the chunks loaded around the player (after a reset or a resume, their structures were not, or no
+     * longer, recorded). On the client thread.
+     */
+    public static void rescanLoadedChunks(Minecraft minecraft) {
+        CrackSession session = crack;
+        ClientLevel level = minecraft.level;
+        if (session == null || level == null || minecraft.player == null) {
+            return;
+        }
+        STRUCTURES.clear();
+        int radius = minecraft.options.renderDistance().get();
+        int centreX = minecraft.player.getBlockX() >> 4, centreZ = minecraft.player.getBlockZ() >> 4;
+        for (int x = centreX - radius; x <= centreX + radius; x++) {
+            for (int z = centreZ - radius; z <= centreZ + radius; z++) {
+                if (level.getChunkSource().getChunk(x, z, false) != null) {
+                    chunkReceived(level, x, z);
+                }
+            }
+        }
+    }
+
+    private static void settingsChanged(Settings changed) {
+        SeedResolution resolution = current;
+        if (!changed.crackEnabled()) {
+            closeCrack();
+        } else if (crack == null && resolution != null && !isSingleplayer()
+            && resolution.world().kind() == dev.zeffut.seedatlas.seed.PlayedWorld.Kind.SERVER) {
+            openCrack(resolution);
+            rescanLoadedChunks(Minecraft.getInstance());
         }
     }
 
@@ -68,6 +176,10 @@ public final class SeedSession {
         singleplayer.ifPresent(seed -> resolution.singleplayerSeed(seed.worldSeed()));
         lastHashedSeed.ifPresent(resolution::hashedSeed);
         current = resolution;
+        closeCrack();
+        if (singleplayer.isEmpty() && settings.get().crackEnabled()) {
+            openCrack(resolution);
+        }
         Constants.LOG.info("Seed Atlas: resolving the World Seed of {} {}", world.kind(), world.id());
     }
 
@@ -79,8 +191,28 @@ public final class SeedSession {
         return handler.getConnection().getRemoteAddress().toString();
     }
 
-    /** Tells the player in chat when the multiplayer seed status changes (set, confirmed, rejected...). */
+    /**
+     * Runs the Crack only while the World Seed is not Confirmed (once a remembered seed has been verified again),
+     * and tells the player in chat of its key steps and of the multiplayer seed status changes (set, confirmed,
+     * rejected...).
+     */
     public static void tick(Minecraft minecraft) {
+        CrackSession session = crack;
+        SeedResolution resolution = current;
+        if (session != null && resolution != null) {
+            // Off as soon as Confirmed; on again only once verified otherwise (a proposal alone makes it pending).
+            if (resolution.status().state() == SeedState.CONFIRMED) {
+                session.activate(false);
+            } else if (resolution.settled()) {
+                session.activate(true);
+            }
+            for (CrackSession.Milestone milestone : session.takeMilestones()) {
+                if (minecraft.player != null) {
+                    minecraft.player.sendSystemMessage(Component.translatable("seedatlas.announce",
+                        CrackStatusText.milestone(milestone, session.status())));
+                }
+            }
+        }
         SeedStatus status = status();
         boolean changed = status.state() != announced.state() || !status.worldSeed().equals(announced.worldSeed())
             || !status.reason().equals(announced.reason());
