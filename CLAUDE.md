@@ -7,6 +7,7 @@ Mod client Minecraft Java : retrouve la World Seed en jouant, affiche une Seed M
 - Minecraft **26.3** (non obfusqué), **Java 25**, Gradle 9.8 (wrapper), Fabric Loader 0.20 + Fabric API, Fabric Loom 1.19 (`net.fabricmc.fabric-loom`, pas de mappings).
 - Layout MultiLoader : `common/` (toute la logique, sans dépendance à un loader), `fabric/` (hooks Fabric), `neoforge/` plus tard.
 - Mods de cartes en `compileOnly` uniquement, jamais embarqués (ADR-0004).
+- Libs SeedFinding du Crack compilées depuis GitHub aux commits de SeedcrackerX (`seedfinding/`, empreinte des sources épinglée), Jar-in-Jar dans `fabric` (ADR-0006).
 
 ## Commandes
 

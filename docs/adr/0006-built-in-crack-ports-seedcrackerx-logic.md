@@ -15,6 +15,8 @@ On reprend l'algorithme de SeedcrackerX (master du 2026-10-12, déjà en 26.3, M
 
 **Dépendances :** les libs SeedFinding `mc_math`, `mc_seed`, `mc_core` et `mc_feature` (MIT), aux mêmes commits que SeedcrackerX. Elles vont en `implementation` dans `common` et sont embarquées en Jar-in-Jar dans `fabric`. Ces libs s'arrêtent à 1.21.3 : les salts et les paramètres de placement sont donc **vérifiés contre la génération vanilla 26.3** par des tests à réponse connue, et une structure divergente est corrigée localement, comme SeedcrackerX le fait pour Trial Chambers.
 
+Le dépôt maven de ces commits (`maven.seedfinding.com`) étant inaccessible (ticket 15), les libs sont compilées depuis leurs sources GitHub aux mêmes commits, contrôlées par une empreinte SHA-256 des sources (`seedfinding/`). `mc_noise`, `mc_biome` et `mc_terrain` n'y sont compilées que pour compiler `mc_feature` et ne sont jamais livrées.
+
 **On abandonne :**
 - LattiCG, `mc_reversal`, `mc_biome`, `mc_noise` et `mc_terrain` ;
 - les finders dungeon, fungus, emerald, desert well, end gateway et biome de SeedcrackerX (Seed Resolution vérifie déjà les biomes avec le World Model) ;
