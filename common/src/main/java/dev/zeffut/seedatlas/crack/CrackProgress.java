@@ -1,6 +1,7 @@
 package dev.zeffut.seedatlas.crack;
 
 import java.util.Collection;
+import java.util.List;
 
 /**
  * A snapshot of a {@link Crack}.
@@ -12,12 +13,46 @@ import java.util.Collection;
  * @param observations            distinct structure Observations recorded
  * @param structureSeedCandidates Structure Seeds still possible once lifted (0 before)
  * @param worldSeedCandidates     Seed Candidates found (0 before)
+ * @param pillarsSeen             the End's pillars were observed
+ * @param pillarSeeds             the pillar seeds their heights allow (one, rarely two; none if they are wrong)
  */
 public record CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
-                            int structureSeedCandidates, int worldSeedCandidates) {
+                            int structureSeedCandidates, int worldSeedCandidates, boolean pillarsSeen,
+                            List<Integer> pillarSeeds) {
 
     /** Lifting bits needed before the lifting starts (SeedcrackerX's threshold). */
     public static final int LIFTING_BITS_NEEDED = 40;
+    /**
+     * Bits of structures of any kind needed, with the End's pillars, before the 2^32 search of the pillars path
+     * starts (SeedcrackerX's DataStorage#getWantedBits).
+     */
+    public static final int PILLAR_BITS_NEEDED = 32;
+
+    public CrackProgress {
+        pillarSeeds = List.copyOf(pillarSeeds);
+    }
+
+    /** Without the End's pillars. */
+    public CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
+                         int structureSeedCandidates, int worldSeedCandidates) {
+        this(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates, false, List.of());
+    }
+
+    /** The bits of every structure Observation, lifting and filters (SeedcrackerX's base bits), for the pillars path. */
+    public double baseBits() {
+        return liftingBits + filterBits;
+    }
+
+    /** Whether the Observations are enough to search: 40 lifting bits, or the pillars and 32 bits of any structures. */
+    public boolean enoughBits() {
+        return liftingBits >= LIFTING_BITS_NEEDED || pillarsSeen && baseBits() >= PILLAR_BITS_NEEDED;
+    }
+
+    /** The same progress in another state. */
+    public CrackProgress withState(CrackState state) {
+        return new CrackProgress(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates,
+            pillarsSeen, pillarSeeds);
+    }
 
     /** The lifting bits of {@code observations} (filters count none). */
     public static double liftingBits(Collection<StructureObservation> observations) {

@@ -16,6 +16,7 @@ import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStruct
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
@@ -227,6 +228,98 @@ class CrackTest {
 
         assertEquals(OptionalLong.of(SEED), resolution.status().worldSeed());
         assertEquals(Optional.of(SeedSource.CRACK), resolution.status().source());
+    }
+
+    /** Two desert pyramids and two shipwrecks: 35.6 bits, enough for the pillars (32), not for the lifting (40). */
+    private List<StructureObservation> fewStructuresOf(long worldSeed) {
+        List<StructureObservation> few = new ArrayList<>(vanillaPlacements(worldSeed, StructureObservation.Kind.DESERT_PYRAMID, 2));
+        few.addAll(vanillaPlacements(worldSeed, StructureObservation.Kind.SHIPWRECK, 2));
+        return few;
+    }
+
+    @Test
+    void thePillarsAndAbout32BitsOfStructuresGiveExactlyTheWorldSeed() throws InterruptedException {
+        crack = Crack.start(proposed::add);
+        PillarObservation pillars = PillarObservationTest.vanillaPillars(SEED);
+
+        fewStructuresOf(SEED).forEach(crack::observe);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        Thread.sleep(200);
+        assertEquals(CrackState.NEED_MORE_DATA, crack.progress().state(), "the lifting alone needs 40 bits");
+
+        long started = System.nanoTime();
+        crack.observe(pillars);
+        CrackProgress seen = crack.progress();
+        assertTrue(seen.pillarsSeen());
+        assertEquals(pillars.pillarSeeds(), seen.pillarSeeds());
+        assertTrue(seen.liftingBits() < CrackProgress.LIFTING_BITS_NEEDED && seen.baseBits() >= CrackProgress.PILLAR_BITS_NEEDED,
+            "bits " + seen);
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, CRACK_TIMEOUT);
+        System.out.println("[SeedAtlasCrack] pillars: 2^32 per pillar seed on " + Math.max(1, Runtime.getRuntime().availableProcessors() / 2)
+            + " workers in " + (System.nanoTime() - started) / 1_000_000 + " ms, " + crack.progress());
+
+        assertEquals(CrackState.FOUND, crack.progress().state());
+        assertEquals(List.of(List.of(SEED)), proposed);
+    }
+
+    /** The 2^32 search on one worker: minutes, so only measured on demand ({@code SEEDATLAS_BENCHMARK=1}). */
+    @Test
+    @EnabledIfEnvironmentVariable(named = "SEEDATLAS_BENCHMARK", matches = "1")
+    void thePillarsPathOnASingleWorker() throws InterruptedException {
+        crack = Crack.start(proposed::add, 1);
+        fewStructuresOf(SEED).forEach(crack::observe);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        long started = System.nanoTime();
+        crack.observe(PillarObservationTest.vanillaPillars(SEED));
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, Duration.ofMinutes(15));
+        System.out.println("[SeedAtlasCrack] pillars: 2^32 on 1 worker in " + (System.nanoTime() - started) / 1_000_000 + " ms");
+
+        assertEquals(List.of(List.of(SEED)), proposed);
+    }
+
+    @Test
+    void wrongPillarsLeaveNoStructureSeed() throws InterruptedException {
+        crack = Crack.start(proposed::add);
+        fewStructuresOf(SEED).forEach(crack::observe);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        crack.observe(PillarObservationTest.vanillaPillars(SEED + 1));
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, CRACK_TIMEOUT);
+
+        assertEquals(CrackState.FAILED, crack.progress().state());
+        assertTrue(proposed.isEmpty());
+    }
+
+    @Test
+    void cancellingStopsThePillarsSearchAtOnce() throws InterruptedException {
+        crack = Crack.start(proposed::add, 1);
+        fewStructuresOf(SEED).forEach(crack::observe);
+        crack.observe(PillarObservationTest.vanillaPillars(SEED));
+        await(() -> crack.progress().state() == CrackState.RUNNING, CRACK_TIMEOUT);
+        Thread.sleep(300);
+
+        crack.cancel();
+
+        assertEquals(CrackState.CANCELLED, crack.progress().state());
+        Thread.sleep(500);
+        assertTrue(runningCrackThreads().isEmpty(), "still computing: " + runningCrackThreads());
+        assertTrue(proposed.isEmpty());
+    }
+
+    @Test
+    void theLiftingStillWinsWhenItFinishesBeforeThePillars() throws InterruptedException {
+        // Two of each lifting kind lift in about a second; the pillars' 2^32 take longer: the first result wins.
+        crack = Crack.start(proposed::add);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        crack.observe(PillarObservationTest.vanillaPillars(SEED));
+        long started = System.nanoTime();
+        observeStructuresOf(SEED, 2);
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, CRACK_TIMEOUT);
+        long millis = (System.nanoTime() - started) / 1_000_000;
+
+        assertEquals(List.of(List.of(SEED)), proposed);
+        assertTrue(millis < 5000, "found in " + millis + " ms");
+        Thread.sleep(500);
+        assertTrue(runningCrackThreads().isEmpty(), "the losing path still computes: " + runningCrackThreads());
     }
 
     @Test

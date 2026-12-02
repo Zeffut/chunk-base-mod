@@ -131,7 +131,7 @@ final class Lifting {
     }
 
     /** An Observation as SeedFinding data. */
-    private record Datum(StructureObservation.Kind kind, RegionStructure<?, ?> feature, RegionStructure.Data<?> data) {
+    record Datum(StructureObservation.Kind kind, RegionStructure<?, ?> feature, RegionStructure.Data<?> data) {
         static Datum of(StructureObservation observation) {
             RegionStructure<?, ?> feature = Lifting.feature(observation.kind());
             return new Datum(observation.kind(), feature, feature.at(observation.chunkX(), observation.chunkZ()));
@@ -143,7 +143,7 @@ final class Lifting {
         }
     }
 
-    private static List<Datum> data(Collection<StructureObservation> observations) {
+    static List<Datum> data(Collection<StructureObservation> observations) {
         List<Datum> data = new ArrayList<>();
         for (StructureObservation observation : observations) {
             data.add(Datum.of(observation));
@@ -214,7 +214,7 @@ final class Lifting {
         return worldSeeds;
     }
 
-    private static boolean matchesAll(List<Datum> data, long structureSeed, ChunkRand rand) {
+    static boolean matchesAll(List<Datum> data, long structureSeed, ChunkRand rand) {
         for (Datum d : data) {
             if (!d.data.testStart(structureSeed, rand)) {
                 return false;
@@ -223,17 +223,17 @@ final class Lifting {
         return true;
     }
 
-    private interface MatcherFactory {
+    interface MatcherFactory {
         /** One matcher per task: SeedFinding's ChunkRand is not thread-safe. */
         LongPredicate create();
     }
 
-    private interface SeedMapping {
+    interface SeedMapping {
         long seed(long index);
     }
 
     /** The seeds {@code seed(i)} for i in [from, to) that match, searched in tasks of {@code taskSize} on the pool. */
-    private static Set<Long> search(ExecutorService pool, BooleanSupplier cancelled, long from, long to, long taskSize,
+    static Set<Long> search(ExecutorService pool, BooleanSupplier cancelled, long from, long to, long taskSize,
                                     MatcherFactory matchers, SeedMapping seeds) {
         Set<Long> found = ConcurrentHashMap.newKeySet();
         List<Future<?>> tasks = new ArrayList<>();

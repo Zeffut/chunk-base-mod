@@ -1,14 +1,18 @@
 package dev.zeffut.seedatlas.crack;
 
 import dev.zeffut.seedatlas.Constants;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
@@ -18,8 +22,11 @@ import java.util.function.Consumer;
  * lifting path of SeedcrackerX. Structure Observations (desert pyramids, jungle pyramids, swamp huts, igloos,
  * shipwrecks) give the 48-bit Structure Seed once they carry {@value CrackProgress#LIFTING_BITS_NEEDED} bits; the
  * filters (buried treasures, monuments, trial chambers, end cities) narrow those Structure Seeds down; the Hashed Seed
- * then gives the upper 16 bits. The Seed Candidates found go to the listener, which is meant to be the
- * Seed Sources' port of Seed Resolution:
+ * then gives the upper 16 bits. The End's pillars open a faster path (ticket 18): their heights give 16 bits of the
+ * Structure Seed, and the 2^32 others are searched once the structures, of any kind, carry
+ * {@value CrackProgress#PILLAR_BITS_NEEDED} bits. When both paths can run, they race on the same pool and the first
+ * to finish wins. The Seed Candidates found go to the listener, which is meant to be the Seed Sources' port of Seed
+ * Resolution:
  *
  * <pre>{@code Crack crack = Crack.start(seeds -> resolution.propose(SeedSource.CRACK, seeds));}</pre>
  *
@@ -37,11 +44,16 @@ public final class Crack implements AutoCloseable {
 
     private final Consumer<List<Long>> seedCandidates;
     private final ExecutorService coordinator;
+    /** Runs the pillars path while the coordinator runs the lifting, when they race. */
+    private final ExecutorService racer;
     private final ExecutorService workers;
 
     // Inputs, guarded by this.
     private final Set<StructureObservation> observations = new LinkedHashSet<>();
     private OptionalLong hashedSeed = OptionalLong.empty();
+    /** The End's pillars, the first seen (they never change), and the pillar seeds their heights allow. */
+    private PillarObservation pillars;
+    private volatile List<Integer> pillarSeeds;
     private boolean scheduled;
     /**
      * Lifting structures in {@code observations}, read by a lifting in progress to start over with more of them (a
@@ -55,6 +67,8 @@ public final class Crack implements AutoCloseable {
     private volatile int worldSeedCount;
     private Set<Long> structureSeeds;
     private Set<StructureObservation> liftedFrom = Set.of();
+    /** Whether {@code structureSeeds} were checked against the pillar seeds. */
+    private boolean pillarsApplied;
     private List<Long> worldSeeds = List.of();
     private List<Long> proposed = List.of();
 
@@ -66,6 +80,7 @@ public final class Crack implements AutoCloseable {
         this.seedCandidates = seedCandidates;
         int id = CRACKS.incrementAndGet();
         this.coordinator = Executors.newSingleThreadExecutor(threads("Seed Atlas Crack " + id));
+        this.racer = Executors.newSingleThreadExecutor(threads("Seed Atlas Crack " + id + " pillars"));
         this.workers = Executors.newFixedThreadPool(workerThreads, threads("Seed Atlas Crack " + id + " worker"));
     }
 
@@ -89,6 +104,19 @@ public final class Crack implements AutoCloseable {
         }
     }
 
+    /**
+     * The End's pillars seen in the world: their pillar seeds are found at once (2^16 tries), and the pillars path
+     * starts once the structures carry {@value CrackProgress#PILLAR_BITS_NEEDED} bits. Only the first is kept: every
+     * End of a world has the same pillars.
+     */
+    public synchronized void observe(PillarObservation pillars) {
+        if (this.pillars == null) {
+            this.pillars = pillars;
+            this.pillarSeeds = List.copyOf(pillars.pillarSeeds());
+            changed();
+        }
+    }
+
     /** The Hashed Seed sent by the server. */
     public synchronized void hashedSeed(long hashedSeed) {
         if (!this.hashedSeed.equals(OptionalLong.of(hashedSeed))) {
@@ -99,8 +127,9 @@ public final class Crack implements AutoCloseable {
 
     /** Where the Crack stands (never blocks on the computation). */
     public synchronized CrackProgress progress() {
+        List<Integer> seeds = pillarSeeds;
         return new CrackProgress(state, CrackProgress.liftingBits(observations), CrackProgress.filterBits(observations),
-            observations.size(), structureSeedCount, worldSeedCount);
+            observations.size(), structureSeedCount, worldSeedCount, seeds != null, seeds != null ? seeds : List.of());
     }
 
     /**
@@ -117,6 +146,7 @@ public final class Crack implements AutoCloseable {
     public void close() {
         cancel();
         coordinator.shutdownNow();
+        racer.shutdownNow();
         workers.shutdownNow();
     }
 
@@ -132,11 +162,13 @@ public final class Crack implements AutoCloseable {
     private void compute() {
         Set<StructureObservation> seen;
         OptionalLong hashed;
+        List<Integer> pillarSeeds;
         long thisRun;
         synchronized (this) {
             scheduled = false;
             seen = Set.copyOf(observations);
             hashed = hashedSeed;
+            pillarSeeds = this.pillarSeeds;
             thisRun = run;
         }
         BooleanSupplier cancelled = () -> thisRun <= cancelledUpTo;
@@ -144,7 +176,7 @@ public final class Crack implements AutoCloseable {
             if (cancelled.getAsBoolean()) {
                 return;
             }
-            CrackState result = step(seen, hashed, cancelled);
+            CrackState result = step(seen, hashed, pillarSeeds, cancelled);
             List<Long> toPropose = null;
             synchronized (this) {
                 if (cancelled.getAsBoolean()) {
@@ -168,21 +200,38 @@ public final class Crack implements AutoCloseable {
     }
 
     /** The state this run reaches; {@code state} only says RUNNING meanwhile. */
-    private CrackState step(Set<StructureObservation> seen, OptionalLong hashed, BooleanSupplier cancelled) {
+    private CrackState step(Set<StructureObservation> seen, OptionalLong hashed, List<Integer> pillarSeeds,
+                            BooleanSupplier cancelled) {
         if (structureSeeds == null) {
-            if (CrackProgress.liftingBits(seen) < CrackProgress.LIFTING_BITS_NEEDED) {
+            boolean lifting = CrackProgress.liftingBits(seen) >= CrackProgress.LIFTING_BITS_NEEDED;
+            boolean pillarsPath = pillarSeeds != null
+                && CrackProgress.liftingBits(seen) + CrackProgress.filterBits(seen) >= CrackProgress.PILLAR_BITS_NEEDED;
+            if (!lifting && !pillarsPath) {
                 return CrackState.NEED_MORE_DATA;
             }
             running(cancelled);
-            // A lifting started with few structures may have hundreds of lower bits to lift (minutes); structures
-            // seen meanwhile filter far more, and the lower bits take under 0.1 s: start over with them (next run).
-            long lifting = seen.stream().filter(o -> o.kind().lifting()).count();
-            BooleanSupplier superseded = () -> cancelled.getAsBoolean() || liftingCount > lifting;
-            structureSeeds = Lifting.structureSeeds(seen, workers, superseded);
-            liftedFrom = seen;
+            Found found;
+            if (pillarsPath) {
+                found = race(seen, pillarSeeds, cancelled);
+            } else {
+                // A lifting started with few structures may have hundreds of lower bits to lift (minutes); structures
+                // seen meanwhile filter far more, and the lower bits take under 0.1 s: start over with them (next run),
+                // as with the pillars, which may give the faster path.
+                long count = liftingCount(seen);
+                BooleanSupplier superseded = () -> cancelled.getAsBoolean() || liftingCount > count || this.pillarSeeds != null;
+                found = new Found(Lifting.structureSeeds(seen, workers, superseded), seen);
+            }
+            structureSeeds = new HashSet<>(found.structureSeeds);
+            liftedFrom = found.from;
+            pillarsApplied = false;
         } else if (!liftedFrom.containsAll(seen)) {
             structureSeeds = Lifting.reduce(structureSeeds, seen);
             liftedFrom = seen;
+        }
+        if (pillarSeeds != null && !pillarsApplied) {
+            // TimeMachine#pokeStructureReduce: the pillars narrow down what the lifting found.
+            structureSeeds.removeIf(seed -> !pillarSeeds.contains(Pillars.pillarSeed(seed)));
+            pillarsApplied = true;
         }
         structureSeedCount = structureSeeds.size();
         if (structureSeeds.isEmpty()) {
@@ -195,6 +244,62 @@ public final class Crack implements AutoCloseable {
         worldSeeds = List.copyOf(Lifting.worldSeeds(structureSeeds, hashed.getAsLong(), cancelled));
         worldSeedCount = worldSeeds.size();
         return worldSeeds.isEmpty() ? CrackState.FAILED : CrackState.FOUND;
+    }
+
+    /** Structure Seeds found, and the Observations they were found from. */
+    private record Found(Set<Long> structureSeeds, Set<StructureObservation> from) {
+    }
+
+    private static long liftingCount(Set<StructureObservation> observations) {
+        return observations.stream().filter(o -> o.kind().lifting()).count();
+    }
+
+    /**
+     * The pillars path (2^32 tries per pillar seed, on the racer thread) against the lifting (on this thread, once
+     * the lifting structures carry their 40 bits, started over when more arrive): the first to finish wins and the
+     * other stops. Both put their tasks on the same worker pool.
+     */
+    private Found race(Set<StructureObservation> seen, List<Integer> pillarSeeds, BooleanSupplier cancelled) {
+        AtomicBoolean liftingWon = new AtomicBoolean();
+        CompletableFuture<Found> pillarsPath = CompletableFuture.supplyAsync(() -> new Found(
+            Pillars.structureSeeds(pillarSeeds, seen, workers, () -> cancelled.getAsBoolean() || liftingWon.get()), seen), racer);
+        Found lifted = null;
+        while (lifted == null && !cancelled.getAsBoolean() && !pillarsPath.isDone()) {
+            Set<StructureObservation> now;
+            synchronized (this) {
+                now = Set.copyOf(observations);
+            }
+            if (CrackProgress.liftingBits(now) < CrackProgress.LIFTING_BITS_NEEDED) {
+                try {
+                    Thread.sleep(50);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new CancellationException();
+                }
+                continue;
+            }
+            long count = liftingCount(now);
+            try {
+                lifted = new Found(Lifting.structureSeeds(now, workers,
+                    () -> cancelled.getAsBoolean() || pillarsPath.isDone() || liftingCount > count), now);
+            } catch (CancellationException e) {
+                // Superseded by more lifting structures, beaten by the pillars, or cancelled: the loop tells which.
+            }
+        }
+        if (lifted != null && liftingWon.compareAndSet(false, true)) {
+            return lifted;
+        }
+        if (cancelled.getAsBoolean()) {
+            throw new CancellationException();
+        }
+        try {
+            return pillarsPath.join();
+        } catch (CompletionException e) {
+            if (e.getCause() instanceof RuntimeException cause) {
+                throw cause;
+            }
+            throw e;
+        }
     }
 
     private synchronized void running(BooleanSupplier cancelled) {
