@@ -15,6 +15,18 @@ repositories {
             includeGroup('com.terraformersmc')
         }
     }
+    // Xaero's Minimap (ticket 12): no Maven of its own, published on Modrinth, whose Maven serves the same files.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = uri('https://api.modrinth.com/maven')
+            }
+        }
+        filter {
+            includeGroup('maven.modrinth')
+        }
+    }
 }
 
 dependencies {
@@ -33,6 +45,11 @@ dependencies {
     // Mod Menu, optional (fabric.mod.json `suggests`): compiled against, never shipped.
     // https://maven.terraformersmc.com/releases/com/terraformersmc/modmenu/maven-metadata.xml
     compileOnly("com.terraformersmc:modmenu:${modmenu_version}")
+
+    // Xaero's Minimap, optional: its Waypoints receive the Pins (ADR-0004). Compiled against, never shipped; every
+    // use of its (unofficial, All Rights Reserved) classes stays in the `compat.xaero` package.
+    // https://api.modrinth.com/maven/maven/modrinth/xaeros-minimap/maven-metadata.xml
+    compileOnly("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
 }
 
 fabricApi {

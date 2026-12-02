@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas.fabric;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.fabric.compat.xaero.XaeroCompat;
 import dev.zeffut.seedatlas.fabric.map.SeedMapScreen;
 import dev.zeffut.seedatlas.fabric.seed.BiomeObserver;
 import dev.zeffut.seedatlas.fabric.seed.SeedCommands;
@@ -31,6 +32,8 @@ public final class SeedAtlasFabricClient implements ClientModInitializer {
         openSeedMap = KeyMappingHelper.registerKeyMapping(
             new KeyMapping("key.seedatlas.open_seed_map", InputConstants.KEY_GRAVE, CATEGORY));
         SeedSession.register();
+        // Map Mods receiving the Pins as Waypoints, each only when installed (ADR-0004).
+        XaeroCompat.registerIfLoaded();
         SeedCommands.register();
         BiomeObserver biomeObserver = new BiomeObserver();
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
