@@ -41,7 +41,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
 
     private static final Logger LOGGER = LogUtils.getLogger();
     private static final long SEED = 8675309L;
-    private static final int TIMEOUT_TICKS = 20 * 60;
+    static final int TIMEOUT_TICKS = 20 * 60;
 
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -102,11 +102,11 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
         }
     }
 
-    private static void command(ClientGameTestContext context, String command) {
+    static void command(ClientGameTestContext context, String command) {
         context.runOnClient(mc -> mc.player.connection.sendCommand(command));
     }
 
-    private static SeedStatus awaitStatus(ClientGameTestContext context, Predicate<SeedStatus> condition, String what) {
+    static SeedStatus awaitStatus(ClientGameTestContext context, Predicate<SeedStatus> condition, String what) {
         try {
             context.waitFor(mc -> condition.test(SeedSession.status()), TIMEOUT_TICKS);
         } catch (AssertionError | RuntimeException e) {
@@ -115,18 +115,18 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
         return SeedSession.status();
     }
 
-    private static void openSeedMap(ClientGameTestContext context) {
+    static void openSeedMap(ClientGameTestContext context) {
         context.getInput().pressKey(KeyMapping.get("key.seedatlas.open_seed_map"));
         context.waitForScreen(SeedMapScreen.class);
         context.waitTicks(5);
     }
 
-    private static void closeScreen(ClientGameTestContext context) {
+    static void closeScreen(ClientGameTestContext context) {
         context.getInput().pressKey(InputConstants.KEY_ESCAPE);
         context.waitFor(mc -> mc.gui.screen() == null);
     }
 
-    private static void awaitMapDrawn(ClientGameTestContext context, String name) {
+    static void awaitMapDrawn(ClientGameTestContext context, String name) {
         Set<Integer> colours = biomeColours(context);
         double coverage = 0;
         for (int attempt = 0; attempt < 30; attempt++) {
@@ -159,7 +159,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
     }
 
     /** Seed Profiles of earlier runs live in this test run directory's config; start from none. */
-    private static void clearSeedProfiles() {
+    static void clearSeedProfiles() {
         Path profiles = FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("profiles");
         if (!Files.isDirectory(profiles)) {
             return;
@@ -181,7 +181,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
         }
     }
 
-    private static void assertThat(boolean condition, String expectation) {
+    static void assertThat(boolean condition, String expectation) {
         if (!condition) {
             throw new AssertionError("expected: " + expectation);
         }

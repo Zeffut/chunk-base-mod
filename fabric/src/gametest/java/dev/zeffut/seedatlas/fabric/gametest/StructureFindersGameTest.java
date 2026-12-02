@@ -55,13 +55,13 @@ public class StructureFindersGameTest {
     private static final int REGION_RADIUS = 16;
     private static final int PER_KIND = 4;
 
-    private static final Map<StructureObservation.Kind, ResourceKey<StructureSet>> SETS = new EnumMap<>(Map.of(
+    static final Map<StructureObservation.Kind, ResourceKey<StructureSet>> SETS = new EnumMap<>(Map.of(
         StructureObservation.Kind.DESERT_PYRAMID, BuiltinStructureSets.DESERT_PYRAMIDS,
         StructureObservation.Kind.JUNGLE_PYRAMID, BuiltinStructureSets.JUNGLE_TEMPLES,
         StructureObservation.Kind.SWAMP_HUT, BuiltinStructureSets.SWAMP_HUTS,
         StructureObservation.Kind.IGLOO, BuiltinStructureSets.IGLOOS,
         StructureObservation.Kind.SHIPWRECK, BuiltinStructureSets.SHIPWRECKS));
-    private static final Map<ResourceKey<Structure>, StructureObservation.Kind> STRUCTURES = Map.of(
+    static final Map<ResourceKey<Structure>, StructureObservation.Kind> STRUCTURES = Map.of(
         BuiltinStructures.DESERT_PYRAMID, StructureObservation.Kind.DESERT_PYRAMID,
         BuiltinStructures.JUNGLE_TEMPLE, StructureObservation.Kind.JUNGLE_PYRAMID,
         BuiltinStructures.SWAMP_HUT, StructureObservation.Kind.SWAMP_HUT,
