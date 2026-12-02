@@ -1,4 +1,4 @@
-# Seed Atlas
+# Chunk Base Mod
 
 Mod Minecraft (Java, client) qui retrouve la seed d'un monde en jouant, puis affiche en jeu une carte des biomes et des structures calculée depuis cette seed, et en exporte des points vers les mods de cartes.
 
@@ -66,7 +66,7 @@ Marque posée par le joueur sur une Feature déjà visitée ou pillée.
 ## Export
 
 **Pin**:
-Un point choisi par le joueur sur la Seed Map, souvent posé sur une Feature, et propriété de Seed Atlas.
+Un point choisi par le joueur sur la Seed Map, souvent posé sur une Feature, et propriété de Chunk Base Mod.
 _Avoid_: marker, bookmark
 
 **Map Mod**:

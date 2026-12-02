@@ -1,22 +1,34 @@
-# Seed Atlas
+# Chunk Base Mod
+
+Chunk Base Mod is an independent project, not affiliated with or endorsed by ChunkBase (chunkbase.com).
 
 A client-side Minecraft Java mod (Fabric, Minecraft 26.3) that finds a world's seed while you play, shows an in-game map of the biomes and structures that seed generates, and exports points to map mods (Xaero's, JourneyMap…).
 
 **Status:** early development, nothing usable yet.
 
+## Commands
+
+Client-side commands, never sent to the server. `/cbm` is a short alias of `/chunkbasemod`, with the same subcommands.
+
+- `/chunkbasemod seed <seed>` sets the world seed (a number, or a text as when creating a world); on a server it is checked before it is trusted. `/chunkbasemod seed forget` forgets it.
+- `/chunkbasemod status` tells where the world seed stands.
+- `/chunkbasemod crack status|pause|resume|reset|enable|disable` drives the built-in seed crack (multiplayer).
+
+Settings and per-world data live in `config/chunkbasemod/` (`chunkbasemod.properties`, `profiles/`). A `config/seedatlas/` folder left by the mod's former working name is moved there once.
+
 ## Map mods
 
 Pins made on the seed map are exported as waypoints to the map mods installed, if any (each can be turned off in the
-Settings tab). None is required, none is shipped with Seed Atlas.
+Settings tab). None is required, none is shipped with Chunk Base Mod.
 
 | Map mod | Tested versions | How |
 | --- | --- | --- |
-| JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3) | Its official client API: one persistent waypoint per pin, in a "Seed Atlas" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint deleted inside JourneyMap is not made again. |
-| Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3) | Third-party waypoints of origin `seedatlas:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
+| JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3) | Its official client API: one persistent waypoint per pin, in a "Chunk Base Mod" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint deleted inside JourneyMap is not made again. |
+| Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3) | Third-party waypoints of origin `chunkbasemod:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
 
 ## Disclaimer
 
-- Seed Atlas is **not affiliated with, endorsed by, or connected to ChunkBase** in any way.
+- Chunk Base Mod is an independent project, **not affiliated with, endorsed by, or connected to ChunkBase (chunkbase.com)** in any way. It does not use ChunkBase's logo, visuals or code.
 - Cracking the seed of a multiplayer server may break that server's rules. Check them before using the mod; doing so is your own responsibility.
 
 ## License

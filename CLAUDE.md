@@ -1,6 +1,6 @@
-# Seed Atlas (dossier `ChunkBase`)
+# Chunk Base Mod (dossier `ChunkBase`)
 
-Mod client Minecraft Java : retrouve la World Seed en jouant, affiche une Seed Map en jeu (biomes et structures, façon ChunkBase) et exporte des Pins comme Waypoints vers les Map Mods (Xaero's, JourneyMap…). Le vocabulaire est défini dans `GLOSSARY.md` et les décisions dans `docs/adr/`.
+Mod client Minecraft Java (mod id `chunkbasemod`, package `dev.zeffut.chunkbasemod`, commandes `/chunkbasemod` et son alias `/cbm`, config dans `config/chunkbasemod/`) : retrouve la World Seed en jouant, affiche une Seed Map en jeu (biomes et structures, façon ChunkBase) et exporte des Pins comme Waypoints vers les Map Mods (Xaero's, JourneyMap…). Le vocabulaire est défini dans `GLOSSARY.md` et les décisions dans `docs/adr/`.
 
 ## Stack
 
@@ -15,15 +15,15 @@ Versions exactes dans `gradle.properties`, `build.gradle` (plugins) et `gradle/w
 
 - Build complet (compile, tests JUnit **et** GameTests) : `./gradlew build`
 - Tests unitaires JUnit 5 (`common/src/test`) : `./gradlew test`. Minecraft vanilla est sur leur classpath : `SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();` suffit pour tester le World Model ou la Seed Map.
-- GameTests seuls (serveur headless, génération vanilla réelle) : `./gradlew :fabric:runGameTest`. Sources dans `fabric/src/gametest/` (mod `seedatlas-gametest`, entrypoint `fabric-gametest`, méthodes `@GameTest public void x(GameTestHelper)`). Logs : `fabric/build/run/gameTest/logs/latest.log`. Chaque lancement repart d'un monde neuf (`fabric/build/run/gameTest/world` supprimé avant : un monde gardé empilait les structures posées par les tests). `-PgametestFilter=<motif>` n'en lance qu'une partie (ex. `-PgametestFilter='seedatlas-gametest:crack_known_answer*'`). Les ticks y sont débridés (des milliers par seconde) : un test qui attend un travail en arrière-plan (Crack) prend une échéance en temps réel (`WallClock.succeedWithin`, `maxTicks = WallClock.NO_TICK_LIMIT`), jamais un budget de ticks. La JVM des GameTests ignore les priorités de threads (`-XX:-UseThreadPriorities`) : sinon les workers de la Seed Map (tuiles, vérifications, recherches), en priorité minimale, s'arrêtent presque derrière n'importe quel autre processus chargé. Les threads du Crack sont en priorité normale (ticket 23) et n'en dépendent plus.
+- GameTests seuls (serveur headless, génération vanilla réelle) : `./gradlew :fabric:runGameTest`. Sources dans `fabric/src/gametest/` (mod `chunkbasemod-gametest`, entrypoint `fabric-gametest`, méthodes `@GameTest public void x(GameTestHelper)`). Logs : `fabric/build/run/gameTest/logs/latest.log`. Chaque lancement repart d'un monde neuf (`fabric/build/run/gameTest/world` supprimé avant : un monde gardé empilait les structures posées par les tests). `-PgametestFilter=<motif>` n'en lance qu'une partie (ex. `-PgametestFilter='chunkbasemod-gametest:crack_known_answer*'`). Les ticks y sont débridés (des milliers par seconde) : un test qui attend un travail en arrière-plan (Crack) prend une échéance en temps réel (`WallClock.succeedWithin`, `maxTicks = WallClock.NO_TICK_LIMIT`), jamais un budget de ticks. La JVM des GameTests ignore les priorités de threads (`-XX:-UseThreadPriorities`) : sinon les workers de la Seed Map (tuiles, vérifications, recherches), en priorité minimale, s'arrêtent presque derrière n'importe quel autre processus chargé. Les threads du Crack sont en priorité normale (ticket 23) et n'en dépendent plus.
 - GameTests client (hors `build`, ouvre une fenêtre de jeu, pilote la Seed Map : monde solo, touche, pan, zoom, multijoueur) : `./gradlew :fabric:runClientGameTest`. Entrypoint `fabric-client-gametest`, captures dans `fabric/build/run/clientGameTest/screenshots/`. JourneyMap (Modrinth) n'est chargé que dans ces GameTests client ; `-PwithoutJourneyMap` les lance sans lui.
-- GameTest client avec le vrai Xaero's Minimap et World Map (hors `build`) : `./gradlew :fabric:runXaeroClientGameTest`. Ajoute leurs jars par `fabric.addMods` à cette seule exécution, qui ne lance que `XaeroClientGameTest` (mod `seedatlas-gametest-xaero`, `fabric/src/gametestXaero/`) ; les autres GameTests restent sans Xaero's.
+- GameTest client avec le vrai Xaero's Minimap et World Map (hors `build`) : `./gradlew :fabric:runXaeroClientGameTest`. Ajoute leurs jars par `fabric.addMods` à cette seule exécution, qui ne lance que `XaeroClientGameTest` (mod `chunkbasemod-gametest-xaero`, `fabric/src/gametestXaero/`) ; les autres GameTests restent sans Xaero's.
 - Client de dev : `./gradlew :fabric:runClient` (logs : `fabric/runs/client/logs/latest.log`).
 
 ## Règles
 
 - Logique testable dans `common`. Les tests passent par la façade publique (Seed Map, Seed Sources, Pins), pas par les internes.
-- Ne jamais reprendre le nom, la marque ou le visuel de ChunkBase (ADR-0005).
+- Le mod s'appelle Chunk Base Mod (décision du propriétaire) ; il ne reprend ni le logo ni le visuel de ChunkBase et ne se dit pas affilié (ADR-0005).
 - Le code repris de SeedcrackerX (MIT) garde son en-tête de licence et son attribution dans `THIRD_PARTY_NOTICES.md`.
 - Toute World Seed venue du multijoueur est vérifiée avant d'être enregistrée (ADR-0003).
 

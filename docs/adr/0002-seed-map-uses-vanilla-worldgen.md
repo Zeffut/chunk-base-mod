@@ -8,7 +8,7 @@ La carte suppose la génération vanilla : un serveur à datapacks de worldgen o
 
 ## Prototype results (2026-12)
 
-Prototype (ticket 02) : `fabric/src/gametest/java/.../prototype/WorldgenPrototypeGameTest.java`, source set gametest uniquement, jamais dans le jar du mod. Mesures : `SEEDATLAS_BENCH=1 ./gradlew :fabric:runGameTest`, lignes `[SeedAtlasProto]` dans `fabric/build/run/gameTest/logs/latest.log`. Machine : AMD Ryzen 7 9800X3D (8 cœurs / 16 threads), Windows 11, JDK 25.0.4. Un seul thread (le thread serveur), warm-up puis médiane / p95.
+Prototype (ticket 02) : `fabric/src/gametest/java/.../prototype/WorldgenPrototypeGameTest.java`, source set gametest uniquement, jamais dans le jar du mod. Mesures : `CHUNKBASEMOD_BENCH=1 ./gradlew :fabric:runGameTest`, lignes `[ChunkBaseModProto]` dans `fabric/build/run/gameTest/logs/latest.log`. Machine : AMD Ryzen 7 9800X3D (8 cœurs / 16 threads), Windows 11, JDK 25.0.4. Un seul thread (le thread serveur), warm-up puis médiane / p95.
 
 | Mesure | Médiane | p95 |
 |---|---|---|

@@ -1,4 +1,4 @@
-# Spec — Seed Atlas v1
+# Spec — Chunk Base Mod v1
 
 **Status:** ready-for-agent
 
@@ -8,7 +8,7 @@ En survie, le joueur qui veut trouver une structure ou un biome précis (ancient
 
 ## Solution
 
-Seed Atlas est un mod client qui :
+Chunk Base Mod est un mod client qui :
 
 1. **Connaît la World Seed du monde joué**, sans effort :
    - lue directement en solo ;
@@ -17,7 +17,7 @@ Seed Atlas est un mod client qui :
 2. **Ouvre une Seed Map en jeu** avec **une seule touche**, qui donne aussi accès à tous les réglages, dans l'esprit d'une carte de type Xaero's World Map :
    - biomes et Features de la dimension courante calculés depuis la seed ;
    - Layers activables, recherche de la Feature la plus proche, position du joueur, navigation par coordonnées.
-3. **Transforme un clic en Waypoint** : le joueur pose un Pin sur la carte, souvent sur une Feature, et Seed Atlas l'exporte dans les Map Mods installés (JourneyMap, Xaero's…).
+3. **Transforme un clic en Waypoint** : le joueur pose un Pin sur la carte, souvent sur une Feature, et Chunk Base Mod l'exporte dans les Map Mods installés (JourneyMap, Xaero's…).
 
 ## User Stories
 
@@ -82,7 +82,7 @@ Seed Atlas est un mod client qui :
 
 - **Platform** (ADR-0001) :
   - Minecraft 26.3, Java 25, layout MultiLoader : `common` et `fabric` d'abord, NeoForge plus tard.
-  - Mod id `seedatlas`, package `dev.zeffut.seedatlas`, licence MIT (ADR-0005).
+  - Mod id `chunkbasemod`, package `dev.zeffut.chunkbasemod`, licence MIT (ADR-0005).
 - **Modules dans `common`** :
   - **Seed Resolution** (module profond). En entrée : les événements des Seed Sources (seed solo, seed poussée par un mod tiers, seed manuelle, Hashed Seed reçue, Observations). En sortie : un état de seed par monde joué (`Unknown`, `Candidate`, `Confirmed` ou `Rejected`, plus la source).
     - Il vérifie un Seed Candidate contre la Hashed Seed et contre les biomes observés.
@@ -116,12 +116,12 @@ Seed Atlas est un mod client qui :
   - panneau de statut de la seed ;
   - liste des Pins ;
   - **une seule keybind** pour tout le mod (défaut : `InputConstants.KEY_GRAVE`, la touche à gauche du 1). Les réglages sont un panneau ou un onglet **dans** la Seed Map, fait maison, sans YACL ni Cloth Config. La keybind elle-même se change dans les contrôles vanilla, et le panneau Réglages y renvoie.
-- **Commandes client** : `/seedatlas seed <seed>`, `/seedatlas seed forget`, `/seedatlas status`.
+- **Commandes client** : `/chunkbasemod seed <seed>`, `/chunkbasemod seed forget`, `/chunkbasemod status` (alias court `/cbm`, ticket 24).
 - **Observations en v1** :
   - la Hashed Seed ;
   - les biomes échantillonnés autour du joueur, à partir des chunks chargés côté client ;
   - les structures relevées pour le Crack intégré.
-- **Crack intégré** (ADR-0006) : un module `common` porté de SeedcrackerX. Il prend en entrée les Observations de structures et la Hashed Seed, et renvoie des Seed Candidates avec la progression en bits. Le calcul se fait sur un pool de fond et alimente Seed Resolution par le port générique des Seed Sources. Commandes `/seedatlas crack status|pause|resume|reset`.
+- **Crack intégré** (ADR-0006) : un module `common` porté de SeedcrackerX. Il prend en entrée les Observations de structures et la Hashed Seed, et renvoie des Seed Candidates avec la progression en bits. Le calcul se fait sur un pool de fond et alimente Seed Resolution par le port générique des Seed Sources. Commandes `/chunkbasemod crack status|pause|resume|reset`.
 - **Confidentialité** : aucune requête réseau sortante.
 
 ## Testing Decisions
