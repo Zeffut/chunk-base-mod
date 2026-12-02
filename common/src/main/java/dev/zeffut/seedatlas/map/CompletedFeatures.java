@@ -2,7 +2,7 @@ package dev.zeffut.seedatlas.map;
 
 import dev.zeffut.seedatlas.seed.PlayedWorld;
 import dev.zeffut.seedatlas.seed.SeedProfiles;
-import dev.zeffut.seedatlas.seed.SeedProfiles.CompletedMark;
+import dev.zeffut.seedatlas.seed.SeedProfiles.FeatureMark;
 import dev.zeffut.seedatlas.world.Feature;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -18,9 +18,9 @@ public final class CompletedFeatures {
 
     private final PlayedWorld world;
     private final SeedProfiles profiles;
-    private final Set<CompletedMark> marks;
+    private final Set<FeatureMark> marks;
 
-    private CompletedFeatures(PlayedWorld world, SeedProfiles profiles, List<CompletedMark> marks) {
+    private CompletedFeatures(PlayedWorld world, SeedProfiles profiles, List<FeatureMark> marks) {
         this.world = world;
         this.profiles = profiles;
         this.marks = new LinkedHashSet<>(marks);
@@ -33,12 +33,12 @@ public final class CompletedFeatures {
 
     /** True if the player marked {@code feature} Completed. */
     public synchronized boolean isCompleted(Feature feature) {
-        return marks.contains(CompletedMark.of(feature));
+        return marks.contains(FeatureMark.of(feature));
     }
 
     /** Marks {@code feature} Completed, or unmarks it; saved at once. */
     public synchronized void setCompleted(Feature feature, boolean completed) {
-        CompletedMark mark = CompletedMark.of(feature);
+        FeatureMark mark = FeatureMark.of(feature);
         boolean changed = completed ? marks.add(mark) : marks.remove(mark);
         if (changed) {
             profiles.saveCompleted(world, List.copyOf(marks));

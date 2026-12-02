@@ -39,7 +39,7 @@ import net.minecraft.world.level.Level;
  * The Seed Profiles of every played world: one JSON file per world in the given directory (the game's
  * {@code config/seedatlas/profiles}). Only local files, never the network.
  *
- * <p>Format (versioned by {@code "format"}): {@code {"format": 4, "world": {"kind": "server", "id": "host:port"},
+ * <p>Format (versioned by {@code "format"}): {@code {"format": 5, "world": {"kind": "server", "id": "host:port"},
  * "seed": {"worldSeed": "-123", "source": "manual", "state": "confirmed"},
  * "crack": {"paused": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}],
  * "pillars": [85, 76, 103, 97, 79, 88, 100, 82, 91, 94]}}}. The World
@@ -53,14 +53,16 @@ import net.minecraft.world.level.Level;
  * entries it cannot read stay in the list, when the Pins are rewritten. Format 4 added the optional
  * {@code "completed"} list, the Features the player marked Completed: {@code {"dimension": "minecraft:overworld",
  * "kind": "village", "chunkX": -17, "chunkZ": 21}} (the start chunk, shared by the estimated and the checked
- * Feature), kept the same way as the Pins; a profile of format 1 to 3 simply has none.
+ * Feature), kept the same way as the Pins; a profile of format 1 to 3 simply has none. Format 5 added the optional
+ * {@code "observed"} list, the Features the player saw in game (ticket 21), entries of the same form as
+ * {@code "completed"} and kept the same way; a profile of format 1 to 4 simply has none.
  * Fields this version does not know (Feature Kinds of later Cracks...) are
  * kept or skipped, never an error: they are kept as they are when the file is rewritten. Writes go to a temporary
  * file then replace the profile atomically.
  */
 public final class SeedProfiles {
 
-    public static final int FORMAT = 4;
+    public static final int FORMAT = 5;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private final Path directory;
@@ -219,29 +221,50 @@ public final class SeedProfiles {
      * The Features marked Completed in {@code world}, in the order they were marked. Entries this version cannot read
      * (damaged, or in a form of a later version) are skipped here and kept in the file by {@link #saveCompleted}.
      */
-    public synchronized List<CompletedMark> completed(PlayedWorld world) {
-        return read(world).map(profile -> {
-            List<CompletedMark> marks = new ArrayList<>();
-            if (profile.get("completed") instanceof JsonArray array) {
-                for (JsonElement element : array) {
-                    completedMark(element).ifPresent(marks::add);
-                }
-            }
-            return List.copyOf(marks);
-        }).orElse(List.of());
+    public synchronized List<FeatureMark> completed(PlayedWorld world) {
+        return marks(world, "completed");
     }
 
     /**
      * Remembers the Completed Features of {@code world}, keeping the rest of its profile: fields of an entry this
      * version does not know stay on that entry, and entries it cannot read stay in the list.
      */
-    public synchronized void saveCompleted(PlayedWorld world, List<CompletedMark> marks) {
+    public synchronized void saveCompleted(PlayedWorld world, List<FeatureMark> marks) {
+        saveMarks(world, "completed", marks);
+    }
+
+    /**
+     * The Features the player observed in {@code world} (seen in game), in the order they were seen. Entries this
+     * version cannot read are skipped here and kept in the file by {@link #saveObserved}.
+     */
+    public synchronized List<FeatureMark> observed(PlayedWorld world) {
+        return marks(world, "observed");
+    }
+
+    /** Remembers the Observed Features of {@code world}, keeping the rest of its profile, as {@link #saveCompleted}. */
+    public synchronized void saveObserved(PlayedWorld world, List<FeatureMark> marks) {
+        saveMarks(world, "observed", marks);
+    }
+
+    private List<FeatureMark> marks(PlayedWorld world, String field) {
+        return read(world).map(profile -> {
+            List<FeatureMark> marks = new ArrayList<>();
+            if (profile.get(field) instanceof JsonArray array) {
+                for (JsonElement element : array) {
+                    featureMark(element).ifPresent(marks::add);
+                }
+            }
+            return List.copyOf(marks);
+        }).orElse(List.of());
+    }
+
+    private void saveMarks(PlayedWorld world, String field, List<FeatureMark> marks) {
         JsonObject profile = read(world).orElseGet(JsonObject::new);
-        Map<CompletedMark, JsonObject> previous = new HashMap<>();
+        Map<FeatureMark, JsonObject> previous = new HashMap<>();
         List<JsonElement> unreadable = new ArrayList<>();
-        if (profile.get("completed") instanceof JsonArray array) {
+        if (profile.get(field) instanceof JsonArray array) {
             for (JsonElement element : array) {
-                Optional<CompletedMark> mark = completedMark(element);
+                Optional<FeatureMark> mark = featureMark(element);
                 if (mark.isPresent()) {
                     previous.put(mark.get(), element.getAsJsonObject());
                 } else {
@@ -250,7 +273,7 @@ public final class SeedProfiles {
             }
         }
         JsonArray array = new JsonArray();
-        for (CompletedMark mark : marks) {
+        for (FeatureMark mark : marks) {
             JsonObject json = previous.containsKey(mark) ? previous.get(mark).deepCopy() : new JsonObject();
             json.addProperty("dimension", mark.dimension().identifier().toString());
             json.addProperty("kind", mark.kind());
@@ -259,15 +282,15 @@ public final class SeedProfiles {
             array.add(json);
         }
         unreadable.forEach(array::add);
-        profile.add("completed", array);
+        profile.add(field, array);
         write(world, profile);
     }
 
-    /** A Completed mark of this version, or none (a damaged entry, or one in a form of a later version). */
-    private static Optional<CompletedMark> completedMark(JsonElement element) {
+    /** A Feature mark of this version, or none (a damaged entry, or one in a form of a later version). */
+    private static Optional<FeatureMark> featureMark(JsonElement element) {
         try {
             JsonObject json = element.getAsJsonObject();
-            return Optional.of(new CompletedMark(ResourceKey.create(Registries.DIMENSION, Identifier.parse(json.get("dimension").getAsString())),
+            return Optional.of(new FeatureMark(ResourceKey.create(Registries.DIMENSION, Identifier.parse(json.get("dimension").getAsString())),
                 json.get("kind").getAsString(), json.get("chunkX").getAsInt(), json.get("chunkZ").getAsInt()));
         } catch (RuntimeException e) {
             return Optional.empty();
@@ -422,18 +445,19 @@ public final class SeedProfiles {
     }
 
     /**
-     * A Feature marked Completed, as remembered in a Seed Profile: its dimension, its Feature Kind's id (text, so a
-     * kind of a later version survives) and its start chunk, which the estimated and the checked Feature share.
+     * A Feature marked Completed or Observed, as remembered in a Seed Profile: its dimension, its Feature Kind's id
+     * (text, so a kind of a later version survives) and its start chunk, which the estimated and the checked Feature
+     * share.
      */
-    public record CompletedMark(ResourceKey<Level> dimension, String kind, int chunkX, int chunkZ) {
-        public CompletedMark {
+    public record FeatureMark(ResourceKey<Level> dimension, String kind, int chunkX, int chunkZ) {
+        public FeatureMark {
             Objects.requireNonNull(dimension);
             Objects.requireNonNull(kind);
         }
 
         /** The mark of {@code feature}. */
-        public static CompletedMark of(Feature feature) {
-            return new CompletedMark(feature.kind().dimension(), feature.kind().id(), feature.chunkX(), feature.chunkZ());
+        public static FeatureMark of(Feature feature) {
+            return new FeatureMark(feature.kind().dimension(), feature.kind().id(), feature.chunkX(), feature.chunkZ());
         }
     }
 

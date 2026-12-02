@@ -260,8 +260,8 @@ class SeedProfilesTest {
         assertEquals(CRACK, new SeedProfiles(dir).crack(SERVER));
     }
 
-    private static final SeedProfiles.CompletedMark VILLAGE_DONE = new SeedProfiles.CompletedMark(VanillaDimensions.OVERWORLD, "village", -17, 21);
-    private static final SeedProfiles.CompletedMark FORTRESS_DONE = new SeedProfiles.CompletedMark(VanillaDimensions.NETHER, "fortress", 3, -8);
+    private static final SeedProfiles.FeatureMark VILLAGE_DONE = new SeedProfiles.FeatureMark(VanillaDimensions.OVERWORLD, "village", -17, 21);
+    private static final SeedProfiles.FeatureMark FORTRESS_DONE = new SeedProfiles.FeatureMark(VanillaDimensions.NETHER, "fortress", 3, -8);
 
     @Test
     void completedFeaturesAreStoredInFormat4AsReadableJsonAndReadBackAlongTheRest() throws IOException {
@@ -271,7 +271,7 @@ class SeedProfilesTest {
         new SeedProfiles(dir).saveCompleted(SERVER, List.of(VILLAGE_DONE, FORTRESS_DONE));
 
         JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
-        assertEquals(4, json.get("format").getAsInt());
+        assertEquals(SeedProfiles.FORMAT, json.get("format").getAsInt());
         assertEquals(JsonParser.parseString("""
             [{"dimension": "minecraft:overworld", "kind": "village", "chunkX": -17, "chunkZ": 21},
              {"dimension": "minecraft:the_nether", "kind": "fortress", "chunkX": 3, "chunkZ": -8}]"""),
@@ -316,7 +316,66 @@ class SeedProfilesTest {
         assertEquals(List.of(), new SeedProfiles(dir).completed(SERVER));
         new SeedProfiles(dir).saveCompleted(SERVER, List.of(VILLAGE_DONE));
         assertEquals(1, new SeedProfiles(dir).pins(SERVER).size(), "the Pins are kept");
-        assertEquals(4, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("format").getAsInt(), "now format 4");
+        assertEquals(SeedProfiles.FORMAT, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("format").getAsInt(),
+            "now the current format");
+    }
+
+    private static final SeedProfiles.FeatureMark PYRAMID_SEEN = new SeedProfiles.FeatureMark(VanillaDimensions.OVERWORLD, "desert_pyramid", 12, -40);
+    private static final SeedProfiles.FeatureMark END_CITY_SEEN = new SeedProfiles.FeatureMark(VanillaDimensions.END, "end_city", 70, 3);
+
+    @Test
+    void observedFeaturesAreStoredInFormat5NextToTheCompletedOnes() throws IOException {
+        new SeedProfiles(dir).saveSeed(SERVER, STORED);
+        new SeedProfiles(dir).saveCompleted(SERVER, List.of(VILLAGE_DONE));
+        new SeedProfiles(dir).saveObserved(SERVER, List.of(PYRAMID_SEEN, END_CITY_SEEN));
+
+        JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
+        assertEquals(5, json.get("format").getAsInt());
+        assertEquals(JsonParser.parseString("""
+            [{"dimension": "minecraft:overworld", "kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40},
+             {"dimension": "minecraft:the_end", "kind": "end_city", "chunkX": 70, "chunkZ": 3}]"""),
+            json.getAsJsonArray("observed"));
+        assertEquals(List.of(PYRAMID_SEEN, END_CITY_SEEN), new SeedProfiles(dir).observed(SERVER));
+        assertEquals(List.of(VILLAGE_DONE), new SeedProfiles(dir).completed(SERVER), "Completed and Observed are apart");
+        assertEquals(Optional.of(STORED), new SeedProfiles(dir).seed(SERVER));
+        assertEquals(List.of(), new SeedProfiles(dir).observed(PlayedWorld.server("other.example.net")));
+    }
+
+    @Test
+    void observedFieldsAndEntriesOfALaterVersionSurviveARewrite() throws IOException {
+        SeedProfiles profiles = new SeedProfiles(dir);
+        profiles.saveObserved(SERVER, List.of(PYRAMID_SEEN));
+        Path file = onlyFile();
+        JsonObject json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        json.addProperty("format", 9);
+        json.getAsJsonArray("observed").get(0).getAsJsonObject().addProperty("seenAt", "2026-12-02");
+        json.getAsJsonArray("observed").add(JsonParser.parseString("{\"biome\": \"minecraft:desert\"}"));
+        Files.writeString(file, json.toString());
+
+        assertEquals(List.of(PYRAMID_SEEN), profiles.observed(SERVER));
+        profiles.saveObserved(SERVER, List.of(PYRAMID_SEEN, END_CITY_SEEN));
+
+        JsonObject rewritten = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        assertEquals(9, rewritten.get("format").getAsInt(), "a later format number is kept");
+        JsonArray observed = rewritten.getAsJsonArray("observed");
+        assertEquals("2026-12-02", observed.get(0).getAsJsonObject().get("seenAt").getAsString(), "an unknown field stays on its entry");
+        assertEquals("end_city", observed.get(1).getAsJsonObject().get("kind").getAsString());
+        assertEquals(JsonParser.parseString("{\"biome\": \"minecraft:desert\"}"), observed.get(2), "an unreadable entry is kept");
+        assertEquals(List.of(PYRAMID_SEEN, END_CITY_SEEN), profiles.observed(SERVER));
+    }
+
+    @Test
+    void aFormat4ProfileHasNoObservedFeaturesAndKeepsItsCompletedOnes() throws IOException {
+        new SeedProfiles(dir).saveCompleted(SERVER, List.of(VILLAGE_DONE));
+        Path file = onlyFile();
+        JsonObject v4 = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        v4.addProperty("format", 4);
+        Files.writeString(file, v4.toString());
+
+        assertEquals(List.of(), new SeedProfiles(dir).observed(SERVER));
+        new SeedProfiles(dir).saveObserved(SERVER, List.of(PYRAMID_SEEN));
+        assertEquals(List.of(VILLAGE_DONE), new SeedProfiles(dir).completed(SERVER), "the Completed Features are kept");
+        assertEquals(5, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("format").getAsInt(), "now format 5");
     }
 
     private Path onlyFile() throws IOException {
