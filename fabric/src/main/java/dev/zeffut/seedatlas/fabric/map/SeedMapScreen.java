@@ -1,5 +1,6 @@
 package dev.zeffut.seedatlas.fabric.map;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.seedatlas.map.BiomeTile;
 import dev.zeffut.seedatlas.map.MapCamera;
 import dev.zeffut.seedatlas.map.SeedMap;
@@ -113,20 +114,18 @@ public final class SeedMapScreen extends Screen {
         map.retainOnly(visible);
         textures.beginFrame();
         for (TileKey key : visible) {
-            float x = (float) camera.screenX(key.minBlockX(), width);
-            float y = (float) camera.screenY(key.minBlockZ(), height);
-            float size = (float) (key.blockSpan() / camera.blocksPerPixel());
+            // Whole GUI pixels, rounded the same way for neighbouring tiles, so tiles meet without seams.
+            int x0 = (int) Math.round(camera.screenX(key.minBlockX(), width));
+            int y0 = (int) Math.round(camera.screenY(key.minBlockZ(), height));
+            int x1 = (int) Math.round(camera.screenX(key.minBlockX() + key.blockSpan(), width));
+            int y1 = (int) Math.round(camera.screenY(key.minBlockZ() + key.blockSpan(), height));
             Optional<BiomeTile> tile = map.tile(key);
             DynamicTexture texture = tile.map(textures::texture).orElse(null);
-            graphics.pose().pushMatrix();
-            graphics.pose().translate(x, y);
-            graphics.pose().scale(size / TileKey.SIZE);
             if (texture != null) {
-                graphics.blit(texture.getTextureView(), texture.getSampler(), 0, 0, TileKey.SIZE, TileKey.SIZE, 0, 1, 0, 1);
+                graphics.blit(texture.getTextureView(), texture.getSampler(), x0, y0, x1, y1, 0, 1, 0, 1);
             } else {
-                graphics.fill(0, 0, TileKey.SIZE, TileKey.SIZE, PENDING_TILE);
+                graphics.fill(x0, y0, x1, y1, PENDING_TILE);
             }
-            graphics.pose().popMatrix();
         }
         textures.endFrame();
     }
@@ -183,7 +182,7 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        if (camera != null && event.button() == 0) {
+        if (camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             camera.drag(dx, dy);
             return true;
         }
