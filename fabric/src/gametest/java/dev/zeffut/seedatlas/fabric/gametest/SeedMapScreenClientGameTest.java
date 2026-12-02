@@ -151,7 +151,9 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
     static BufferedImage mapArea(ClientGameTestContext context, BufferedImage image) {
         int left = context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
             ? (int) (screen.sidebarLeft() * mc.getWindow().getGuiScale()) - 4 : image.getWidth());
-        return image.getSubimage(0, 0, Math.clamp(left, 1, image.getWidth()), image.getHeight());
+        int bottom = context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
+            ? (int) (screen.dimensionButtonsTop() * mc.getWindow().getGuiScale()) : image.getHeight());
+        return image.getSubimage(0, 0, Math.clamp(left, 1, image.getWidth()), Math.clamp(bottom, 1, image.getHeight()));
     }
 
     /** Waits until the map covers the screen with biome colours, then returns that screenshot. */
