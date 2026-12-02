@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.seed;
 
+import dev.zeffut.chunkbasemod.ConfigFolder;
 import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.SettingsStore;
@@ -71,8 +72,9 @@ public final class SeedSession {
     }
 
     public static void register() {
-        profiles = new SeedProfiles(FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("profiles"));
-        settings = new SettingsStore(FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("chunkbasemod.properties"));
+        ConfigFolder config = ConfigFolder.in(FabricLoader.getInstance().getConfigDir());
+        profiles = new SeedProfiles(config.profiles());
+        settings = new SettingsStore(config.settingsFile());
         settings.onChange(changed -> Minecraft.getInstance().execute(() -> settingsChanged(changed)));
         SettingsStore store = settings;
         waypointExport = new WaypointExport(store::get);
