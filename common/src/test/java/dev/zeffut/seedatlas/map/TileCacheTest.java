@@ -29,7 +29,7 @@ class TileCacheTest {
 
     @Test
     void aMissingTileIsComputedInTheBackground_andServedOnceReady() {
-        TileCache<Rendered> cache = new TileCache<>(key -> new Rendered(key, Thread.currentThread()), 16, workers);
+        TileCache<TileKey, Rendered> cache = new TileCache<>(key -> new Rendered(key, Thread.currentThread()), 16, workers);
         TileKey key = new TileKey(4, 2, -3);
 
         Rendered tile = awaitTile(cache, key);
@@ -41,7 +41,7 @@ class TileCacheTest {
     @Test
     void askingForATileNeverWaitsForItsComputation() throws InterruptedException {
         CountDownLatch release = new CountDownLatch(1);
-        TileCache<Rendered> cache = new TileCache<>(key -> {
+        TileCache<TileKey, Rendered> cache = new TileCache<>(key -> {
             awaitQuietly(release);
             return new Rendered(key, Thread.currentThread());
         }, 16, workers);
@@ -57,7 +57,7 @@ class TileCacheTest {
 
     @Test
     void theCacheNeverHoldsMoreTilesThanItsCapacity_andKeepsTheMostRecentlyUsed() {
-        TileCache<Rendered> cache = new TileCache<>(key -> new Rendered(key, Thread.currentThread()), 3, workers);
+        TileCache<TileKey, Rendered> cache = new TileCache<>(key -> new Rendered(key, Thread.currentThread()), 3, workers);
         TileKey a = new TileKey(4, 0, 0), b = new TileKey(4, 1, 0), c = new TileKey(4, 2, 0), d = new TileKey(4, 3, 0);
         awaitTile(cache, a);
         awaitTile(cache, b);
@@ -78,7 +78,7 @@ class TileCacheTest {
         TileKey blocker1 = new TileKey(4, 100, 0), blocker2 = new TileKey(4, 101, 0);
         TileKey stale = new TileKey(4, 0, 0), wanted = new TileKey(4, 1, 0);
         java.util.Set<TileKey> computed = java.util.concurrent.ConcurrentHashMap.newKeySet();
-        TileCache<Rendered> cache = new TileCache<>(key -> {
+        TileCache<TileKey, Rendered> cache = new TileCache<>(key -> {
             computed.add(key);
             if (key.tileX() >= 100) {
                 busy.countDown();
@@ -99,7 +99,7 @@ class TileCacheTest {
         assertTrue(!computed.contains(stale), "a tile dropped from the view was still computed");
     }
 
-    private static <T> T awaitTile(TileCache<T> cache, TileKey key) {
+    private static <T> T awaitTile(TileCache<TileKey, T> cache, TileKey key) {
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (System.nanoTime() < deadline) {
             Optional<T> tile = cache.get(key);

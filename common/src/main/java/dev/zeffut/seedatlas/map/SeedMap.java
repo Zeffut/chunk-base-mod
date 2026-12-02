@@ -1,18 +1,29 @@
 package dev.zeffut.seedatlas.map;
 
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.world.Feature;
+import dev.zeffut.seedatlas.world.FeatureKind;
+import dev.zeffut.seedatlas.world.FeatureRegion;
 import dev.zeffut.seedatlas.world.WorldModel;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import org.jspecify.annotations.Nullable;
 
 /**
- * What the Seed Map screen shows for one World Seed and dimension: the World Model, built in the background, and
- * the biome tiles computed from it by a {@link TileCache}. Every call returns at once; nothing is computed on the
- * calling (render) thread.
+ * What the Seed Map screen shows for one World Seed and dimension: the World Model, built in the background, the
+ * biome tiles computed from it, and the Features of the shown Feature Kinds. Every call returns at once; nothing is
+ * computed on the calling (render) thread.
+ *
+ * <p>Features come in two stages, both cached per Feature Kind and {@link FeatureRegion}: a fast estimate, shown as
+ * soon as it is ready, then the game's exact generation, which replaces it (Features it rejects disappear). Only
+ * the Feature Kinds asked for are computed, and work queued for kinds or regions no longer asked for is dropped.
  */
 public final class SeedMap {
 
@@ -20,16 +31,50 @@ public final class SeedMap {
     public static final int SAMPLE_Y = 64;
     /** Ready tiles kept in memory, about 130 KB each. */
     static final int TILE_CAPACITY = 256;
+    /** Feature lists kept per stage (one per Feature Kind and region, a few Features each). */
+    static final int FEATURE_CAPACITY = 16384;
 
-    private static final ExecutorService WORKERS =
-        TileCache.newWorkerPool(Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4));
+    private static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4);
+    /** Biome tiles, then Feature estimates: both fast, so the view fills quickly. */
+    private static final ExecutorService WORKERS = TileCache.newWorkerPool(THREADS);
+    /** Exact Feature checks: slower, kept apart so they never hold up tiles and estimates. */
+    private static final ExecutorService CHECK_WORKERS = TileCache.newWorkerPool(THREADS, "Seed Atlas feature check");
+
+    /** Where Features come from: the World Model, or a stand-in in tests. Called on worker threads. */
+    interface FeatureSource {
+        /** The fast estimate of the Features of {@code kind} in {@code region}. */
+        List<Feature> estimate(FeatureKind kind, FeatureRegion region);
+
+        /** The exact Features of {@code kind} in {@code region}. */
+        List<Feature> check(FeatureKind kind, FeatureRegion region);
+    }
+
+    /** One Feature Kind in one region: the unit of Feature work and caching. */
+    private record FeatureKey(FeatureKind kind, FeatureRegion region) {
+    }
+
+    /**
+     * The Features to draw now for some regions and Feature Kinds.
+     *
+     * @param features  checked Features where the exact check is done, estimated ones elsewhere
+     * @param waiting   (kind, region) pairs with nothing yet
+     * @param unchecked (kind, region) pairs shown from their estimate, exact check pending
+     */
+    public record FeatureView(List<Feature> features, int waiting, int unchecked) {
+        /** True once every Feature shown is checked. */
+        public boolean settled() {
+            return waiting == 0 && unchecked == 0;
+        }
+    }
 
     private final long worldSeed;
     private final ResourceKey<Level> dimension;
     private final CompletableFuture<WorldModel> model;
-    private final TileCache<BiomeTile> tiles;
+    private final TileCache<TileKey, BiomeTile> tiles;
+    private final TileCache<FeatureKey, List<Feature>> estimates;
+    private final TileCache<FeatureKey, List<Feature>> checks;
 
-    private SeedMap(long worldSeed, ResourceKey<Level> dimension) {
+    private SeedMap(long worldSeed, ResourceKey<Level> dimension, @Nullable FeatureSource featureSource) {
         this.worldSeed = worldSeed;
         this.dimension = dimension;
         this.model = CompletableFuture.supplyAsync(() -> WorldModel.create(worldSeed, dimension), WORKERS);
@@ -38,11 +83,29 @@ public final class SeedMap {
             return null;
         });
         this.tiles = new TileCache<>(this::render, TILE_CAPACITY, WORKERS);
+        FeatureSource source = featureSource != null ? featureSource : new FeatureSource() {
+            @Override
+            public List<Feature> estimate(FeatureKind kind, FeatureRegion region) {
+                return model.join().predictFeatures(kind, region);
+            }
+
+            @Override
+            public List<Feature> check(FeatureKind kind, FeatureRegion region) {
+                return model.join().features(kind, region);
+            }
+        };
+        this.estimates = new TileCache<>(key -> source.estimate(key.kind(), key.region()), FEATURE_CAPACITY, WORKERS);
+        this.checks = new TileCache<>(key -> source.check(key.kind(), key.region()), FEATURE_CAPACITY, CHECK_WORKERS);
     }
 
     /** Starts building the map of {@code dimension} for {@code worldSeed} in the background. */
     public static SeedMap open(long worldSeed, ResourceKey<Level> dimension) {
-        return new SeedMap(worldSeed, dimension);
+        return new SeedMap(worldSeed, dimension, null);
+    }
+
+    /** A map whose Features come from {@code source} instead of the World Model (tests). */
+    static SeedMap withFeatureSource(long worldSeed, ResourceKey<Level> dimension, FeatureSource source) {
+        return new SeedMap(worldSeed, dimension, source);
     }
 
     public long worldSeed() {
@@ -71,6 +134,50 @@ public final class SeedMap {
     /** Drops queued tiles that are no longer on screen. */
     public void retainOnly(Collection<TileKey> visible) {
         tiles.retainOnly(visible);
+    }
+
+    /**
+     * The Features of the {@code shown} Feature Kinds in {@code regions}, as far as computed: checked where the exact
+     * check is done, estimated elsewhere. Queues what is missing (estimates first, in the order of {@code regions},
+     * then exact checks) and drops queued work for any other kind or region, so pass everything wanted each frame.
+     */
+    public FeatureView features(Collection<FeatureRegion> regions, Set<FeatureKind> shown) {
+        List<FeatureKey> wanted = new ArrayList<>(regions.size() * shown.size());
+        for (FeatureRegion region : regions) {
+            for (FeatureKind kind : FeatureKind.values()) {
+                if (shown.contains(kind)) {
+                    wanted.add(new FeatureKey(kind, region));
+                }
+            }
+        }
+        estimates.retainOnly(wanted);
+        checks.retainOnly(wanted);
+        if (!isReady()) {
+            return new FeatureView(List.of(), wanted.size(), 0);
+        }
+        List<Feature> features = new ArrayList<>();
+        int waiting = 0, unchecked = 0;
+        for (FeatureKey key : wanted) {
+            Optional<List<Feature>> checked = checks.peek(key);
+            if (checked.isPresent()) {
+                features.addAll(checked.get());
+                continue;
+            }
+            Optional<List<Feature>> estimated = estimates.get(key);
+            if (estimated.isEmpty()) {
+                waiting++;
+                continue;
+            }
+            // Queues the exact check once the estimate is shown; it may have just finished.
+            checked = checks.get(key);
+            if (checked.isPresent()) {
+                features.addAll(checked.get());
+            } else {
+                features.addAll(estimated.get());
+                unchecked++;
+            }
+        }
+        return new FeatureView(features, waiting, unchecked);
     }
 
     private BiomeTile render(TileKey key) {
