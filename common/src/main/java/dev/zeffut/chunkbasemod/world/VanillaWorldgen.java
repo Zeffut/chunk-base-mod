@@ -9,6 +9,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import net.minecraft.core.HolderLookup;
@@ -20,7 +21,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.packs.resources.CloseableResourceManager;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
@@ -64,15 +64,27 @@ public final class VanillaWorldgen {
         private static final StructureTemplateManager MANAGER = newTemplates();
     }
 
-    private static PackRepository vanillaPack() {
-        PackRepository packs = ServerPacksSource.createVanillaTrustedRepository();
-        packs.reload();
-        packs.setSelected(List.of("vanilla"));
-        return packs;
+    /**
+     * The vanilla data pack of the game jar, and nothing else. Not through a PackRepository: Fabric adds its mod packs
+     * to every repository and keeps them on whatever is selected, and other mods add their own sources there, so the
+     * data of the mods installed (tags, worldgen, templates) would reach the Seed Map (ticket 25).
+     */
+    private static CloseableResourceManager vanillaData() {
+        return new MultiPackResourceManager(PackType.SERVER_DATA, List.of(ServerPacksSource.createVanillaPackSource().fullResources()));
+    }
+
+    /**
+     * The namespaces of the data read for the registries and the structure templates: only {@code minecraft}, the
+     * vanilla data pack's (tests and diagnostics).
+     */
+    public static Set<String> dataNamespaces() {
+        try (CloseableResourceManager resources = vanillaData()) {
+            return Set.copyOf(resources.getNamespaces());
+        }
     }
 
     private static RegistryAccess.Frozen load() {
-        try (CloseableResourceManager resources = new MultiPackResourceManager(PackType.SERVER_DATA, vanillaPack().openAllSelected())) {
+        try (CloseableResourceManager resources = vanillaData()) {
             LayeredRegistryAccess<RegistryLayer> layers = RegistryLayer.createRegistryAccess();
             List<Registry.PendingTags<?>> staticTags = TagLoader.loadTagsForExistingRegistries(resources, layers.getLayer(RegistryLayer.STATIC));
             List<HolderLookup.RegistryLookup<?>> context =
@@ -91,7 +103,7 @@ public final class VanillaWorldgen {
      * manager: the session keeps one ({@link #templates()}), tests may build more.
      */
     static StructureTemplateManager newTemplates() {
-        CloseableResourceManager resources = new MultiPackResourceManager(PackType.SERVER_DATA, vanillaPack().openAllSelected());
+        CloseableResourceManager resources = vanillaData();
         Path folder = null;
         try {
             folder = Files.createTempDirectory("chunkbasemod-templates");

@@ -7,6 +7,7 @@
     "entrypoints": {
         "fabric-gametest": [
             "dev.zeffut.chunkbasemod.fabric.gametest.SmokeGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.VanillaDataPackGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.WorldModelKnownAnswerGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.FeaturesKnownAnswerGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.StrongholdsKnownAnswerGameTest",
