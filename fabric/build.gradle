@@ -168,8 +168,10 @@ tasks.matching { it.name == 'runGameTest' }.configureEach {
     doFirst {
         delete(file('build/run/gameTest/world'))
     }
-    // The Crack's threads run at the lowest priority, to spare the game; here they would starve behind any other busy
-    // process (Windows runs lowest-priority threads only when nothing else is ready), so priorities are ignored.
+    // The Seed Map's workers (tiles, feature checks, nearest searches) run at the lowest priority, to spare the game;
+    // here the timing tests would starve behind any other busy process (Windows runs lowest-priority threads only when
+    // nothing else is ready), so priorities are ignored. The Crack's threads run at normal priority (ticket 23) and
+    // no longer need this.
     jvmArgs('-XX:-UseThreadPriorities')
     if (project.hasProperty('gametestFilter')) {
         systemProperty('fabric-api.gametest.filter', project.property('gametestFilter'))

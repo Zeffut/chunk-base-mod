@@ -36,7 +36,7 @@ import java.util.function.Consumer;
  * <pre>{@code Crack crack = Crack.start(seeds -> resolution.propose(SeedSource.CRACK, seeds));}</pre>
  *
  * <p>Inputs are accepted from any thread and return at once. The computation runs on the Crack's own daemon
- * threads: one coordinator and a bounded pool of workers. Each new input reruns what it affects: the lifting runs
+ * threads, at normal priority: one coordinator and a bounded pool of workers. Each new input reruns what it affects: the lifting runs
  * once, later structures only reduce the Structure Seeds found (a lifting still in progress starts over with them,
  * which is cheaper). Never computes before enough bits are observed.
  */
@@ -104,7 +104,10 @@ public final class Crack implements AutoCloseable {
         this.workers = Executors.newFixedThreadPool(workerThreads, threads("Seed Atlas Crack " + id + " worker"));
     }
 
-    /** A Crack on half the processors (at least one), leaving the rest to the game. */
+    /**
+     * A Crack on half the processors (at least one), leaving the rest to the game: its threads run at normal priority,
+     * so this bound, not the priority, is what spares the game.
+     */
     public static Crack start(Consumer<List<Long>> seedCandidates) {
         return start(seedCandidates, Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
     }
@@ -405,7 +408,11 @@ public final class Crack implements AutoCloseable {
         return task -> {
             Thread thread = new Thread(task, name + " #" + count.incrementAndGet());
             thread.setDaemon(true);
-            thread.setPriority(Thread.MIN_PRIORITY);
+            // Normal priority: on Windows a lower one (lowest or below normal) is starved by any busy process of
+            // normal priority, and the Crack stalled (a 1.5 s lifting past 120 s with 16 busy threads on 16 cores,
+            // ticket 23). The game is spared by the bounded worker count instead (half the processors by default).
+            // Linux and macOS ignore Java priorities by default, so this is how the Crack already ran there.
+            thread.setPriority(Thread.NORM_PRIORITY);
             return thread;
         };
     }
