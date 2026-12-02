@@ -17,6 +17,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -160,6 +161,11 @@ public final class SeedMap {
     /** The world spawn of the seed, once the World Model is built; never outside the Overworld. */
     public Optional<WorldSpawn> worldSpawn() {
         return isReady() && Level.OVERWORLD.equals(dimension) ? Optional.of(model.join().worldSpawn()) : Optional.empty();
+    }
+
+    /** The biomes of the dimension, sorted by id, once the World Model is built; empty before. */
+    public List<ResourceKey<Biome>> biomes() {
+        return isReady() ? model.join().biomes() : List.of();
     }
 
     /** The tile if it is ready; otherwise queues it (once the World Model is ready) and returns empty. */

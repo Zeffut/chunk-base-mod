@@ -9,9 +9,17 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Collectors;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.biome.Biome;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 class SeedMapTest {
@@ -55,6 +63,55 @@ class SeedMapTest {
             assertEquals(BiomePalette.CLASSIC.argb(biome), classic[i]);
         }
         assertEquals(tile, map.tile(key).orElseThrow(), "the same cached tile, not a new computation");
+    }
+
+    @Test
+    void highlightingABiomeKeepsItsColourAndDimsEveryOtherBiome_withoutSamplingTheWorldAgain() {
+        SeedMap map = SeedMap.open(SEED, Level.OVERWORLD);
+        TileKey key = new TileKey(16, 5, -7);
+        BiomeTile tile = awaitTile(map, key);
+        int[] plain = tile.argb(BiomePalette.CLASSIC);
+        ResourceKey<Biome> highlighted = tile.biomeAt(64, 64);
+
+        int[] argb = tile.argb(BiomePalette.CLASSIC, highlighted);
+
+        int kept = 0, dimmed = 0;
+        for (int i = 0; i < argb.length; i++) {
+            if (tile.biomeAt(i % TileKey.SIZE, i / TileKey.SIZE).equals(highlighted)) {
+                assertEquals(plain[i], argb[i], "the highlighted biome keeps its colour");
+                kept++;
+            } else {
+                assertTrue(brightness(argb[i]) <= brightness(plain[i]) / 2 + 3 * 24, "dimmed at " + i);
+                assertNotEquals(plain[i], argb[i]);
+                dimmed++;
+            }
+        }
+        assertTrue(kept > 0 && dimmed > 0, "the tile holds the biome and others: " + kept + " / " + dimmed);
+        assertEquals(0xFF, argb[0] >>> 24, "still opaque");
+        assertArrayEquals(plain, tile.argb(BiomePalette.CLASSIC, null), "no highlight, the palette's colours");
+        assertEquals(tile, map.tile(key).orElseThrow(), "the same cached tile, not a new computation");
+    }
+
+    @Test
+    void theBiomesOfADimensionAreTheOnesItsGeneratorCanPlace() {
+        SeedMap nether = SeedMap.open(SEED, Level.NETHER);
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (!nether.isReady() && System.nanoTime() < deadline) {
+            List<ResourceKey<Biome>> biomes = nether.biomes();
+            if (!nether.isReady()) {
+                assertEquals(List.of(), biomes, "nothing before the World Model is built");
+            }
+            Thread.onSpinWait();
+        }
+
+        assertEquals(Set.of("nether_wastes", "crimson_forest", "warped_forest", "soul_sand_valley", "basalt_deltas"),
+            nether.biomes().stream().map(biome -> biome.identifier().getPath()).collect(Collectors.toSet()));
+        List<String> overworld = WorldModel.create(SEED, Level.OVERWORLD).biomes().stream().map(biome -> biome.identifier().getPath()).toList();
+        assertTrue(overworld.contains("plains") && overworld.contains("deep_dark") && !overworld.contains("nether_wastes"), overworld.toString());
+    }
+
+    private static int brightness(int argb) {
+        return (argb >> 16 & 0xFF) + (argb >> 8 & 0xFF) + (argb & 0xFF);
     }
 
     @Test

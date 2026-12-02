@@ -139,6 +139,12 @@ public final class WorldModel {
         return dimension;
     }
 
+    /** The biomes this dimension's generator can place, sorted by id. */
+    public List<ResourceKey<Biome>> biomes() {
+        return biomeSource.possibleBiomes().stream().map(WorldModel::key)
+            .sorted(java.util.Comparator.comparing(biome -> biome.identifier().toString())).toList();
+    }
+
     /** The biome generated at a block. Biomes are stored per quart (4 x 4 x 4 blocks), like the game does. */
     public ResourceKey<Biome> biomeAt(int blockX, int blockY, int blockZ) {
         Holder<Biome> biome = biomeSource.createResolver(newSampler()).getNoiseBiome(blockX >> 2, blockY >> 2, blockZ >> 2);

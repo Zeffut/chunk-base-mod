@@ -42,6 +42,19 @@ public enum BiomePalette {
         return 0xFF000000 | (rgb != null ? rgb : fallbackRgb(biomeId));
     }
 
+    /**
+     * A biome colour pushed to the background, for the biomes that are not highlighted: a third of the colour on a
+     * dark grey, so the map stays readable while the highlighted biome stands out. Keeps the alpha.
+     */
+    public static int dim(int argb) {
+        int r = argb >> 16 & 0xFF, g = argb >> 8 & 0xFF, b = argb & 0xFF;
+        return argb & 0xFF000000 | dimChannel(r) << 16 | dimChannel(g) << 8 | dimChannel(b);
+    }
+
+    private static int dimChannel(int value) {
+        return value * 3 / 10 + 18;
+    }
+
     /** True if the biome has its own colour in this palette rather than one derived from its id. */
     public boolean isHandPicked(String biomeId) {
         return rgb().containsKey(biomeId);
