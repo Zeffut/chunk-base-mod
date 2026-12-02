@@ -88,6 +88,14 @@ public final class SeedSession {
         }
     }
 
+    /** Called when a biome Observation was kept: a Crack waiting for biomes goes on. */
+    public static void biomeObserved() {
+        CrackSession session = crack;
+        if (session != null) {
+            session.biomesChanged();
+        }
+    }
+
     /** Called on the client thread for every chunk received: queues its structure scan while the Crack wants it. */
     public static void chunkReceived(ClientLevel level, int chunkX, int chunkZ) {
         CrackSession session = crack;
@@ -119,8 +127,10 @@ public final class SeedSession {
     }
 
     private static void openCrack(SeedResolution resolution) {
+        // The resolution's biome Observations give the upper bits when the Hashed Seed is spoofed or missing.
         CrackSession session = CrackSession.open(resolution.world(), profiles,
-            seeds -> resolution.propose(SeedSource.CRACK, seeds), VERIFIER);
+            seeds -> resolution.propose(SeedSource.CRACK, seeds), VERIFIER,
+            Math.max(1, Runtime.getRuntime().availableProcessors() / 2), resolution.biomeCheck());
         lastHashedSeed.ifPresent(session::hashedSeed);
         STRUCTURES.clear();
         scanning = false;

@@ -44,6 +44,10 @@ public final class CrackStatusText {
             lines.add(new Line(Component.translatable("seedatlas.crack.candidates", progress.structureSeedCandidates()),
                 SeedStatusText.NEUTRAL_COLOUR));
         }
+        if (progress.biomeToCheck() > 0) {
+            lines.add(new Line(Component.translatable("seedatlas.crack.biome_check", progress.biomeChecked(),
+                progress.biomeToCheck() / 65536), SeedStatusText.NEUTRAL_COLOUR));
+        }
         lines.add(new Line(Component.translatable("seedatlas.crack.hint." + status.hint().name().toLowerCase(Locale.ROOT)),
             status.hint() == CrackStatus.Hint.RESET ? SeedStatusText.REJECTED_COLOUR : SeedStatusText.WARNING_COLOUR));
         return lines;

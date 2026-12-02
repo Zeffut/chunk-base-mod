@@ -1,6 +1,7 @@
 package dev.zeffut.seedatlas.fabric.seed;
 
 import dev.zeffut.seedatlas.seed.SeedResolution;
+import dev.zeffut.seedatlas.seed.SeedState;
 import java.util.HashSet;
 import java.util.Optional;
 import java.util.Set;
@@ -19,8 +20,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Collects biome Observations from the Overworld chunks the client has loaded around the player: once a second, a
- * few not yet sampled chunks, one quart each (an array lookup, no generation, no network). Stops at
- * {@link SeedResolution#MAX_BIOMES}; nothing is collected in singleplayer, where the seed needs no check.
+ * few not yet sampled chunks, one quart each (an array lookup, no generation, no network). Goes on past
+ * {@link SeedResolution#MAX_BIOMES} while the World Seed is not Confirmed: Seed Resolution then only keeps biomes seen
+ * less often than others, which tell World Seeds apart when the Crack needs the biomes for the upper bits of the
+ * World Seed (ticket 19). Nothing is collected in singleplayer, where the seed needs no check.
  */
 public final class BiomeObserver {
 
@@ -30,6 +33,8 @@ public final class BiomeObserver {
     private static final int SPACING_CHUNKS = 2;
     private static final int PER_PASS = 4;
     private static final int SAMPLE_Y = 64;
+    /** Chunks remembered as sampled; forgotten past this (a chunk sampled again is ignored by Seed Resolution). */
+    private static final int MAX_SAMPLED = 1 << 14;
 
     private @Nullable SeedResolution resolution;
     private final Set<Long> sampled = new HashSet<>();
@@ -47,8 +52,11 @@ public final class BiomeObserver {
         ClientLevel level = minecraft.level;
         LocalPlayer player = minecraft.player;
         if (level == null || player == null || !Level.OVERWORLD.equals(level.dimension())
-            || sampled.size() >= SeedResolution.MAX_BIOMES || ++ticks % INTERVAL_TICKS != 0) {
+            || resolution.status().state() == SeedState.CONFIRMED || ++ticks % INTERVAL_TICKS != 0) {
             return;
+        }
+        if (sampled.size() > MAX_SAMPLED) {
+            sampled.clear();
         }
         int centreX = Math.floorDiv(player.getBlockX() >> 4, SPACING_CHUNKS);
         int centreZ = Math.floorDiv(player.getBlockZ() >> 4, SPACING_CHUNKS);
@@ -86,7 +94,9 @@ public final class BiomeObserver {
             return false;
         }
         sampled.add(key);
-        resolution.observeBiome(blockX, blockY, blockZ, id.get());
+        if (resolution.observeBiome(blockX, blockY, blockZ, id.get())) {
+            SeedSession.biomeObserved();
+        }
         return true;
     }
 }
