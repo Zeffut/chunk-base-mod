@@ -11,6 +11,7 @@ import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import dev.zeffut.seedatlas.pin.Pin;
+import dev.zeffut.seedatlas.world.Feature;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -27,16 +28,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 
 /**
  * The Seed Profiles of every played world: one JSON file per world in the given directory (the game's
  * {@code config/seedatlas/profiles}). Only local files, never the network.
  *
- * <p>Format (versioned by {@code "format"}): {@code {"format": 3, "world": {"kind": "server", "id": "host:port"},
+ * <p>Format (versioned by {@code "format"}): {@code {"format": 4, "world": {"kind": "server", "id": "host:port"},
  * "seed": {"worldSeed": "-123", "source": "manual", "state": "confirmed"},
  * "crack": {"paused": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}],
  * "pillars": [85, 76, 103, 97, 79, 88, 100, 82, 91, 94]}}}. The World
@@ -47,14 +50,17 @@ import net.minecraft.resources.ResourceKey;
  * "dimension": "minecraft:overworld", "x": -268, "y": 64, "z": 349, "feature": {"kind": "village", "x": -268, "z": 349},
  * "waypoints": {"journeymap": "<handle>"}}} ({@code "feature"} optional; {@code "waypoints"} maps a Waypoint exporter's
  * id to the handle of the Waypoint it made from the Pin). A Pin's fields this version does not know stay on it, and
- * entries it cannot read stay in the list, when the Pins are rewritten.
- * Fields this version does not know (Completed Features later, Feature Kinds of later Cracks) are
+ * entries it cannot read stay in the list, when the Pins are rewritten. Format 4 added the optional
+ * {@code "completed"} list, the Features the player marked Completed: {@code {"dimension": "minecraft:overworld",
+ * "kind": "village", "chunkX": -17, "chunkZ": 21}} (the start chunk, shared by the estimated and the checked
+ * Feature), kept the same way as the Pins; a profile of format 1 to 3 simply has none.
+ * Fields this version does not know (Feature Kinds of later Cracks...) are
  * kept or skipped, never an error: they are kept as they are when the file is rewritten. Writes go to a temporary
  * file then replace the profile atomically.
  */
 public final class SeedProfiles {
 
-    public static final int FORMAT = 3;
+    public static final int FORMAT = 4;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private final Path directory;
@@ -209,6 +215,65 @@ public final class SeedProfiles {
         write(world, profile);
     }
 
+    /**
+     * The Features marked Completed in {@code world}, in the order they were marked. Entries this version cannot read
+     * (damaged, or in a form of a later version) are skipped here and kept in the file by {@link #saveCompleted}.
+     */
+    public synchronized List<CompletedMark> completed(PlayedWorld world) {
+        return read(world).map(profile -> {
+            List<CompletedMark> marks = new ArrayList<>();
+            if (profile.get("completed") instanceof JsonArray array) {
+                for (JsonElement element : array) {
+                    completedMark(element).ifPresent(marks::add);
+                }
+            }
+            return List.copyOf(marks);
+        }).orElse(List.of());
+    }
+
+    /**
+     * Remembers the Completed Features of {@code world}, keeping the rest of its profile: fields of an entry this
+     * version does not know stay on that entry, and entries it cannot read stay in the list.
+     */
+    public synchronized void saveCompleted(PlayedWorld world, List<CompletedMark> marks) {
+        JsonObject profile = read(world).orElseGet(JsonObject::new);
+        Map<CompletedMark, JsonObject> previous = new HashMap<>();
+        List<JsonElement> unreadable = new ArrayList<>();
+        if (profile.get("completed") instanceof JsonArray array) {
+            for (JsonElement element : array) {
+                Optional<CompletedMark> mark = completedMark(element);
+                if (mark.isPresent()) {
+                    previous.put(mark.get(), element.getAsJsonObject());
+                } else {
+                    unreadable.add(element);
+                }
+            }
+        }
+        JsonArray array = new JsonArray();
+        for (CompletedMark mark : marks) {
+            JsonObject json = previous.containsKey(mark) ? previous.get(mark).deepCopy() : new JsonObject();
+            json.addProperty("dimension", mark.dimension().identifier().toString());
+            json.addProperty("kind", mark.kind());
+            json.addProperty("chunkX", mark.chunkX());
+            json.addProperty("chunkZ", mark.chunkZ());
+            array.add(json);
+        }
+        unreadable.forEach(array::add);
+        profile.add("completed", array);
+        write(world, profile);
+    }
+
+    /** A Completed mark of this version, or none (a damaged entry, or one in a form of a later version). */
+    private static Optional<CompletedMark> completedMark(JsonElement element) {
+        try {
+            JsonObject json = element.getAsJsonObject();
+            return Optional.of(new CompletedMark(ResourceKey.create(Registries.DIMENSION, Identifier.parse(json.get("dimension").getAsString())),
+                json.get("kind").getAsString(), json.get("chunkX").getAsInt(), json.get("chunkZ").getAsInt()));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
     /** A Pin of this version, or none (a damaged entry, or one in a form of a later version). */
     private static Optional<StoredPin> pin(JsonElement element) {
         try {
@@ -353,6 +418,22 @@ public final class SeedProfiles {
     public record StoredPin(Pin pin, Map<String, String> waypoints) {
         public StoredPin {
             waypoints = Collections.unmodifiableMap(new LinkedHashMap<>(waypoints));
+        }
+    }
+
+    /**
+     * A Feature marked Completed, as remembered in a Seed Profile: its dimension, its Feature Kind's id (text, so a
+     * kind of a later version survives) and its start chunk, which the estimated and the checked Feature share.
+     */
+    public record CompletedMark(ResourceKey<Level> dimension, String kind, int chunkX, int chunkZ) {
+        public CompletedMark {
+            Objects.requireNonNull(dimension);
+            Objects.requireNonNull(kind);
+        }
+
+        /** The mark of {@code feature}. */
+        public static CompletedMark of(Feature feature) {
+            return new CompletedMark(feature.kind().dimension(), feature.kind().id(), feature.chunkX(), feature.chunkZ());
         }
     }
 
