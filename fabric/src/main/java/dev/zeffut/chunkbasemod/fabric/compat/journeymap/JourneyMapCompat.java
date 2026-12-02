@@ -3,7 +3,7 @@ package dev.zeffut.chunkbasemod.fabric.compat.journeymap;
 import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.fabric.compat.WaypointCatchUps;
 import dev.zeffut.chunkbasemod.pin.Pins;
-import net.fabricmc.loader.api.FabricLoader;
+import java.util.function.Predicate;
 
 /**
  * The optional JourneyMap integration (ticket 11): registered at client start only when JourneyMap is loaded. Besides
@@ -24,9 +24,9 @@ public final class JourneyMapCompat {
     private JourneyMapCompat() {
     }
 
-    /** Registers the adapter if JourneyMap is loaded; does nothing otherwise. */
-    public static void registerIfLoaded() {
-        if (!FabricLoader.getInstance().isModLoaded(MOD_ID)) {
+    /** Registers the adapter if {@code isModLoaded} says JourneyMap is loaded; does nothing otherwise. */
+    public static void registerIfLoaded(Predicate<String> isModLoaded) {
+        if (!isModLoaded.test(MOD_ID)) {
             return;
         }
         JourneyMapExporter adapter = new JourneyMapExporter();

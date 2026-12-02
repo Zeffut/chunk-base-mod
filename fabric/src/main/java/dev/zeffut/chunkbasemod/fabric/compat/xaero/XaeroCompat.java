@@ -4,7 +4,7 @@ import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.fabric.compat.WaypointCatchUps;
 import java.util.List;
 import java.util.Optional;
-import net.fabricmc.loader.api.FabricLoader;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -23,9 +23,9 @@ public final class XaeroCompat {
     private XaeroCompat() {
     }
 
-    /** Registers the adapter if Xaero's Minimap is loaded; does nothing otherwise. */
-    public static void registerIfLoaded() {
-        if (MOD_IDS.stream().noneMatch(FabricLoader.getInstance()::isModLoaded)) {
+    /** Registers the adapter if {@code isModLoaded} says Xaero's Minimap is loaded; does nothing otherwise. */
+    public static void registerIfLoaded(Predicate<String> isModLoaded) {
+        if (MOD_IDS.stream().noneMatch(isModLoaded)) {
             return;
         }
         XaeroWaypointExporter adapter = new XaeroWaypointExporter();

@@ -4,8 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Constants;
+import dev.zeffut.chunkbasemod.fabric.ChunkBaseModFabricClient;
 import dev.zeffut.chunkbasemod.fabric.map.SeedMapScreen;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedCommands;
 import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
 import dev.zeffut.chunkbasemod.seed.SeedSource;
 import dev.zeffut.chunkbasemod.seed.SeedState;
@@ -137,7 +137,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
      */
     private static void assertNoAmbiguousCommands() {
         CommandDispatcher<FabricClientCommandSource> dispatcher = new CommandDispatcher<>();
-        SeedCommands.register(dispatcher);
+        ChunkBaseModFabricClient.COMMANDS.register(dispatcher);
         List<String> ambiguities = new ArrayList<>();
         dispatcher.findAmbiguities((parent, child, sibling, inputs) ->
             ambiguities.add(child.getName() + " / " + sibling.getName() + " on " + inputs));

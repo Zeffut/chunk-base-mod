@@ -3,7 +3,7 @@ package dev.zeffut.chunkbasemod.fabric.map;
 import dev.zeffut.chunkbasemod.Setting;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.SettingsStore;
-import dev.zeffut.chunkbasemod.fabric.ChunkBaseModFabricClient;
+import dev.zeffut.chunkbasemod.fabric.ChunkBaseModClient;
 import dev.zeffut.chunkbasemod.fabric.seed.ManualSeed;
 import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
 import dev.zeffut.chunkbasemod.fabric.seed.SeedStatusText;
@@ -104,7 +104,7 @@ final class SettingsTab {
             palette -> Component.translatable("chunkbasemod.settings.palette." + palette.id()), "chunkbasemod.settings.palette"));
         rows.add(toggle(Section.MAP, Settings.HIDE_COMPLETED, "chunkbasemod.settings.hide_completed"));
         rows.add(new Row(Section.CONTROLS,
-            () -> Component.translatable("chunkbasemod.settings.key", ChunkBaseModFabricClient.openSeedMapKey().getTranslatedKeyMessage()),
+            () -> Component.translatable("chunkbasemod.settings.key", ChunkBaseModClient.openSeedMapKey().getTranslatedKeyMessage()),
             context -> Button.builder(Component.translatable("chunkbasemod.settings.key.change"),
                     button -> context.minecraft().gui.setScreen(new KeyBindsScreen(context.screen(), context.minecraft().options)))
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.settings.key.change.tooltip")))

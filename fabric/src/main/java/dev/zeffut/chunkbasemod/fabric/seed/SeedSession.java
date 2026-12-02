@@ -19,12 +19,11 @@ import dev.zeffut.chunkbasemod.seed.SeedResolution;
 import dev.zeffut.chunkbasemod.seed.SeedSource;
 import dev.zeffut.chunkbasemod.seed.SeedState;
 import dev.zeffut.chunkbasemod.seed.SeedStatus;
+import java.nio.file.Path;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -33,7 +32,7 @@ import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The Seed Resolution of the world being played, from join to disconnect, fed by the Fabric hooks: the singleplayer
+ * The Seed Resolution of the world being played, from join to disconnect, fed by the loader hooks: the singleplayer
  * seed, the Hashed Seed of the Login and Respawn packets, the biome Observations and the client commands. In
  * multiplayer it also holds the built-in Crack (ticket 16), off until the player starts it from the Seed Map or with a
  * command (ticket 25), or the settings collect automatically: while it collects, the structures recognised in the
@@ -72,22 +71,24 @@ public final class SeedSession {
     private SeedSession() {
     }
 
-    public static void register() {
-        ConfigFolder config = ConfigFolder.in(FabricLoader.getInstance().getConfigDir());
+    /** Opens the settings and Seed Profiles under the loader's {@code configDir}, once at client start. */
+    public static void register(Path configDir) {
+        ConfigFolder config = ConfigFolder.in(configDir);
         profiles = new SeedProfiles(config.profiles());
         settings = new SettingsStore(config.settingsFile());
         settings.onChange(changed -> Minecraft.getInstance().execute(() -> settingsChanged(changed)));
         SettingsStore store = settings;
         waypointExport = new WaypointExport(store::get);
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> join(handler, minecraft));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> {
-            current = null;
-            pins = null;
-            completed = null;
-            observed = null;
-            closeCrack();
-            lastHashedSeed = OptionalLong.empty();
-        });
+    }
+
+    /** Called when the player leaves a world (the loader's disconnect event). */
+    public static void disconnect() {
+        current = null;
+        pins = null;
+        completed = null;
+        observed = null;
+        closeCrack();
+        lastHashedSeed = OptionalLong.empty();
     }
 
     /**
@@ -251,7 +252,8 @@ public final class SeedSession {
         return true;
     }
 
-    private static void join(ClientPacketListener handler, Minecraft minecraft) {
+    /** Called when the player joins a world (the loader's join event, after the Login packet). */
+    public static void join(ClientPacketListener handler, Minecraft minecraft) {
         Optional<SingleplayerSeed> singleplayer = SingleplayerSeed.read(minecraft);
         PlayedWorld world = singleplayer.map(seed -> PlayedWorld.singleplayer(seed.saveFolder()))
             .orElseGet(() -> PlayedWorld.server(serverAddress(handler, minecraft)));
