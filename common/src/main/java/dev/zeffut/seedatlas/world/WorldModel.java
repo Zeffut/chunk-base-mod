@@ -46,6 +46,7 @@ import net.minecraft.world.level.levelgen.structure.TemplateStructurePiece;
 import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 /**
  * What a World Seed generates in one dimension (the Overworld, the Nether or the End), computed with the game's own
@@ -64,13 +65,16 @@ public final class WorldModel {
     private final NoiseBasedChunkGenerator generator;
     private final ChunkGeneratorStructureState structureState;
     private final LevelHeightAccessor height;
+    /** The structure templates of exact checks: {@link VanillaWorldgen#templates()}, or a fresh set in tests. */
+    private final StructureTemplateManager templates;
     /** The structure set of each Feature Kind that can generate in this dimension. */
     private final Map<FeatureKind, Holder<StructureSet>> featureSets = new EnumMap<>(FeatureKind.class);
     /** The stronghold chunks, computed on first use (about 100 ms), guarded by {@code this}. */
     private @Nullable List<ChunkPos> strongholdChunks;
 
     private WorldModel(long worldSeed, ResourceKey<Level> dimension, RegistryAccess registries, BiomeSource biomeSource,
-                       NoiseBasedChunkGenerator generator, RandomState randomState, LevelHeightAccessor height) {
+                       NoiseBasedChunkGenerator generator, RandomState randomState, LevelHeightAccessor height,
+                       StructureTemplateManager templates) {
         this.worldSeed = worldSeed;
         this.dimension = dimension;
         this.registries = registries;
@@ -78,6 +82,7 @@ public final class WorldModel {
         this.generator = generator;
         this.randomState = randomState;
         this.height = height;
+        this.templates = templates;
         // Same call as ChunkMap's constructor: keeps the sets whose structures have a biome in this dimension.
         this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, worldSeed);
         for (FeatureKind kind : FeatureKind.values()) {
@@ -98,6 +103,11 @@ public final class WorldModel {
      * @throws IllegalArgumentException for a dimension other than the Overworld, the Nether and the End
      */
     public static WorldModel create(long worldSeed, ResourceKey<Level> dimension) {
+        return create(worldSeed, dimension, VanillaWorldgen.templates());
+    }
+
+    /** Same as {@link #create(long, ResourceKey)}, with its own structure templates (tests: a fresh, cold set). */
+    static WorldModel create(long worldSeed, ResourceKey<Level> dimension, StructureTemplateManager templates) {
         RegistryAccess registries = VanillaWorldgen.registries();
         ResourceKey<NoiseGeneratorSettings> settingsKey;
         ResourceKey<DimensionType> typeKey;
@@ -124,7 +134,7 @@ public final class WorldModel {
         RandomState randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), worldSeed, settings.value());
         DimensionType type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(typeKey).value();
         return new WorldModel(worldSeed, dimension, registries, biomeSource, generator, randomState,
-            LevelHeightAccessor.create(type.minY(), type.height()));
+            LevelHeightAccessor.create(type.minY(), type.height()), templates);
     }
 
     private static MultiNoiseBiomeSource multiNoise(RegistryAccess registries, ResourceKey<MultiNoiseBiomeSourceParameterList> preset) {
@@ -263,7 +273,7 @@ public final class WorldModel {
             StructureStart[] generated = new StructureStart[1];
             select(set.value(), chunk, structure -> {
                 StructureStart start = structure.value().generate(structure, dimension, registries, generator, biomeSource, sampler,
-                    randomState, VanillaWorldgen.templates(), worldSeed, chunk, 0, height, structure.value().biomes()::contains);
+                    randomState, templates, worldSeed, chunk, 0, height, structure.value().biomes()::contains);
                 generated[0] = start;
                 return start.isValid();
             }).filter(kind::keeps).ifPresent(structure -> {
@@ -294,7 +304,7 @@ public final class WorldModel {
     private Optional<Feature> endCityStart(StructureSet set, ChunkPos chunk, Climate.Sampler sampler) {
         Holder<Structure> city = set.structures().getFirst().structure();
         Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, biomeSource, sampler, randomState,
-            VanillaWorldgen.templates(), worldSeed, chunk, height, city.value().biomes()::contains);
+            templates, worldSeed, chunk, height, city.value().biomes()::contains);
         return city.value().findValidGenerationPoint(context).map(stub ->
             new Feature(FeatureKind.END_CITY, id(city), chunk.x(), chunk.z(), stub.position().getX(), stub.position().getZ(), false));
     }
@@ -303,8 +313,8 @@ public final class WorldModel {
     public static final String END_CITY_SHIP = "end_city_ship";
 
     /** True if the end city has the ship piece, which only some cities draw while their towers are assembled. */
-    private static boolean hasShip(StructureStart start) {
-        var ship = VanillaWorldgen.templates().getOrCreate(Identifier.withDefaultNamespace("end_city/ship"));
+    private boolean hasShip(StructureStart start) {
+        var ship = templates.getOrCreate(Identifier.withDefaultNamespace("end_city/ship"));
         for (StructurePiece piece : start.getPieces()) {
             if (piece instanceof TemplateStructurePiece template && template.template() == ship) {
                 return true;

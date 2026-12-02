@@ -53,7 +53,7 @@ public final class VanillaWorldgen {
     }
 
     private static final class Templates {
-        private static final StructureTemplateManager MANAGER = loadTemplates();
+        private static final StructureTemplateManager MANAGER = newTemplates();
     }
 
     private static PackRepository vanillaPack() {
@@ -80,7 +80,7 @@ public final class VanillaWorldgen {
      * for the session (templates are read lazily from the jar). The manager also wants a world folder for templates
      * saved by structure blocks: it gets an empty temporary one, deleted at once, so only the data pack is read.
      */
-    private static StructureTemplateManager loadTemplates() {
+    static StructureTemplateManager newTemplates() {
         CloseableResourceManager resources = new MultiPackResourceManager(PackType.SERVER_DATA, vanillaPack().openAllSelected());
         Path folder = null;
         try {
