@@ -4,6 +4,7 @@ import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.world.Feature;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.FeatureRegion;
+import dev.zeffut.seedatlas.world.NearestFeature;
 import dev.zeffut.seedatlas.world.SlimeChunks;
 import dev.zeffut.seedatlas.world.WorldModel;
 import dev.zeffut.seedatlas.world.WorldSpawn;
@@ -48,6 +49,10 @@ public final class SeedMap {
     private static final ExecutorService WORKERS = TileCache.newWorkerPool(THREADS);
     /** Exact Feature checks: slower, kept apart so they never hold up tiles and estimates. */
     private static final ExecutorService CHECK_WORKERS = TileCache.newWorkerPool(THREADS, "Seed Atlas feature check");
+    /** Runs nearest Feature searches, one ring at a time (two threads: a cancelled search may still be ending). */
+    private static final ExecutorService SEARCHES = TileCache.newWorkerPool(2, "Seed Atlas nearest search");
+    /** Computes the regions of a search's ring in parallel, apart from the view's work so neither holds the other up. */
+    private static final ExecutorService SEARCH_WORKERS = TileCache.newWorkerPool(THREADS, "Seed Atlas nearest search worker");
 
     /** Where Features come from: the World Model, or a stand-in in tests. Called on worker threads. */
     interface FeatureSource {
@@ -92,6 +97,9 @@ public final class SeedMap {
     private final TileCache<FeatureKey, List<Feature>> estimates;
     private final TileCache<FeatureKey, List<Feature>> checks;
     private final TileCache<FeatureRegion, SlimeChunks.Region> slimeChunks;
+    private final FeatureSource featureSource;
+    /** The nearest Feature search running or last run, cancelled when a new one starts. */
+    private @Nullable CompletableFuture<NearestFeature> search;
     /** The stronghold ring positions, started the first time strongholds are asked for. */
     private volatile @Nullable CompletableFuture<?> strongholdRings;
 
@@ -115,6 +123,7 @@ public final class SeedMap {
                 return model.join().features(kind, region);
             }
         };
+        this.featureSource = source;
         this.estimates = new TileCache<>(key -> source.estimate(key.kind(), key.region()), FEATURE_CAPACITY, WORKERS);
         this.checks = new TileCache<>(key -> source.check(key.kind(), key.region()), FEATURE_CAPACITY, CHECK_WORKERS);
         this.slimeChunks = new TileCache<>(region -> SlimeChunks.inRegion(worldSeed, region), SLIME_CAPACITY, WORKERS);
@@ -211,6 +220,32 @@ public final class SeedMap {
             }
         }
         return new FeatureView(features, waiting, unchecked);
+    }
+
+    /**
+     * Searches the nearest checked Feature of {@code kind} from block ({@code blockX}, {@code blockZ}) within
+     * {@code maxRadius} blocks ({@link NearestFeature}), in the background: returns at once. Regions whose exact check
+     * the map already holds are not computed again. Starting a search cancels the one before, if still running.
+     */
+    public synchronized CompletableFuture<NearestFeature> nearest(FeatureKind kind, double blockX, double blockZ, int maxRadius) {
+        if (search != null) {
+            search.cancel(false);
+        }
+        CompletableFuture<NearestFeature> result = new CompletableFuture<>();
+        search = result;
+        SEARCHES.execute(() -> {
+            if (result.isDone()) {
+                return;
+            }
+            try {
+                result.complete(NearestFeature.search(
+                    region -> checks.peek(new FeatureKey(kind, region)).orElseGet(() -> featureSource.check(kind, region)),
+                    blockX, blockZ, maxRadius, SEARCH_WORKERS, result::isDone));
+            } catch (Throwable error) {
+                result.completeExceptionally(error);
+            }
+        });
+        return result;
     }
 
     private boolean strongholdRingsReady() {

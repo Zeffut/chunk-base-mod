@@ -3,6 +3,7 @@ package dev.zeffut.seedatlas.map;
 import dev.zeffut.seedatlas.world.Feature;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.FeatureRegion;
+import dev.zeffut.seedatlas.world.NearestFeature;
 import net.minecraft.SharedConstants;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.Bootstrap;
@@ -14,6 +15,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -21,6 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -142,6 +145,39 @@ class SeedMapFeaturesTest {
 
         long checked = many.stream().filter(region -> source.calls("check", FeatureKind.VILLAGE, region) > 0).count();
         assertTrue(checked < many.size() / 2, checked + " of " + many.size() + " hidden regions were still checked");
+    }
+
+    @Test
+    void theNearestFeatureIsSearchedInTheBackground_amongCheckedFeatures() throws Exception {
+        CountDownLatch releaseChecks = new CountDownLatch(1);
+        FakeSource source = new FakeSource(releaseChecks);
+        SeedMap map = SeedMap.withFeatureSource(1L, Level.OVERWORLD, source);
+        // The fake's checked village of region (1, 0) is at block (536, 8).
+        CompletableFuture<NearestFeature> search = map.nearest(FeatureKind.VILLAGE, 600, 8, 2000);
+
+        assertFalse(search.isDone(), "the caller does not wait for the exact checks");
+        releaseChecks.countDown();
+        NearestFeature nearest = search.get(30, TimeUnit.SECONDS);
+
+        Feature found = nearest.feature().orElseThrow();
+        assertEquals(new FeatureRegion(1, 0), FeatureRegion.ofChunk(found.chunkX(), found.chunkZ()));
+        assertTrue(found.checked());
+        assertEquals(64, nearest.distance(), 1e-9);
+        assertEquals(0, source.calls("estimate", FeatureKind.VILLAGE, THERE), "no estimate needed");
+    }
+
+    @Test
+    void aNewSearchCancelsThePreviousOne() throws Exception {
+        CountDownLatch releaseChecks = new CountDownLatch(1);
+        FakeSource source = new FakeSource(releaseChecks);
+        SeedMap map = SeedMap.withFeatureSource(1L, Level.OVERWORLD, source);
+        CompletableFuture<NearestFeature> first = map.nearest(FeatureKind.VILLAGE, 0, 0, 20000);
+
+        CompletableFuture<NearestFeature> second = map.nearest(FeatureKind.MINESHAFT, 0, 0, 2000);
+        releaseChecks.countDown();
+
+        assertTrue(second.get(30, TimeUnit.SECONDS).feature().isPresent());
+        assertTrue(first.isCancelled(), "the first search was dropped");
     }
 
     private static SeedMap.FeatureView await(SeedMap map, List<FeatureRegion> regions, Set<FeatureKind> shown,
