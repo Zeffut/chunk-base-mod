@@ -9,6 +9,7 @@ import dev.zeffut.seedatlas.crack.StructureObservation;
 import dev.zeffut.seedatlas.fabric.crack.StructureObserver;
 import dev.zeffut.seedatlas.fabric.map.SingleplayerSeed;
 import dev.zeffut.seedatlas.map.CompletedFeatures;
+import dev.zeffut.seedatlas.map.ObservedFeatures;
 import dev.zeffut.seedatlas.pin.Pins;
 import dev.zeffut.seedatlas.pin.WaypointExport;
 import dev.zeffut.seedatlas.seed.PlayedWorld;
@@ -35,8 +36,9 @@ import org.jspecify.annotations.Nullable;
  * seed, the Hashed Seed of the Login and Respawn packets, the biome Observations and the client commands. In
  * multiplayer it also runs the built-in Crack (ticket 16) unless the settings disable it: the structures recognised in
  * the received chunks become Observations of a {@link CrackSession}, whose Seed Candidates are proposed to Seed
- * Resolution as {@link SeedSource#CRACK}. Structures are only looked for, and the Crack only computes, while the World
- * Seed is not Confirmed.
+ * Resolution as {@link SeedSource#CRACK}. The Crack only gets structures, and only computes, while the World Seed is
+ * not Confirmed. In every world, singleplayer or multiplayer, seed known or not, the structures recognised also mark
+ * their Features Observed on the Seed Map ({@link ObservedFeatures}, ticket 21).
  */
 public final class SeedSession {
 
@@ -54,6 +56,8 @@ public final class SeedSession {
     private static volatile @Nullable Pins pins;
     /** The Features marked Completed in the world being played, opened on join. */
     private static volatile @Nullable CompletedFeatures completed;
+    /** The Features seen in game in the world being played, opened on join; saved on the verifier thread. */
+    private static volatile @Nullable ObservedFeatures observed;
     private static final StructureObserver STRUCTURES = new StructureObserver();
     private static volatile @Nullable SeedResolution current;
     private static volatile @Nullable CrackSession crack;
@@ -77,6 +81,7 @@ public final class SeedSession {
             current = null;
             pins = null;
             completed = null;
+            observed = null;
             closeCrack();
             lastHashedSeed = OptionalLong.empty();
         });
@@ -98,6 +103,11 @@ public final class SeedSession {
     /** The Features marked Completed in the world being played, if any (on the client thread). */
     public static Optional<CompletedFeatures> completed() {
         return Optional.ofNullable(completed);
+    }
+
+    /** The Features seen in game in the world being played, if any. */
+    public static Optional<ObservedFeatures> observed() {
+        return Optional.ofNullable(observed);
     }
 
     /** The player's settings: read and changed by the commands and the Settings tab of the Seed Map. */
@@ -126,17 +136,24 @@ public final class SeedSession {
         }
     }
 
-    /** Called on the client thread for every chunk received: queues its structure scan while the Crack wants it. */
+    /**
+     * Called on the client thread for every chunk received: queues its structure scan, for the Observed Features of
+     * the world being played and for the Crack while it wants structures.
+     */
     public static void chunkReceived(ClientLevel level, int chunkX, int chunkZ) {
         CrackSession session = crack;
-        if (session != null && wantsStructures(session)) {
+        if (observed != null || session != null && wantsStructures(session)) {
             STRUCTURES.chunkReceived(level, chunkX, chunkZ, SeedSession::structureFound, SeedSession::pillarsFound);
         }
     }
 
     private static void structureFound(StructureObservation observation) {
+        ObservedFeatures features = observed;
+        if (features != null && features.observe(observation)) {
+            Constants.LOG.info("Seed Atlas: {} observed (start chunk {}, {})", observation.kind(), observation.chunkX(), observation.chunkZ());
+        }
         CrackSession session = crack;
-        if (session != null && session.observe(observation)) {
+        if (session != null && wantsStructures(session) && session.observe(observation)) {
             Constants.LOG.info("Seed Atlas: {} recorded for the Crack (start chunk {}, {})", observation.kind(),
                 observation.chunkX(), observation.chunkZ());
         }
@@ -144,7 +161,7 @@ public final class SeedSession {
 
     private static void pillarsFound(PillarObservation pillars) {
         CrackSession session = crack;
-        if (session != null && session.observe(pillars)) {
+        if (session != null && wantsStructures(session) && session.observe(pillars)) {
             Constants.LOG.info("Seed Atlas: End pillars {} recorded for the Crack", pillars.heights());
         }
     }
@@ -229,6 +246,7 @@ public final class SeedSession {
         current = resolution;
         pins = Pins.open(world, profiles, waypointExport);
         completed = CompletedFeatures.open(world, profiles);
+        observed = ObservedFeatures.open(world, profiles, VERIFIER);
         closeCrack();
         if (singleplayer.isEmpty() && settings.get().crackEnabled()) {
             openCrack(resolution);

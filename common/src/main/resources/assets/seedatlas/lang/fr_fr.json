@@ -154,6 +154,8 @@
   "seedatlas.feature.variant.ocean_ruin_warm": "chaude",
   "seedatlas.feature.variant.mineshaft_mesa": "badlands",
   "seedatlas.feature.estimated": "Estimée, vérification en cours…",
+  "seedatlas.feature.observed": "Observée : vue en jeu",
+  "seedatlas.feature.predicted": "Prédite par la seed, pas encore vue en jeu",
   "seedatlas.feature.completed": "Terminée",
   "seedatlas.feature.completed.hint": "Maj + clic droit : marquer terminée",
   "seedatlas.feature.completed.unmark_hint": "Maj + clic droit : retirer la marque",

@@ -82,6 +82,9 @@ import org.jspecify.annotations.Nullable;
  * the same toggle, reachable with the keyboard, for the Feature it found. Completed Features are drawn dimmed with a
  * green tick, or left off the map (and out of Nearest searches) when the setting says to hide them; the mark is kept in
  * the Seed Profile.
+ * Features the player saw in game (structures recognised in the chunks received, {@link SeedSession#observed()}) are
+ * Observed: their icon carries a small blue eye badge at its top right, and their tooltip says Observed instead of
+ * Predicted.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
@@ -111,6 +114,8 @@ public final class SeedMapScreen extends Screen {
     private static final int COMPLETED_TINT = 0x55FFFFFF;
     /** The badge's green, Seed Atlas's own (screenshots of the tests count it). */
     public static final int COMPLETED_BADGE = 0xFF3CC85A;
+    /** The blue of the eye badge of Observed Features, Seed Atlas's own (screenshots of the tests count it). */
+    public static final int OBSERVED_BADGE = 0xFF3C8CE6;
     /** No slime chunk beyond this zoom: a chunk would be under 4 GUI pixels wide. */
     static final double MAX_SLIME_BLOCKS_PER_PIXEL = 4;
     private static final int SLIME_FILL = 0x6048E048;
@@ -269,6 +274,7 @@ public final class SeedMapScreen extends Screen {
     /** The Features drawn last frame, and those of them marked Completed (tests and tooling). */
     private final List<Feature> drawnFeatures = new ArrayList<>();
     private final List<Feature> drawnCompleted = new ArrayList<>();
+    private final List<Feature> drawnObserved = new ArrayList<>();
 
     /** The Pins drawn last frame, hovered before the other icons. */
     private final List<DrawnIcon> drawnPins = new ArrayList<>();
@@ -469,6 +475,11 @@ public final class SeedMapScreen extends Screen {
         return List.copyOf(drawnFeatures);
     }
 
+    /** The Features drawn last frame as Observed, with the eye badge (tests and tooling). */
+    public List<Feature> drawnObservedFeatures() {
+        return List.copyOf(drawnObserved);
+    }
+
     /** The Features drawn last frame as Completed, dimmed with a tick (tests and tooling). */
     public List<Feature> drawnCompletedFeatures() {
         return List.copyOf(drawnCompleted);
@@ -658,6 +669,7 @@ public final class SeedMapScreen extends Screen {
         drawnIcons.clear();
         drawnFeatures.clear();
         drawnCompleted.clear();
+        drawnObserved.clear();
         double blocksPerPixel = camera.blocksPerPixel();
         Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
         for (Layer layer : shownLayers) {
@@ -696,6 +708,10 @@ public final class SeedMapScreen extends Screen {
                 drawCompletedBadge(graphics, x + half - 6, y + half - 6);
                 drawnCompleted.add(feature);
             }
+            if (isObserved(feature)) {
+                drawObservedBadge(graphics, x + half - 6, y - half - 2);
+                drawnObserved.add(feature);
+            }
             drawnFeatures.add(feature);
             drawnIcons.add(new DrawnIcon(x, y, () -> featureTooltip(feature),
                 new PinTarget(kindName(feature.kind()), new Pin.FeatureRef(feature.kind().id(), feature.blockX(), feature.blockZ())), feature));
@@ -714,6 +730,23 @@ public final class SeedMapScreen extends Screen {
         graphics.fill(x + 4, y + 4, x + 5, y + 5, 0xFFFFFFFF);
         graphics.fill(x + 5, y + 3, x + 6, y + 4, 0xFFFFFFFF);
         graphics.fill(x + 6, y + 2, x + 7, y + 3, 0xFFFFFFFF);
+    }
+
+    /**
+     * An 8 × 8 blue badge with a white eye and a dark pupil, top left at ({@code x}, {@code y}): the Feature was seen
+     * in game (Observed).
+     */
+    private static void drawObservedBadge(GuiGraphicsExtractor graphics, int x, int y) {
+        graphics.fill(x, y, x + 8, y + 8, 0xFF000000);
+        graphics.fill(x + 1, y + 1, x + 7, y + 7, OBSERVED_BADGE);
+        graphics.fill(x + 2, y + 3, x + 6, y + 5, 0xFFFFFFFF);
+        graphics.fill(x + 3, y + 2, x + 5, y + 6, 0xFFFFFFFF);
+        graphics.fill(x + 3, y + 3, x + 5, y + 5, 0xFF102030);
+    }
+
+    /** True if the player saw {@code feature} in game in the world being played. */
+    private static boolean isObserved(Feature feature) {
+        return SeedSession.observed().map(observed -> observed.isObserved(feature)).orElse(false);
     }
 
     /** True if the player marked {@code feature} Completed in the world being played. */
@@ -1128,6 +1161,11 @@ public final class SeedMapScreen extends Screen {
         List<Component> lines = new ArrayList<>();
         lines.add(title);
         lines.add(Component.translatable("screen.seedatlas.coordinates", feature.blockX(), feature.blockZ()));
+        if (isObserved(feature)) {
+            lines.add(Component.translatable("seedatlas.feature.observed").withStyle(ChatFormatting.AQUA));
+        } else {
+            lines.add(Component.translatable("seedatlas.feature.predicted").withStyle(ChatFormatting.GRAY));
+        }
         if (!feature.checked()) {
             lines.add(Component.translatable("seedatlas.feature.estimated").withStyle(ChatFormatting.GRAY));
         }
