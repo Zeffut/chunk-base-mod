@@ -32,6 +32,10 @@ public final class CrackStatusText {
         lines.add(new Line(structures(status.perKind()), SeedStatusText.NEUTRAL_COLOUR));
         lines.add(new Line(Component.translatable("seedatlas.crack.bits", String.format(Locale.ROOT, "%.1f", progress.liftingBits()),
             CrackProgress.LIFTING_BITS_NEEDED), SeedStatusText.NEUTRAL_COLOUR));
+        if (progress.filterBits() > 0) {
+            lines.add(new Line(Component.translatable("seedatlas.crack.filter_bits", String.format(Locale.ROOT, "%.1f", progress.filterBits())),
+                SeedStatusText.NEUTRAL_COLOUR));
+        }
         if (progress.structureSeedCandidates() > 0) {
             lines.add(new Line(Component.translatable("seedatlas.crack.candidates", progress.structureSeedCandidates()),
                 SeedStatusText.NEUTRAL_COLOUR));
