@@ -64,7 +64,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
     private static final int CRACK_TIMEOUT_TICKS = 20 * 60 * 5;
 
     /** A structure the server started: its Observation and where to stand to receive its chunks. */
-    private record Target(StructureObservation observation, int x, int y, int z) {
+    record Target(StructureObservation observation, int x, int y, int z) {
     }
 
     @Override
@@ -161,7 +161,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
     }
 
     /** Teleports the player to the structure and waits until the Crack recorded it (or the seed is confirmed). */
-    private static void visit(ClientGameTestContext context, TestDedicatedServerContext server,
+    static void visit(ClientGameTestContext context, TestDedicatedServerContext server,
                               TestDedicatedServerConnection connection, Target target) {
         long started = System.nanoTime();
         server.runCommand("tp @a " + target.x() + " " + target.y() + " " + target.z());
@@ -177,7 +177,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
             crack(context).status().progress());
     }
 
-    private static CrackSession crack(ClientGameTestContext context) {
+    static CrackSession crack(ClientGameTestContext context) {
         return SeedSession.crack().orElseThrow(() -> new AssertionError("expected: the Crack running"));
     }
 
@@ -185,7 +185,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
      * The lifting structures the server starts in the regions around the origin, {@link #PER_KIND} of each, the
      * kinds interleaved so that every visit adds bits; on the server thread.
      */
-    private static List<Target> liftingStarts(MinecraftServer server) {
+    static List<Target> liftingStarts(MinecraftServer server) {
         ServerLevel level = server.overworld();
         Registry<StructureSet> sets = server.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET);
         Map<StructureObservation.Kind, List<Target>> perKind = new EnumMap<>(StructureObservation.Kind.class);
@@ -235,14 +235,14 @@ public class CrackClientGameTest implements FabricClientGameTest {
     }
 
     /** The Observations that name no structure the server started of that kind in that chunk. */
-    private static List<StructureObservation> notStarted(MinecraftServer server, List<StructureObservation> observations) {
+    static List<StructureObservation> notStarted(MinecraftServer server, List<StructureObservation> observations) {
         Set<StructureObservation> real = observations.stream()
             .flatMap(o -> starts(server.overworld(), new ChunkPos(o.chunkX(), o.chunkZ())).stream().map(Target::observation))
             .collect(Collectors.toSet());
         return observations.stream().filter(o -> !real.contains(o)).sorted(Comparator.comparing(StructureObservation::toString)).toList();
     }
 
-    private static String seconds(long since) {
+    static String seconds(long since) {
         return String.format("%.1f", (System.nanoTime() - since) / 1e9);
     }
 }

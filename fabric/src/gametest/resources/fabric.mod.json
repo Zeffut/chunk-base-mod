@@ -22,7 +22,8 @@
             "dev.zeffut.seedatlas.fabric.gametest.StrongholdsSpawnSlimeClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.SettingsClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.MultiplayerSeedClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CrackClientGameTest"
+            "dev.zeffut.seedatlas.fabric.gametest.CrackClientGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.CrackPillarsClientGameTest"
         ]
     },
     "depends": {

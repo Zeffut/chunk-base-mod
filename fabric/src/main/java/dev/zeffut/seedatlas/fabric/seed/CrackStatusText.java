@@ -22,7 +22,10 @@ public final class CrackStatusText {
     public record Line(Component text, int colour) {
     }
 
-    /** "Crack: looking for structures", structures per kind, bits, candidates, and what to do next. */
+    /**
+     * "Crack: looking for structures", structures per kind, bits, the End's pillars and the bits of any structures
+     * they need, candidates, and what to do next.
+     */
     public static List<Line> lines(CrackStatus status) {
         List<Line> lines = new ArrayList<>();
         CrackProgress progress = status.progress();
@@ -36,6 +39,7 @@ public final class CrackStatusText {
             lines.add(new Line(Component.translatable("seedatlas.crack.filter_bits", String.format(Locale.ROOT, "%.1f", progress.filterBits())),
                 SeedStatusText.NEUTRAL_COLOUR));
         }
+        lines.add(new Line(pillars(progress), SeedStatusText.NEUTRAL_COLOUR));
         if (progress.structureSeedCandidates() > 0) {
             lines.add(new Line(Component.translatable("seedatlas.crack.candidates", progress.structureSeedCandidates()),
                 SeedStatusText.NEUTRAL_COLOUR));
@@ -62,12 +66,29 @@ public final class CrackStatusText {
         return Component.translatable("seedatlas.crack.structures", list);
     }
 
+    /** "End pillars: pillar seed 1234, structure bits 35.6 / 32", or not seen yet. */
+    public static Component pillars(CrackProgress progress) {
+        if (!progress.pillarsSeen()) {
+            return Component.translatable("seedatlas.crack.pillars.none");
+        }
+        if (progress.pillarSeeds().isEmpty()) {
+            return Component.translatable("seedatlas.crack.pillars.wrong");
+        }
+        return Component.translatable("seedatlas.crack.pillars", pillarSeeds(progress),
+            String.format(Locale.ROOT, "%.1f", progress.baseBits()), CrackProgress.PILLAR_BITS_NEEDED);
+    }
+
+    private static String pillarSeeds(CrackProgress progress) {
+        return String.join(", ", progress.pillarSeeds().stream().map(String::valueOf).toList());
+    }
+
     /** The chat message of a key step. */
     public static Component milestone(CrackSession.Milestone milestone, CrackStatus status) {
         String key = "seedatlas.crack.milestone." + milestone.name().toLowerCase(Locale.ROOT);
         return switch (milestone) {
             case FIRST_STRUCTURE -> Component.translatable(key, structures(status.perKind()));
             case ENOUGH_BITS -> Component.translatable(key, status.progress().observations());
+            case PILLARS -> Component.translatable(key, pillarSeeds(status.progress()));
             default -> Component.translatable(key);
         };
     }
