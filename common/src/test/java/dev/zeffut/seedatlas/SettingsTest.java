@@ -38,4 +38,18 @@ class SettingsTest {
 
         assertTrue(Settings.load(file).crackEnabled());
     }
+
+    @Test
+    void aSettingsPanelChangesASettingThatIsSavedAndAnnounced() {
+        Path file = dir.resolve("seedatlas.properties");
+        SettingsStore store = new SettingsStore(file);
+        java.util.List<Settings> seen = new java.util.ArrayList<>();
+        store.onChange(seen::add);
+
+        store.update(settings -> settings.withCrackEnabled(false));
+
+        assertFalse(store.get().crackEnabled());
+        assertFalse(new SettingsStore(file).get().crackEnabled(), "saved to the file");
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of(new Settings(false)), seen);
+    }
 }
