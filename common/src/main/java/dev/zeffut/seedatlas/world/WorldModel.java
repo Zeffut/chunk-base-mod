@@ -272,6 +272,15 @@ public final class WorldModel {
     }
 
     /**
+     * The nearest checked Feature of {@code kind} from block ({@code blockX}, {@code blockZ}) within {@code maxRadius}
+     * blocks, searching ring by ring of regions with {@link #features} ({@link NearestFeature}). Runs in the calling
+     * thread and may take seconds for rare kinds far away: call it on a background thread.
+     */
+    public NearestFeature nearestFeature(FeatureKind kind, double blockX, double blockZ, int maxRadius) {
+        return NearestFeature.search(region -> features(kind, region), blockX, blockZ, maxRadius, null, () -> false);
+    }
+
+    /**
      * The estimate of an end city: the game's own start search ({@link Structure#findValidGenerationPoint}: a few
      * terrain heights, the city needs ground at y 60 or more, and the biome), without assembling the towers. Most
      * placement chunks of the outer islands are void or low islands, which a biome check alone would keep.
