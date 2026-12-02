@@ -9,27 +9,25 @@ import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
 import dev.zeffut.chunkbasemod.client.seed.BiomeObserver;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.function.Predicate;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The client side of Chunk Base Mod, the same on every loader. Each loader module only wires its own hooks to it:
- * {@link #start} at client start, {@link #openSeedMapKey} registered as a key mapping, {@link #endClientTick} at the
+ * {@link #start} at client start, {@link #makeOpenSeedMapKey} registered as a key mapping, {@link #endClientTick} at the
  * end of every client tick, {@link SeedSession#join}/{@link SeedSession#disconnect} on the connection events, the
  * client commands ({@link dev.zeffut.chunkbasemod.client.seed.SeedCommands}) and the packet mixin.
  */
 public final class ChunkBaseModClient {
 
-    /** The key category of the mod. */
-    public static final KeyMapping.Category CATEGORY =
-        KeyMapping.Category.register(Identifier.fromNamespaceAndPath(Constants.MOD_ID, Constants.MOD_ID));
+    /** The id of the mod's key category, which each loader registers its own way. */
+    public static final Identifier KEY_CATEGORY = Identifier.fromNamespaceAndPath(Constants.MOD_ID, Constants.MOD_ID);
 
-    // The mod's only key. Default: the key left of 1 (` in QWERTY, ² in AZERTY), free in vanilla and in the usual
-    // Map Mods (M, N...). Every setting lives in the Settings tab of the Seed Map screen.
-    private static final KeyMapping OPEN_SEED_MAP =
-        new KeyMapping("key.chunkbasemod.open_seed_map", InputConstants.KEY_GRAVE, CATEGORY);
+    private static @Nullable KeyMapping openSeedMap;
 
     private static final BiomeObserver BIOMES = new BiomeObserver();
 
@@ -38,7 +36,15 @@ public final class ChunkBaseModClient {
 
     /** The mod's only key, which opens the Seed Map (its Settings tab shows it and links to the vanilla controls). */
     public static KeyMapping openSeedMapKey() {
-        return OPEN_SEED_MAP;
+        return Objects.requireNonNull(openSeedMap, "the Seed Map key is made at client start");
+    }
+
+    /** Makes the Seed Map key in the loader's registered {@code category}, once, for the loader to register. */
+    public static KeyMapping makeOpenSeedMapKey(KeyMapping.Category category) {
+        // The mod's only key. Default: the key left of 1 (` in QWERTY, ² in AZERTY), free in vanilla and in the usual
+        // Map Mods (M, N...). Every setting lives in the Settings tab of the Seed Map screen.
+        openSeedMap = new KeyMapping("key.chunkbasemod.open_seed_map", InputConstants.KEY_GRAVE, category);
+        return openSeedMap;
     }
 
     /**
@@ -56,7 +62,7 @@ public final class ChunkBaseModClient {
         WaypointCatchUps.tick();
         BIOMES.tick(minecraft);
         SeedSession.tick(minecraft);
-        while (OPEN_SEED_MAP.consumeClick()) {
+        while (openSeedMap != null && openSeedMap.consumeClick()) {
             if (minecraft.gui.screen() == null && minecraft.level != null) {
                 minecraft.gui.setScreen(SeedMapScreen.open(minecraft));
             }
