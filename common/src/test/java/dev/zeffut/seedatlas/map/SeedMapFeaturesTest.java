@@ -10,8 +10,13 @@ import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.Level;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import dev.zeffut.seedatlas.seed.PlayedWorld;
+import dev.zeffut.seedatlas.seed.SeedProfiles;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -164,6 +169,24 @@ class SeedMapFeaturesTest {
         assertTrue(found.checked());
         assertEquals(64, nearest.distance(), 1e-9);
         assertEquals(0, source.calls("estimate", FeatureKind.VILLAGE, THERE), "no estimate needed");
+    }
+
+    @Test
+    void aSearchCanSkipTheFeaturesMarkedCompleted(@TempDir Path dir) throws Exception {
+        FakeSource source = new FakeSource(new CountDownLatch(0));
+        SeedMap map = SeedMap.withFeatureSource(1L, Level.OVERWORLD, source);
+        Feature nearest = map.nearest(FeatureKind.VILLAGE, 600, 8, 2000).get(30, TimeUnit.SECONDS).feature().orElseThrow();
+        CompletedFeatures completed = CompletedFeatures.open(PlayedWorld.server("play.example.net"), new SeedProfiles(dir));
+        completed.setCompleted(nearest, true);
+
+        NearestFeature skipping = map.nearest(FeatureKind.VILLAGE, 600, 8, 2000, completed::isCompleted).get(30, TimeUnit.SECONDS);
+
+        // The fake's checked villages: (536, 8) in region (1, 0), now Completed, then (1048, 8) and (24, 8).
+        Feature found = skipping.feature().orElseThrow();
+        assertEquals(new FeatureRegion(2, 0), FeatureRegion.ofChunk(found.chunkX(), found.chunkZ()));
+        assertEquals(448, skipping.distance(), 1e-9);
+        assertEquals(Optional.of(nearest), map.nearest(FeatureKind.VILLAGE, 600, 8, 2000).get(30, TimeUnit.SECONDS).feature(),
+            "without skipping, the Completed one is still found (the map's own Features are untouched)");
     }
 
     @Test

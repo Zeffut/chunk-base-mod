@@ -36,6 +36,8 @@ public final class Settings {
         "Record structures in multiplayer and crack the World Seed (true or false)");
     public static final Setting<BiomePalette> BIOME_PALETTE = Setting.choice("map.palette", BiomePalette.IN_GAME,
         "Colours of the biome Layer: in_game or classic", BiomePalette::byId, BiomePalette::id);
+    public static final Setting<Boolean> HIDE_COMPLETED = Setting.bool("map.hide_completed", false,
+        "Hide the Features marked Completed on the Seed Map, and skip them in nearest searches (true or false); shown dimmed otherwise");
     private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
     private static final String EXPORT_PREFIX = "export.";
     private static final Map<String, Setting<Boolean>> RECEIVES_PINS = new ConcurrentHashMap<>();
@@ -154,6 +156,15 @@ public final class Settings {
         return with(BIOME_PALETTE, palette);
     }
 
+    /** Whether the Features marked Completed are left off the Seed Map (and out of nearest searches). */
+    public boolean hideCompleted() {
+        return get(HIDE_COMPLETED);
+    }
+
+    public Settings withHideCompleted(boolean hide) {
+        return with(HIDE_COMPLETED, hide);
+    }
+
     /**
      * The setting {@code export.<exporterId>.enabled}: whether the Map Mod of that Waypoint exporter receives new Pins
      * (on by default). Made on demand, since exporters are registered at run time (only for the Map Mods installed);
@@ -191,6 +202,7 @@ public final class Settings {
         List<Setting<?>> known = new ArrayList<>();
         known.add(CRACK_ENABLED);
         known.add(BIOME_PALETTE);
+        known.add(HIDE_COMPLETED);
         known.addAll(LAYER_DEFAULTS.values());
         return List.copyOf(known);
     }

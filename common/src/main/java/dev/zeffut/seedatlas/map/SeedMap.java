@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
+import java.util.function.Predicate;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
@@ -233,7 +234,16 @@ public final class SeedMap {
      * {@code maxRadius} blocks ({@link NearestFeature}), in the background: returns at once. Regions whose exact check
      * the map already holds are not computed again. Starting a search cancels the one before, if still running.
      */
-    public synchronized CompletableFuture<NearestFeature> nearest(FeatureKind kind, double blockX, double blockZ, int maxRadius) {
+    public CompletableFuture<NearestFeature> nearest(FeatureKind kind, double blockX, double blockZ, int maxRadius) {
+        return nearest(kind, blockX, blockZ, maxRadius, feature -> false);
+    }
+
+    /**
+     * Like {@link #nearest(FeatureKind, double, double, int)}, leaving out the Features {@code skipped} says yes to
+     * (the Features marked Completed while they are hidden); asked on the search threads.
+     */
+    public synchronized CompletableFuture<NearestFeature> nearest(FeatureKind kind, double blockX, double blockZ, int maxRadius,
+                                                                  Predicate<Feature> skipped) {
         if (search != null) {
             search.cancel(false);
         }
@@ -245,7 +255,8 @@ public final class SeedMap {
             }
             try {
                 result.complete(NearestFeature.search(
-                    region -> checks.peek(new FeatureKey(kind, region)).orElseGet(() -> featureSource.check(kind, region)),
+                    region -> checks.peek(new FeatureKey(kind, region)).orElseGet(() -> featureSource.check(kind, region)).stream()
+                        .filter(skipped.negate()).toList(),
                     blockX, blockZ, maxRadius, SEARCH_WORKERS, result::isDone));
             } catch (Throwable error) {
                 result.completeExceptionally(error);

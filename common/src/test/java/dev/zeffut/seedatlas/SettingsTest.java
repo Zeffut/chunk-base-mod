@@ -177,4 +177,16 @@ class SettingsTest {
         assertFalse(reread.get(Settings.receivesPins("journeymap")));
         assertTrue(reread.get(Settings.receivesPins("xaero")));
     }
+
+    @Test
+    void completedFeaturesAreShownDimmedByDefault_andHidingThemIsAPlainLineReadBack() throws IOException {
+        Path file = dir.resolve("seedatlas.properties");
+        assertFalse(Settings.load(file).hideCompleted());
+        assertTrue(Files.readString(file).contains("map.hide_completed=false"));
+
+        Settings.load(file).withHideCompleted(true).save(file);
+
+        assertTrue(Files.readString(file).contains("map.hide_completed=true"));
+        assertTrue(Settings.load(file).hideCompleted());
+    }
 }
