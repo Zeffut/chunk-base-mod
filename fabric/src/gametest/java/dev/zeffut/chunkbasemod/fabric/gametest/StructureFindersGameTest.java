@@ -2,8 +2,8 @@ package dev.zeffut.chunkbasemod.fabric.gametest;
 
 import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.crack.StructureObservation;
-import dev.zeffut.chunkbasemod.fabric.crack.BiomeLookup;
-import dev.zeffut.chunkbasemod.fabric.crack.StructureFinders;
+import dev.zeffut.chunkbasemod.client.crack.BiomeLookup;
+import dev.zeffut.chunkbasemod.client.crack.StructureFinders;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashSet;

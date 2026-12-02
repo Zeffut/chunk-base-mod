@@ -12,7 +12,7 @@ from PIL import Image
 
 SIZE = 32
 SCALE = 4
-OUT = Path(__file__).resolve().parents[2] / "fabric/src/main/resources/assets/chunkbasemod/icon.png"
+OUT = Path(__file__).resolve().parents[2] / "common/src/main/resources/assets/chunkbasemod/icon.png"
 
 DEEP_OCEAN = (43, 79, 168)
 OCEAN = (63, 118, 209)

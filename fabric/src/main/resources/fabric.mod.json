@@ -22,7 +22,7 @@
             "dev.zeffut.chunkbasemod.fabric.compat.ModMenuIntegration"
         ],
         "journeymap": [
-            "dev.zeffut.chunkbasemod.fabric.compat.journeymap.ChunkBaseModJourneyMapPlugin"
+            "dev.zeffut.chunkbasemod.client.compat.journeymap.ChunkBaseModJourneyMapPlugin"
         ]
     },
     "mixins": [

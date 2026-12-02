@@ -1,8 +1,8 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
 import com.mojang.logging.LogUtils;
-import dev.zeffut.chunkbasemod.fabric.map.SeedMapScreen;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
+import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
+import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;

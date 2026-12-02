@@ -32,7 +32,7 @@ Settings tab). None is required, none is shipped with Chunk Base Mod.
 
 ## Icon
 
-The icon is pixel art drawn by `tools/icon/draw_icon.py` from plain shapes (no image model, no third-party art). Run `python tools/icon/draw_icon.py` (needs Pillow) to redraw `fabric/src/main/resources/assets/chunkbasemod/icon.png`.
+The icon is pixel art drawn by `tools/icon/draw_icon.py` from plain shapes (no image model, no third-party art). Run `python tools/icon/draw_icon.py` (needs Pillow) to redraw `common/src/main/resources/assets/chunkbasemod/icon.png`.
 
 ## Disclaimer
 

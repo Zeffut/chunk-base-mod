@@ -2,9 +2,9 @@ package dev.zeffut.chunkbasemod.fabric.gametest;
 
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Settings;
-import dev.zeffut.chunkbasemod.fabric.compat.xaero.XaeroCompat;
-import dev.zeffut.chunkbasemod.fabric.compat.xaero.XaeroWaypointExporter;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
+import dev.zeffut.chunkbasemod.client.compat.xaero.XaeroCompat;
+import dev.zeffut.chunkbasemod.client.compat.xaero.XaeroWaypointExporter;
+import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.WaypointExporter;
 import java.nio.file.Path;

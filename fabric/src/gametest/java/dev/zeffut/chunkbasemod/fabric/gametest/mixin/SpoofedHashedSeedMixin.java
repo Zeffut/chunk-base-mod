@@ -1,7 +1,7 @@
 package dev.zeffut.chunkbasemod.fabric.gametest.mixin;
 
 import dev.zeffut.chunkbasemod.fabric.gametest.SpoofedHashedSeed;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
+import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;

@@ -2,7 +2,7 @@ package dev.zeffut.chunkbasemod.fabric.compat;
 
 import com.terraformersmc.modmenu.api.ConfigScreenFactory;
 import com.terraformersmc.modmenu.api.ModMenuApi;
-import dev.zeffut.chunkbasemod.fabric.map.SeedMapScreen;
+import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
 import net.minecraft.client.Minecraft;
 
 /**

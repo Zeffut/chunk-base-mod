@@ -2,8 +2,8 @@ package dev.zeffut.chunkbasemod.fabric.gametest;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
-import dev.zeffut.chunkbasemod.fabric.map.SeedMapScreen;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
+import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
+import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import dev.zeffut.chunkbasemod.map.Layer;
 import dev.zeffut.chunkbasemod.map.SeedMap;
 import dev.zeffut.chunkbasemod.world.Feature;

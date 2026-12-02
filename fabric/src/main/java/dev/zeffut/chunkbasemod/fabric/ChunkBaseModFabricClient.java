@@ -1,8 +1,9 @@
 package dev.zeffut.chunkbasemod.fabric;
 
 import dev.zeffut.chunkbasemod.Constants;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedCommands;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
+import dev.zeffut.chunkbasemod.client.ChunkBaseModClient;
+import dev.zeffut.chunkbasemod.client.seed.SeedCommands;
+import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;

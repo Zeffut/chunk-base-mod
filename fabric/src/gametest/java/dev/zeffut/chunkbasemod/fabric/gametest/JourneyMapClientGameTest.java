@@ -5,7 +5,7 @@ import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.fabric.gametest.journeymap.JourneyMapProbe;
 import dev.zeffut.chunkbasemod.fabric.gametest.journeymap.JourneyMapProbe.JmWaypoint;
-import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
+import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.WaypointExporter;
 import java.nio.file.Path;
