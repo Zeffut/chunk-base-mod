@@ -1,0 +1,15 @@
+{
+    "schemaVersion": 1,
+    "id": "seedatlas-gametest",
+    "version": "1.0.0",
+    "name": "Seed Atlas GameTests",
+    "environment": "*",
+    "entrypoints": {
+        "fabric-gametest": [
+            "dev.zeffut.seedatlas.fabric.gametest.SmokeGameTest"
+        ]
+    },
+    "depends": {
+        "fabric-gametest-api-v1": "*"
+    }
+}

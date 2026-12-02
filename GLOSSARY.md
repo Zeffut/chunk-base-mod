@@ -1,0 +1,70 @@
+# Seed Atlas
+
+Mod Minecraft (Java, client) qui retrouve la seed d'un monde en jouant, puis affiche en jeu une carte des biomes et des structures calculée depuis cette seed, et en exporte des points vers les mods de cartes.
+
+## Seeds
+
+**World Seed**:
+L'entier 64 bits qui détermine entièrement la génération d'un monde.
+_Avoid_: seed tout court quand l'ambiguïté existe, map seed
+
+**Structure Seed**:
+Les 48 bits bas de la World Seed, seuls utilisés pour placer les structures.
+_Avoid_: lower seed, partial seed
+
+**Hashed Seed**:
+Empreinte de la World Seed (8 premiers octets de son SHA-256) que le serveur envoie au client ; elle permet de vérifier une World Seed sans la révéler.
+_Avoid_: obfuscated seed
+
+**Seed Candidate**:
+Une World Seed plausible, pas encore confirmée par les observations.
+
+**Crack**:
+Le processus qui déduit la World Seed d'observations faites en jouant.
+_Avoid_: brute force (ce n'en est qu'une étape), seed finding
+
+**Observation**:
+Un fait relevé dans le monde joué (position d'une structure, biome à une position, hashed seed…) qui contraint les Seed Candidates.
+
+**Seed Source**:
+L'origine d'une World Seed connue : monde solo, saisie manuelle, Crack intégré, ou mod tiers de crack.
+
+**Seed Profile**:
+L'association mémorisée entre un monde joué (serveur ou sauvegarde solo) et sa World Seed confirmée, avec sa Seed Source.
+_Avoid_: saved seed, world config
+
+## Carte
+
+**Seed Map**:
+L'écran en jeu qui affiche ce qu'une World Seed génère dans une dimension.
+_Avoid_: minimap, world map (ce sont les mods de cartes)
+
+**Layer**:
+Une catégorie d'information activable sur la Seed Map (biomes, un type de structure, slime chunks, spawn…).
+_Avoid_: filter, overlay
+
+**Feature**:
+Un élément ponctuel prévu par la seed et affiché sur la Seed Map : une structure, le spawn, un slime chunk.
+_Avoid_: POI, marker
+
+**Feature Kind**:
+Le type d'une Feature (village, stronghold, ancient city…).
+
+**Predicted vs Observed**:
+Une Feature est prédite tant qu'elle n'a été que calculée depuis la seed ; elle devient observée quand le joueur l'a vue en jeu.
+
+**Completed**:
+Marque posée par le joueur sur une Feature déjà visitée ou pillée.
+
+## Export
+
+**Pin**:
+Un point choisi par le joueur sur la Seed Map, souvent posé sur une Feature, et propriété de Seed Atlas.
+_Avoid_: marker, bookmark
+
+**Map Mod**:
+Un mod de cartes tiers (Xaero's, JourneyMap, VoxelMap, FTB Chunks…).
+
+**Waypoint**:
+Le point créé dans un Map Mod à partir d'un Pin.
+_Avoid_: utiliser « waypoint » pour un Pin
