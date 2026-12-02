@@ -7,6 +7,7 @@ import dev.zeffut.seedatlas.crack.CrackState;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -40,10 +41,12 @@ import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStruct
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 
 /**
- * Known-answer test of the Crack (ticket 15): for fixed World Seeds, the structures the server really generates
- * (BIOMES then STRUCTURE_STARTS chunk steps on ProtoChunks, normal world preset, same seed) and the Hashed Seed the
- * server computes ({@link BiomeManager#obfuscateSeed}) are given to the Crack, which must find exactly that World
- * Seed. Structures are collected region by region around the origin, as a player exploring would see them.
+ * Known-answer test of the Crack (tickets 15 and 17): for fixed World Seeds, the structures the server really
+ * generates (BIOMES then STRUCTURE_STARTS chunk steps on ProtoChunks, normal world preset, same seed) and the Hashed
+ * Seed the server computes ({@link BiomeManager#obfuscateSeed}) are given to the Crack, which must find exactly that
+ * World Seed. Structures are collected region by region around the origin, as a player exploring would see them. The
+ * filters (buried treasures, ocean monuments, trial chambers in the Overworld, end cities in the End) must narrow
+ * down the Structure Seeds a few lifting structures leave, and keep the World Seed found exact.
  */
 public class CrackKnownAnswerGameTest {
 
@@ -58,13 +61,26 @@ public class CrackKnownAnswerGameTest {
         StructureObservation.Kind.SWAMP_HUT, BuiltinStructureSets.SWAMP_HUTS,
         StructureObservation.Kind.IGLOO, BuiltinStructureSets.IGLOOS,
         StructureObservation.Kind.SHIPWRECK, BuiltinStructureSets.SHIPWRECKS));
-    private static final Map<ResourceKey<Structure>, StructureObservation.Kind> STRUCTURES = Map.of(
-        BuiltinStructures.DESERT_PYRAMID, StructureObservation.Kind.DESERT_PYRAMID,
-        BuiltinStructures.JUNGLE_TEMPLE, StructureObservation.Kind.JUNGLE_PYRAMID,
-        BuiltinStructures.SWAMP_HUT, StructureObservation.Kind.SWAMP_HUT,
-        BuiltinStructures.IGLOO, StructureObservation.Kind.IGLOO,
-        BuiltinStructures.SHIPWRECK, StructureObservation.Kind.SHIPWRECK,
-        BuiltinStructures.SHIPWRECK_BEACHED, StructureObservation.Kind.SHIPWRECK);
+    private static final Map<StructureObservation.Kind, ResourceKey<StructureSet>> FILTER_SETS = new EnumMap<>(Map.of(
+        StructureObservation.Kind.BURIED_TREASURE, BuiltinStructureSets.BURIED_TREASURES,
+        StructureObservation.Kind.OCEAN_MONUMENT, BuiltinStructureSets.OCEAN_MONUMENTS,
+        StructureObservation.Kind.TRIAL_CHAMBERS, BuiltinStructureSets.TRIAL_CHAMBERS,
+        StructureObservation.Kind.END_CITY, BuiltinStructureSets.END_CITIES));
+    private static final Map<ResourceKey<Structure>, StructureObservation.Kind> STRUCTURES = Map.ofEntries(
+        Map.entry(BuiltinStructures.DESERT_PYRAMID, StructureObservation.Kind.DESERT_PYRAMID),
+        Map.entry(BuiltinStructures.JUNGLE_TEMPLE, StructureObservation.Kind.JUNGLE_PYRAMID),
+        Map.entry(BuiltinStructures.SWAMP_HUT, StructureObservation.Kind.SWAMP_HUT),
+        Map.entry(BuiltinStructures.IGLOO, StructureObservation.Kind.IGLOO),
+        Map.entry(BuiltinStructures.SHIPWRECK, StructureObservation.Kind.SHIPWRECK),
+        Map.entry(BuiltinStructures.SHIPWRECK_BEACHED, StructureObservation.Kind.SHIPWRECK),
+        Map.entry(BuiltinStructures.BURIED_TREASURE, StructureObservation.Kind.BURIED_TREASURE),
+        Map.entry(BuiltinStructures.OCEAN_MONUMENT, StructureObservation.Kind.OCEAN_MONUMENT),
+        Map.entry(BuiltinStructures.TRIAL_CHAMBERS, StructureObservation.Kind.TRIAL_CHAMBERS),
+        Map.entry(BuiltinStructures.END_CITY, StructureObservation.Kind.END_CITY));
+    /** Filter structures of one kind kept. */
+    private static final int FILTERS_PER_KIND = 2;
+    /** Buried treasures are searched chunk by chunk in this radius around the origin. */
+    private static final int TREASURE_RADIUS = 96;
 
     @GameTest(maxTicks = 20 * 60 * 15)
     public void crackFindsSeed8675309(GameTestHelper helper) {
@@ -76,11 +92,77 @@ public class CrackKnownAnswerGameTest {
         crackKnownAnswer(helper, -4530634556500121041L);
     }
 
+    @GameTest(maxTicks = 20 * 60 * 15)
+    public void filtersNarrowDownSeed8675309(GameTestHelper helper) {
+        filtersKnownAnswer(helper, 8675309L);
+    }
+
+    @GameTest(maxTicks = 20 * 60 * 15)
+    public void filtersNarrowDownNegativeSeed(GameTestHelper helper) {
+        filtersKnownAnswer(helper, -4530634556500121041L);
+    }
+
+    /**
+     * One lifting structure of each kind leaves thousands of Structure Seeds; the same structures with the filters
+     * really generated around the origin leave fewer, and the World Seed found is still exactly the right one.
+     */
+    private static void filtersKnownAnswer(GameTestHelper helper, long worldSeed) {
+        Server overworld = new Server(helper, worldSeed, LevelStem.OVERWORLD);
+        List<StructureObservation> lifting = new ArrayList<>();
+        Set<StructureObservation.Kind> kinds = EnumSet.noneOf(StructureObservation.Kind.class);
+        for (StructureObservation o : overworld.generatedStructures()) {
+            if (kinds.add(o.kind())) {
+                lifting.add(o);
+            }
+        }
+        List<StructureObservation> filters = new ArrayList<>(overworld.filterStructures());
+        filters.addAll(new Server(helper, worldSeed, LevelStem.END).filterStructures());
+        Map<StructureObservation.Kind, Integer> filterKinds = new EnumMap<>(StructureObservation.Kind.class);
+        filters.forEach(o -> filterKinds.merge(o.kind(), 1, Integer::sum));
+        helper.assertTrue(filterKinds.size() == FILTER_SETS.size(), "seed " + worldSeed + ": not every filter generated: " + filterKinds);
+
+        List<List<Long>> proposedWithout = new CopyOnWriteArrayList<>();
+        List<List<Long>> proposedWith = new CopyOnWriteArrayList<>();
+        Crack without = Crack.start(proposedWithout::add);
+        Crack with = Crack.start(proposedWith::add);
+        long hashedSeed = BiomeManager.obfuscateSeed(worldSeed);
+        lifting.forEach(without::observe);
+        without.hashedSeed(hashedSeed);
+        filters.forEach(with::observe);
+        lifting.forEach(with::observe);
+        with.hashedSeed(hashedSeed);
+        long started = System.nanoTime();
+
+        long[] reported = {0};
+        helper.succeedWhen(() -> {
+            CrackProgress a = without.progress(), b = with.progress();
+            for (CrackProgress p : List.of(a, b)) {
+                if (p.state() == CrackState.FAILED || p.state() == CrackState.CANCELLED) {
+                    without.close();
+                    with.close();
+                    helper.fail("seed " + worldSeed + ": crack ended " + p);
+                }
+            }
+            helper.assertTrue(a.structureSeedCandidates() > 0 && a.state() != CrackState.RUNNING, "lifting only still " + a);
+            helper.assertTrue(b.state() == CrackState.FOUND, "with filters still " + b);
+            if (reported[0]++ == 0) {
+                Constants.LOG.info("[SeedAtlasCrack] seed {}: lifting {} -> {} Structure Seeds ({}); with filters {} -> {} ({}), in {} s",
+                    worldSeed, lifting, a.structureSeedCandidates(), a.state(), filterKinds, b.structureSeedCandidates(), b.state(),
+                    String.format("%.1f", (System.nanoTime() - started) / 1e9));
+            }
+            without.close();
+            with.close();
+            helper.assertTrue(b.structureSeedCandidates() < a.structureSeedCandidates(),
+                "seed " + worldSeed + ": filters left " + b.structureSeedCandidates() + " of " + a.structureSeedCandidates());
+            helper.assertTrue(proposedWith.equals(List.of(List.of(worldSeed))), "seed " + worldSeed + ": proposed " + proposedWith);
+        });
+    }
+
     private static void crackKnownAnswer(GameTestHelper helper, long worldSeed) {
-        List<StructureObservation> generated = new Server(helper, worldSeed).generatedStructures();
+        List<StructureObservation> generated = new Server(helper, worldSeed, LevelStem.OVERWORLD).generatedStructures();
         Map<StructureObservation.Kind, Integer> perKind = new EnumMap<>(StructureObservation.Kind.class);
         generated.forEach(o -> perKind.merge(o.kind(), 1, Integer::sum));
-        helper.assertTrue(perKind.size() == StructureObservation.Kind.values().length,
+        helper.assertTrue(perKind.size() == SETS.size(),
             "seed " + worldSeed + ": not every Feature Kind generated near the origin: " + perKind);
 
         List<List<Long>> proposed = new CopyOnWriteArrayList<>();
@@ -109,7 +191,7 @@ public class CrackKnownAnswerGameTest {
         });
     }
 
-    /** The server's real worldgen for a seed: normal preset overworld generator, real chunk steps on ProtoChunks. */
+    /** The server's real worldgen for a seed: a dimension of the normal preset, real chunk steps on ProtoChunks. */
     private static final class Server {
         private final RegistryAccess registries;
         private final NoiseBasedChunkGenerator generator;
@@ -118,12 +200,15 @@ public class CrackKnownAnswerGameTest {
         private final LevelHeightAccessor height;
         private final StructureManager structureManager;
         private final StructureTemplateManager templates;
+        private final ResourceKey<Level> dimension;
         private final long seed;
 
-        Server(GameTestHelper helper, long seed) {
+        Server(GameTestHelper helper, long seed, ResourceKey<LevelStem> stemKey) {
             this.seed = seed;
             this.registries = helper.getLevel().getServer().registryAccess();
-            LevelStem stem = registries.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value().overworld().orElseThrow();
+            LevelStem stem = registries.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value()
+                .createWorldDimensions().dimensions().get(stemKey);
+            this.dimension = stemKey == LevelStem.END ? Level.END : Level.OVERWORLD;
             this.generator = (NoiseBasedChunkGenerator) stem.generator();
             this.randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), seed, generator.generatorSettings().value());
             this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, seed);
@@ -161,10 +246,49 @@ public class CrackKnownAnswerGameTest {
             return new ArrayList<>(found);
         }
 
+        /**
+         * The filter structures of this dimension that really start around the origin, nearest first, at most
+         * {@link #FILTERS_PER_KIND} of each kind: buried treasures chunk by chunk, the others region by region (end
+         * cities from the third ring on, on the End's outer islands).
+         */
+        List<StructureObservation> filterStructures() {
+            Set<StructureObservation> found = new LinkedHashSet<>();
+            for (Map.Entry<StructureObservation.Kind, ResourceKey<StructureSet>> set : FILTER_SETS.entrySet()) {
+                boolean end = set.getKey() == StructureObservation.Kind.END_CITY;
+                if (end != (dimension == Level.END)) {
+                    continue;
+                }
+                RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement)
+                    registries.lookupOrThrow(Registries.STRUCTURE_SET).getOrThrow(set.getValue()).value().placement();
+                boolean chunkByChunk = placement.spacing() == 1;
+                int radius = chunkByChunk ? TREASURE_RADIUS : REGION_RADIUS;
+                int kept = 0;
+                for (int ring = end ? 3 : 0; ring <= radius && kept < FILTERS_PER_KIND; ring++) {
+                    for (int rz = -ring; rz <= ring && kept < FILTERS_PER_KIND; rz++) {
+                        for (int rx = -ring; rx <= ring && kept < FILTERS_PER_KIND; rx++) {
+                            if (Math.max(Math.abs(rx), Math.abs(rz)) != ring) {
+                                continue;
+                            }
+                            ChunkPos start = placement.getPotentialStructureChunk(seed, rx * placement.spacing(), rz * placement.spacing());
+                            if (!placement.applyAdditionalChunkRestrictions(start.x(), start.z(), seed)) {
+                                continue;
+                            }
+                            for (StructureObservation seen : startsIn(start)) {
+                                if (seen.kind() == set.getKey() && found.add(seen)) {
+                                    kept++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return new ArrayList<>(found);
+        }
+
         /** The STRUCTURE_STARTS step on a fresh chunk, as ChunkMap runs it. */
         private List<StructureObservation> startsIn(ChunkPos pos) {
             ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, PalettedContainerFactory.create(registries), null);
-            generator.createStructures(registries, structureState, structureManager, chunk, templates, Level.OVERWORLD);
+            generator.createStructures(registries, structureState, structureManager, chunk, templates, dimension);
             chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
             List<StructureObservation> starts = new ArrayList<>();
             chunk.getAllStarts().forEach((structure, start) -> {
