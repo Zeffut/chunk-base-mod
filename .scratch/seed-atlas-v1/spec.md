@@ -24,7 +24,7 @@ Chunk Base Mod est un mod client qui :
 ### Seed
 
 1. As a solo player, I want the mod to know my world's seed instantly, so that I can open the map without any setup.
-2. As a multiplayer player, I want the mod to record the structures I walk past and crack the seed automatically, so that I don't have to install or drive a separate tool.
+2. As a multiplayer player, I want to start the built-in seed cracker from the Seed Map, have it record the structures I walk past, and crack the seed when I press "Crack the seed", so that I don't have to install or drive a separate tool. The Crack is off by default and never computes on its own (ticket 25); a setting starts the recording automatically on every server.
 3. As a multiplayer player, I want to type a known seed with a command or in the map screen, so that I can use a seed shared by the server or friends.
 4. As a multiplayer player, I want the mod to remember each server's seed, so that I only crack or type it once.
 5. As a player, I want a seed to be checked against the world before it is trusted, so that I'm never shown a wrong map presented as right.
@@ -34,9 +34,9 @@ Chunk Base Mod est un mod client qui :
 9. As a player, I want per-dimension handling (Overworld, Nether, End share the World Seed), so that the map works in every dimension once the seed is known.
 10. As a player who cares about privacy, I want no seed ever sent to any online service by this mod, so that server seeds stay private.
 11. As a player, I want the crack to work without visiting the End (desert/jungle pyramids, swamp huts, igloos, shipwrecks), and faster if I have seen the End pillars, so that it fits normal early-game play.
-12. As a player, I want progress feedback while cracking (structures recorded, bits collected, what kind of structure to look for next), so that I know where to explore.
+12. As a player, I want a live checklist of what each crack path still needs (lifting structures and bits out of 40, about how many more, filters apart, Hashed Seed received; End pillars and 32 bits of any structures), what to look for next, and while it computes a progress bar with the time elapsed and left, so that I know where to explore and how long to wait.
 12b. As a player, I want the recorded structures kept between sessions on the same server, so that a crack can span several play sessions.
-12c. As a player, I want to pause, resume or reset the crack, so that I stay in control on servers where it may be unwelcome.
+12c. As a player, I want to start, stop, compute, cancel or reset the crack (Seed Map buttons, or `/chunkbasemod crack start|stop|compute|cancel|reset`; `pause`/`resume` are aliases of `stop`/`start`), stopping keeping what was recorded, so that I stay in control on servers where it may be unwelcome.
 
 ### Seed Map
 
@@ -75,7 +75,7 @@ Chunk Base Mod est un mod client qui :
 
 ### Settings
 
-42. As a player, I want every setting (Crack on/off, default Layers, colors palette, Map Mods receiving Pins, hide Completed…) inside the Seed Map interface itself, so that one key gives me everything; Mod Menu, if installed, only opens that same interface.
+42. As a player, I want every setting (automatic collection of the Crack, default Layers, colors palette, Map Mods receiving Pins, hide Completed…) inside the Seed Map interface itself, so that one key gives me everything; Mod Menu, if installed, only opens that same interface.
 43. As a player, I want settings stored in a plain config file, so that I can edit them without a GUI library.
 
 ## Implementation Decisions
@@ -121,7 +121,7 @@ Chunk Base Mod est un mod client qui :
   - la Hashed Seed ;
   - les biomes échantillonnés autour du joueur, à partir des chunks chargés côté client ;
   - les structures relevées pour le Crack intégré.
-- **Crack intégré** (ADR-0006) : un module `common` porté de SeedcrackerX. Il prend en entrée les Observations de structures et la Hashed Seed, et renvoie des Seed Candidates avec la progression en bits. Le calcul se fait sur un pool de fond et alimente Seed Resolution par le port générique des Seed Sources. Commandes `/chunkbasemod crack status|pause|resume|reset`.
+- **Crack intégré** (ADR-0006) : un module `common` porté de SeedcrackerX. Il prend en entrée les Observations de structures et la Hashed Seed, et renvoie des Seed Candidates avec la progression en bits. Le calcul se fait sur un pool de fond et alimente Seed Resolution par le port générique des Seed Sources. Éteint par défaut : le joueur lance le relevé (bouton de la Seed Map ou `/chunkbasemod crack start`), puis le calcul (« Crack the seed » ou `crack compute`) une fois qu'une voie a ce qu'il lui faut (ticket 25). Commandes `/chunkbasemod crack status|start|stop|compute|cancel|reset` (`pause`/`resume` en alias).
 - **Confidentialité** : aucune requête réseau sortante.
 
 ## Testing Decisions

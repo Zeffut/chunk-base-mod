@@ -10,9 +10,13 @@ A client-side Minecraft Java mod (Fabric, Minecraft 26.3) that finds a world's s
 
 Client-side commands, never sent to the server. `/cbm` is a short alias of `/chunkbasemod`, with the same subcommands.
 
-- `/chunkbasemod seed <seed>` sets the world seed (a number, or a text as when creating a world); on a server it is checked before it is trusted. `/chunkbasemod seed forget` forgets it.
+- `/chunkbasemod seed <number>` sets the world seed; `/chunkbasemod seed set <seed>` takes a number or a text (as when creating a world). On a server the seed is checked before it is trusted. `/chunkbasemod seed forget` forgets it.
 - `/chunkbasemod status` tells where the world seed stands.
-- `/chunkbasemod crack status|pause|resume|reset|enable|disable` drives the built-in seed crack (multiplayer).
+- `/chunkbasemod crack ...` drives the built-in seed cracker (multiplayer). It is **off by default**: nothing is recorded or computed until you start it, from the seed map ("Start the seed cracker", then "Crack the seed") or with these commands:
+  - `start` records the structures you meet (kept per server across reconnects); `stop` stops recording and any computation, keeping what was recorded. `resume` and `pause` are aliases of `start` and `stop`.
+  - `compute` cracks the seed once one path has what it needs (40 bits of lifting structures, or the End pillars and 32 bits of any structures); it never starts on its own. `cancel` stops a computation.
+  - `status` shows the checklist of each path; `reset` forgets every structure recorded.
+  - The "Seed cracker: collect automatically" setting (off by default) starts recording on every server without the button.
 
 Settings and per-world data live in `config/chunkbasemod/` (`chunkbasemod.properties`, `profiles/`). A `config/seedatlas/` folder left by the mod's former working name is moved there once.
 
