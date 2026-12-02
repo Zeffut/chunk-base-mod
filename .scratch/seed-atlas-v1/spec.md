@@ -14,7 +14,7 @@ Seed Atlas est un mod client qui :
    - lue directement en solo ;
    - sur un serveur, trouvée par le Crack intégré (logique de SeedcrackerX) en explorant, ou saisie à la main ;
    - toujours vérifiée, puis mémorisée dans un Seed Profile pour les sessions suivantes.
-2. **Ouvre une Seed Map en jeu** (touche dédiée), dans l'esprit d'une carte de type Xaero's World Map :
+2. **Ouvre une Seed Map en jeu** avec **une seule touche**, qui donne aussi accès à tous les réglages, dans l'esprit d'une carte de type Xaero's World Map :
    - biomes et Features de la dimension courante calculés depuis la seed ;
    - Layers activables, recherche de la Feature la plus proche, position du joueur, navigation par coordonnées.
 3. **Transforme un clic en Waypoint** : le joueur pose un Pin sur la carte, souvent sur une Feature, et Seed Atlas l'exporte dans les Map Mods installés (JourneyMap, Xaero's…).
@@ -40,7 +40,7 @@ Seed Atlas est un mod client qui :
 
 ### Seed Map
 
-13. As a player, I want to open the Seed Map with a key (default: the key left of `1`, `` ` `` in QWERTY and `²` in AZERTY, configurable, to avoid clashing with Map Mods on `M`; it is the mod's only key, every setting lives in the Seed Map screen), so that it feels native.
+13. As a player, I want exactly one key for the whole mod, opening the Seed Map interface, with a default that almost no mod or player uses (the key left of `1`: `²` on AZERTY, `` ` `` on QWERTY), so that it never clashes with my other mods.
 14. As a player, I want the map to center on my position and show my heading, so that I can orient myself.
 15. As a player, I want to pan by dragging and zoom with the wheel, so that I can explore far areas.
 16. As a player, I want biomes drawn with in-game-like colors and a hover tooltip naming the biome and its coordinates, so that I can read the map.
@@ -75,7 +75,7 @@ Seed Atlas est un mod client qui :
 
 ### Settings
 
-42. As a player, I want a settings screen (via Mod Menu if installed) for keybind, default Layers, colors palette, and integrations, so that I can tailor the mod.
+42. As a player, I want every setting (Crack on/off, default Layers, colors palette, Map Mods receiving Pins, hide Completed…) inside the Seed Map interface itself, so that one key gives me everything; Mod Menu, if installed, only opens that same interface.
 43. As a player, I want settings stored in a plain config file, so that I can edit them without a GUI library.
 
 ## Implementation Decisions
@@ -109,13 +109,13 @@ Seed Atlas est un mod client qui :
   - hooks : keybind, tick client, connexion et déconnexion, lecture de la Hashed Seed dans les paquets Login et Respawn, serveur intégré ;
   - relevé des structures dans les chunks reçus (finders portés de SeedcrackerX), qui produit des Observations pour le Crack ;
   - adaptateurs JourneyMap et Xaero's (en `compileOnly`) ;
-  - intégration Mod Menu.
+  - intégration Mod Menu optionnelle : son bouton ouvre la même interface, onglet Réglages.
 - **Interface** :
   - écran vanilla `Screen` ;
   - zone de carte pannable et zoomable, barre latérale de Layers, barre d'outils (coordonnées, recherche, mesure, sélecteur de dimension) ;
   - panneau de statut de la seed ;
   - liste des Pins ;
-  - l'écran de réglages est fait maison, YACL n'est pas requis en v1.
+  - **une seule keybind** pour tout le mod (défaut : `InputConstants.KEY_GRAVE`, la touche à gauche du 1). Les réglages sont un panneau ou un onglet **dans** la Seed Map, fait maison, sans YACL ni Cloth Config. La keybind elle-même se change dans les contrôles vanilla, et le panneau Réglages y renvoie.
 - **Commandes client** : `/seedatlas seed <seed>`, `/seedatlas seed forget`, `/seedatlas status`.
 - **Observations en v1** :
   - la Hashed Seed ;
