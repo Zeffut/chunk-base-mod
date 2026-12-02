@@ -52,9 +52,22 @@ dependencies {
     gametestImplementation("com.terraformersmc:modmenu:${modmenu_version}")
 }
 
+// Clients started by Gradle (dev client, client GameTests) are muted: master volume 0 in their options.txt.
+// The rest of the file is kept; the game writes its defaults around this line on first start.
+def muteGameSound = { File options ->
+    options.parentFile.mkdirs()
+    def lines = options.exists() ? options.readLines('UTF-8').findAll { !it.startsWith('soundCategory_master:') } : []
+    lines << 'soundCategory_master:0.0'
+    options.write(lines.join('\n') + '\n', 'UTF-8')
+}
+tasks.matching { it.name == 'runClient' }.configureEach {
+    doFirst { muteGameSound(file('runs/client/options.txt')) }
+}
+
 // Mod Menu's update checker would call Modrinth during the client GameTests: turn it off in their run folder.
 tasks.matching { it.name == 'runClientGameTest' }.configureEach {
     doFirst {
+        muteGameSound(file('build/run/clientGameTest/options.txt'))
         def config = file('build/run/clientGameTest/config/modmenu.json')
         if (!config.exists()) {
             config.parentFile.mkdirs()
