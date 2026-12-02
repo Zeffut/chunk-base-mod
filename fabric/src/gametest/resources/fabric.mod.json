@@ -28,7 +28,8 @@
             "dev.zeffut.seedatlas.fabric.gametest.MultiplayerSeedClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CrackClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CrackPillarsClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CrackSpoofedHashedSeedClientGameTest"
+            "dev.zeffut.seedatlas.fabric.gametest.CrackSpoofedHashedSeedClientGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.PinsClientGameTest"
         ]
     },
     "mixins": [
