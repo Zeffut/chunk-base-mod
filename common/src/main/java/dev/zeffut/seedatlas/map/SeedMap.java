@@ -4,6 +4,7 @@ import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.world.Feature;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.FeatureRegion;
+import dev.zeffut.seedatlas.world.SlimeChunks;
 import dev.zeffut.seedatlas.world.WorldModel;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -33,6 +34,9 @@ public final class SeedMap {
     static final int TILE_CAPACITY = 256;
     /** Feature lists kept per stage (one per Feature Kind and region, a few Features each). */
     static final int FEATURE_CAPACITY = 16384;
+
+    /** Slime chunk regions kept in memory (a 128-byte bit set each). */
+    static final int SLIME_CAPACITY = 4096;
 
     private static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4);
     /** Biome tiles, then Feature estimates: both fast, so the view fills quickly. */
@@ -67,12 +71,22 @@ public final class SeedMap {
         }
     }
 
+    /**
+     * The slime chunks to draw now.
+     *
+     * @param regions the asked regions whose slime chunks are computed
+     * @param waiting asked regions still being computed
+     */
+    public record SlimeChunkView(List<SlimeChunks.Region> regions, int waiting) {
+    }
+
     private final long worldSeed;
     private final ResourceKey<Level> dimension;
     private final CompletableFuture<WorldModel> model;
     private final TileCache<TileKey, BiomeTile> tiles;
     private final TileCache<FeatureKey, List<Feature>> estimates;
     private final TileCache<FeatureKey, List<Feature>> checks;
+    private final TileCache<FeatureRegion, SlimeChunks.Region> slimeChunks;
 
     private SeedMap(long worldSeed, ResourceKey<Level> dimension, @Nullable FeatureSource featureSource) {
         this.worldSeed = worldSeed;
@@ -96,6 +110,7 @@ public final class SeedMap {
         };
         this.estimates = new TileCache<>(key -> source.estimate(key.kind(), key.region()), FEATURE_CAPACITY, WORKERS);
         this.checks = new TileCache<>(key -> source.check(key.kind(), key.region()), FEATURE_CAPACITY, CHECK_WORKERS);
+        this.slimeChunks = new TileCache<>(region -> SlimeChunks.inRegion(worldSeed, region), SLIME_CAPACITY, WORKERS);
     }
 
     /** Starts building the map of {@code dimension} for {@code worldSeed} in the background. */
@@ -178,6 +193,26 @@ public final class SeedMap {
             }
         }
         return new FeatureView(features, waiting, unchecked);
+    }
+
+    /**
+     * The slime chunks of {@code regions}, as far as computed. Queues what is missing (in the order of
+     * {@code regions}) and drops queued work for any other region, so pass everything wanted each frame (an empty
+     * list when the Layer is hidden or the zoom too far).
+     */
+    public SlimeChunkView slimeChunks(Collection<FeatureRegion> regions) {
+        slimeChunks.retainOnly(regions);
+        List<SlimeChunks.Region> ready = new ArrayList<>(regions.size());
+        int waiting = 0;
+        for (FeatureRegion region : regions) {
+            Optional<SlimeChunks.Region> chunks = slimeChunks.get(region);
+            if (chunks.isPresent()) {
+                ready.add(chunks.get());
+            } else {
+                waiting++;
+            }
+        }
+        return new SlimeChunkView(ready, waiting);
     }
 
     private BiomeTile render(TileKey key) {
