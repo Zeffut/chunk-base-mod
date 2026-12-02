@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
@@ -36,6 +37,7 @@ import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.placement.ConcentricRingsStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
 import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 
@@ -56,6 +58,8 @@ public final class WorldModel {
     private final LevelHeightAccessor height;
     /** The structure set of each Feature Kind that can generate in this dimension. */
     private final Map<FeatureKind, Holder<StructureSet>> featureSets = new EnumMap<>(FeatureKind.class);
+    /** The stronghold chunks, computed on first use (about 100 ms), guarded by {@code this}. */
+    private @Nullable List<ChunkPos> strongholdChunks;
 
     private WorldModel(long worldSeed, ResourceKey<Level> dimension, RegistryAccess registries, MultiNoiseBiomeSource biomeSource,
                        NoiseBasedChunkGenerator generator, RandomState randomState, LevelHeightAccessor height) {
@@ -208,9 +212,38 @@ public final class WorldModel {
         return features;
     }
 
+    /**
+     * The chunks where the 128 strongholds start, in the game's ring order (the 3 of the first ring, then the 6 of
+     * the second...): the stronghold set's concentric rings, each position moved to a nearby preferred biome, as the
+     * game computes them once per world ({@code ChunkGeneratorStructureState#getRingPositionsFor}, which
+     * {@code /locate} and chunk generation use). The first call takes about 100 ms on the game's background
+     * executor, then the list is kept; call it off the render thread.
+     */
+    public List<ChunkPos> strongholdChunks() {
+        synchronized (this) {
+            if (strongholdChunks == null) {
+                Holder<StructureSet> set = featureSets.get(FeatureKind.STRONGHOLD);
+                List<ChunkPos> positions = set != null && set.value().placement() instanceof ConcentricRingsStructurePlacement rings
+                    ? structureState.getRingPositionsFor(rings) : null;
+                strongholdChunks = positions != null ? List.copyOf(positions) : List.of();
+            }
+            return strongholdChunks;
+        }
+    }
+
     /** Chunks of {@code region} where the placement lets a structure of the set start. Pure seed arithmetic. */
     private List<ChunkPos> placementCandidates(StructurePlacement placement, FeatureRegion region) {
         List<ChunkPos> chunks = new ArrayList<>();
+        if (placement instanceof ConcentricRingsStructurePlacement) {
+            // The ring positions are computed once for the world; asking the placement chunk by chunk would compute
+            // them on whichever worker comes first, unguarded.
+            for (ChunkPos chunk : strongholdChunks()) {
+                if (region.containsChunk(chunk.x(), chunk.z())) {
+                    chunks.add(chunk);
+                }
+            }
+            return chunks;
+        }
         int minX = region.minChunkX(), minZ = region.minChunkZ();
         int maxX = minX + FeatureRegion.SIZE_CHUNKS, maxZ = minZ + FeatureRegion.SIZE_CHUNKS;
         if (placement instanceof RandomSpreadStructurePlacement spread) {

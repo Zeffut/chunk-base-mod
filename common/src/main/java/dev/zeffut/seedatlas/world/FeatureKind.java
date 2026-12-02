@@ -8,7 +8,7 @@ import net.minecraft.world.level.levelgen.structure.StructureSet;
 /**
  * The Overworld Feature Kinds (ticket 06). Each one is a vanilla structure set: the set's placement says where it may
  * start, and its structures (several for villages, ruined portals...) are tried in the set's weighted order, as the
- * game does. Strongholds come with ticket 07.
+ * game does. Strongholds (ticket 07) are placed on the set's concentric rings, the same way.
  */
 public enum FeatureKind {
 
@@ -27,7 +27,9 @@ public enum FeatureKind {
     MINESHAFT("mineshaft", "mineshafts", 50, 253),
     ANCIENT_CITY("ancient_city", "ancient_cities", -27, 24 * 16),
     TRAIL_RUINS("trail_ruins", "trail_ruins", 64, 34 * 16),
-    TRIAL_CHAMBERS("trial_chambers", "trial_chambers", -30, 34 * 16);
+    TRIAL_CHAMBERS("trial_chambers", "trial_chambers", -30, 34 * 16),
+    /** 128 strongholds on concentric rings around (0, 0): the closest are 1 400 to 2 700 blocks out, thousands apart. */
+    STRONGHOLD("stronghold", "strongholds", 64, 1536);
 
     private final String id;
     private final ResourceKey<StructureSet> structureSet;

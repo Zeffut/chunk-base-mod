@@ -14,6 +14,7 @@ import java.util.Optional;
 public enum Layer {
 
     BIOMES("biomes", null, true),
+    STRONGHOLD(FeatureKind.STRONGHOLD, true),
     VILLAGE(FeatureKind.VILLAGE, true),
     PILLAGER_OUTPOST(FeatureKind.PILLAGER_OUTPOST, true),
     DESERT_PYRAMID(FeatureKind.DESERT_PYRAMID, true),
