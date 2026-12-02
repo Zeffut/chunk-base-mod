@@ -62,6 +62,20 @@ class SettingsTest {
     }
 
     @Test
+    void strongholdsAndTheWorldSpawnAreShownByDefault_slimeChunksAreOneClickAway() throws IOException {
+        Path file = dir.resolve("seedatlas.properties");
+        Settings settings = Settings.load(file);
+        String written = Files.readString(file);
+
+        assertTrue(settings.shownByDefault(Layer.STRONGHOLD));
+        assertTrue(settings.shownByDefault(Layer.WORLD_SPAWN));
+        assertFalse(settings.shownByDefault(Layer.SLIME_CHUNKS), "a tint over the biomes, for farm planning");
+        assertTrue(written.contains("layer.world_spawn.default=true"), written);
+        assertTrue(written.contains("layer.slime_chunks.default=false"), written);
+        assertTrue(Layer.WORLD_SPAWN.featureKind().isEmpty() && Layer.SLIME_CHUNKS.featureKind().isEmpty());
+    }
+
+    @Test
     void thePlayerCanDisableTheCrackInThePlainFile() throws IOException {
         Path file = dir.resolve("seedatlas.properties");
         Files.writeString(file, "# edited\ncrack.enabled = false\n");

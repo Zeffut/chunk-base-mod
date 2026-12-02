@@ -6,6 +6,7 @@ import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.FeatureRegion;
 import dev.zeffut.seedatlas.world.SlimeChunks;
 import dev.zeffut.seedatlas.world.WorldModel;
+import dev.zeffut.seedatlas.world.WorldSpawn;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -139,6 +140,11 @@ public final class SeedMap {
     /** True if the World Model could not be built (the map stays empty). */
     public boolean hasFailed() {
         return model.isCompletedExceptionally();
+    }
+
+    /** The world spawn of the seed, once the World Model is built. */
+    public Optional<WorldSpawn> worldSpawn() {
+        return isReady() ? Optional.of(model.join().worldSpawn()) : Optional.empty();
     }
 
     /** The tile if it is ready; otherwise queues it (once the World Model is ready) and returns empty. */

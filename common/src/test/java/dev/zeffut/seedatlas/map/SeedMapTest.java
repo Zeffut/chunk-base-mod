@@ -1,6 +1,7 @@
 package dev.zeffut.seedatlas.map;
 
 import dev.zeffut.seedatlas.world.WorldModel;
+import dev.zeffut.seedatlas.world.WorldSpawn;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.Level;
@@ -54,6 +55,21 @@ class SeedMapTest {
             assertEquals(BiomePalette.CLASSIC.argb(biome), classic[i]);
         }
         assertEquals(tile, map.tile(key).orElseThrow(), "the same cached tile, not a new computation");
+    }
+
+    @Test
+    void theWorldSpawnIsKnownOnceTheMapIsReady() {
+        SeedMap map = SeedMap.open(SEED, Level.OVERWORLD);
+        long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+        while (!map.isReady() && System.nanoTime() < deadline) {
+            Optional<WorldSpawn> spawn = map.worldSpawn();
+            if (!map.isReady()) {
+                assertEquals(Optional.empty(), spawn, "nothing before the World Model is built");
+            }
+            Thread.onSpinWait();
+        }
+
+        assertEquals(Optional.of(WorldModel.create(SEED, Level.OVERWORLD).worldSpawn()), map.worldSpawn());
     }
 
     private static BiomeTile awaitTile(SeedMap map, TileKey key) {

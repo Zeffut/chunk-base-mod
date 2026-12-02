@@ -4,16 +4,19 @@ import dev.zeffut.seedatlas.world.FeatureKind;
 import java.util.Optional;
 
 /**
- * The Layers of the Seed Map: the biomes, then one per Feature Kind. Each one can be shown or hidden by default in
+ * The Layers of the Seed Map: the biomes, the slime chunks, the world spawn, then one per Feature Kind. Each one can be shown or hidden by default in
  * the settings ({@code layer.<id>.default} in the settings file) and toggled for the session from the map's sidebar;
  * a new Layer gets its setting and its rows with no other change.
  *
- * <p>Shown by default: the biomes and the structures players usually hunt. Hidden by default: mineshafts, ocean
+ * <p>Shown by default: the biomes, the world spawn, the strongholds and the other structures players usually hunt.
+ * Hidden by default: the slime chunks, a tint over the biomes that only farm builders want, and mineshafts, ocean
  * ruins and ruined portals, so dense that they would bury the others under icons.
  */
 public enum Layer {
 
     BIOMES("biomes", null, true),
+    SLIME_CHUNKS("slime_chunks", null, false),
+    WORLD_SPAWN("world_spawn", null, true),
     STRONGHOLD(FeatureKind.STRONGHOLD, true),
     VILLAGE(FeatureKind.VILLAGE, true),
     PILLAGER_OUTPOST(FeatureKind.PILLAGER_OUTPOST, true),
@@ -61,7 +64,7 @@ public enum Layer {
         return id;
     }
 
-    /** The Feature Kind this Layer draws, or empty for the biomes. */
+    /** The Feature Kind this Layer draws, or empty for the biomes, the slime chunks and the world spawn. */
     public Optional<FeatureKind> featureKind() {
         return Optional.ofNullable(featureKind);
     }
