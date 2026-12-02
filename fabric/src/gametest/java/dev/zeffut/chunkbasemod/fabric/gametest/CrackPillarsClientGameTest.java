@@ -120,6 +120,9 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
                     Path bar = context.takeScreenshot("crack_progress_bar");
                     LOGGER.info("[ChunkBaseModCrackTest] progress bar at {}: {}", search, bar.toAbsolutePath());
                     assertThat(!search.known() || search.fraction() < 1 && search.eta().isPresent(), "a search with its time left: " + search);
+                    int[] bottom = context.computeOnClient(mc -> new int[] {((SeedMapScreen) mc.gui.screen()).crackPanelBottom(),
+                        mc.gui.screen().height});
+                    assertThat(bottom[0] <= bottom[1], "the progress bar on screen: panel ends at " + bottom[0] + " of " + bottom[1]);
                 }
                 try {
                     context.waitFor(mc -> SeedSession.status().state() == SeedState.CONFIRMED, CRACK_TIMEOUT_TICKS);

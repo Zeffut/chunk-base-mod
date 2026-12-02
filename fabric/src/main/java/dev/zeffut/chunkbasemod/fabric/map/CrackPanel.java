@@ -100,9 +100,10 @@ final class CrackPanel {
 
     /**
      * Draws the panel from {@code y}, centred in {@code width}, and places the buttons; returns the y below it. With
-     * {@code draw} false, only measures.
+     * {@code draw} false, only measures. The lines that only repeat what the panel already says (why "Crack the seed"
+     * is greyed out, also its tooltip; the Structure Seeds left) are left out when they would go below {@code bottom}.
      */
-    int render(GuiGraphicsExtractor graphics, Font font, int y, int width, boolean draw) {
+    int render(GuiGraphicsExtractor graphics, Font font, int y, int width, int bottom, boolean draw) {
         Optional<CrackSession> session = SeedSession.crack();
         if (session.isEmpty()) {
             hide();
@@ -117,12 +118,15 @@ final class CrackPanel {
                 TEXT_DIM)), y, width, draw);
         } else {
             y = columns(graphics, font, CrackStatusText.requirements(status), y + 2, width, draw);
-            y = centred(graphics, font, List.of(CrackStatusText.hint(status)), y + 2, width, draw);
+            if (!status.computing()) {
+                // While it computes, the progress bar below says what is going on.
+                y = centred(graphics, font, List.of(CrackStatusText.hint(status)), y + 2, width, draw);
+            }
         }
         y = buttons(status, y + GAP, width, draw);
         if (status.computing()) {
-            y = progress(graphics, font, status.progress(), y, width, draw);
-        } else if (!status.requirements().met() && started) {
+            y = progress(graphics, font, status.progress(), y, width, bottom, draw);
+        } else if (!status.requirements().met() && started && y + LINE + 1 <= bottom) {
             y = centred(graphics, font, List.of(new CrackStatusText.Line(
                 CrackStatusText.computeRefusal(CrackSession.Compute.NEED_MORE_DATA, status), TEXT_DIM)), y, width, draw);
         }
@@ -169,7 +173,7 @@ final class CrackPanel {
     }
 
     /** The bar of the search running, and "Searching: 42% · 0:31 elapsed · about 0:43 left". */
-    private int progress(GuiGraphicsExtractor graphics, Font font, CrackProgress progress, int y, int width, boolean draw) {
+    private int progress(GuiGraphicsExtractor graphics, Font font, CrackProgress progress, int y, int width, int bottom, boolean draw) {
         CrackProgress.Search search = progress.search();
         if (search.known()) {
             int barWidth = Math.min(BAR_WIDTH, width - 20);
@@ -181,11 +185,11 @@ final class CrackPanel {
             y += BAR_HEIGHT + 3;
         }
         List<CrackStatusText.Line> lines = new java.util.ArrayList<>();
-        if (progress.structureSeedCandidates() > 0) {
-            lines.add(new CrackStatusText.Line(Component.translatable("chunkbasemod.crack.candidates", progress.structureSeedCandidates()), TEXT_DIM));
-        }
         if (search.known()) {
             lines.add(new CrackStatusText.Line(CrackStatusText.search(search), SeedStatusText.NEUTRAL_COLOUR));
+        }
+        if (progress.structureSeedCandidates() > 0 && y + (lines.size() + 1) * (LINE + 1) <= bottom) {
+            lines.add(new CrackStatusText.Line(Component.translatable("chunkbasemod.crack.candidates", progress.structureSeedCandidates()), TEXT_DIM));
         }
         return centred(graphics, font, lines, y, width, draw);
     }

@@ -221,6 +221,9 @@ public class CrackClientGameTest implements FabricClientGameTest {
             Button button = (compute ? screen(mc).crackComputeButton() : screen(mc).crackStartStopButton())
                 .orElseThrow(() -> new AssertionError("expected: the seed cracker's buttons"));
             assertThat(button.visible && button.active, button.getMessage().getString() + " shown and enabled");
+            int screenHeight = screen(mc).height;
+            assertThat(button.getY() >= 0 && button.getY() + button.getHeight() <= screenHeight,
+                button.getMessage().getString() + " on screen: y " + button.getY() + " of " + screenHeight);
             double scale = mc.getWindow().getGuiScale();
             return new double[] {(button.getX() + button.getWidth() / 2.0) * scale, (button.getY() + button.getHeight() / 2.0) * scale};
         });

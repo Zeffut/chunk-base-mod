@@ -174,6 +174,7 @@ public final class SeedMapScreen extends Screen {
     private final CrackPanel crackPanel = new CrackPanel();
     /** Whether the widgets were built with the Crack panel. */
     private boolean crackPanelBuilt;
+    private int crackPanelBottom;
     private @Nullable MapCamera camera;
     private Tab tab = Tab.MAP;
     /** The screen to go back to when closed (Mod Menu's list), or none to go back to the game. */
@@ -1107,8 +1108,14 @@ public final class SeedMapScreen extends Screen {
             seedEntry.feedback().ifPresent(outcome -> after.add(new Line(outcome.message(), SeedEntry.colour(outcome))));
         }
         int entryHeight = entry ? NO_SEED_ROW + 8 : 0;
-        int crackHeight = crackPanelBuilt ? 8 + crackPanel.render(graphics, font, 0, width, false) : 0;
-        int y = Math.max(28, height / 2 - (12 * (wrappedCount(lines) + wrappedCount(after)) + entryHeight + crackHeight) / 2);
+        int crackHeight = crackPanelBuilt ? 8 + crackPanel.render(graphics, font, 0, width, Integer.MAX_VALUE, false) : 0;
+        int top = 28;
+        if (12 * (wrappedCount(lines) + wrappedCount(after)) + entryHeight + crackHeight > height - top - 2) {
+            // The seed cracker's checklist and progress need the room (a small window, a large GUI scale): only the
+            // page's title stays above the seed entry, whose field already says what it takes.
+            lines = lines.subList(0, 1);
+        }
+        int y = Math.max(top, height / 2 - (12 * (wrappedCount(lines) + wrappedCount(after)) + entryHeight + crackHeight) / 2);
         y = drawCentred(graphics, lines, y);
         if (entry) {
             noSeedField.setY(y + 2);
@@ -1117,8 +1124,13 @@ public final class SeedMapScreen extends Screen {
         }
         y = drawCentred(graphics, after, y);
         if (crackPanelBuilt) {
-            crackPanel.render(graphics, font, y + 8, width, true);
+            crackPanelBottom = crackPanel.render(graphics, font, y + 8, width, height - 2, true);
         }
+    }
+
+    /** Where the seed cracker's panel last drawn ends (tests: it stays on screen). */
+    public int crackPanelBottom() {
+        return crackPanelBottom;
     }
 
     /** How many text lines {@code lines} take once wrapped to the screen width. */
