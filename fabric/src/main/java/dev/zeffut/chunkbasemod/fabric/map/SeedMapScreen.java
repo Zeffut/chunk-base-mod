@@ -650,6 +650,12 @@ public final class SeedMapScreen extends Screen {
     public void removed() {
         toolbar.commitPinNames();
         textures.close();
+        if (map != null) {
+            // Nothing is on screen any more: the map may evict the view's tiles and drops its queued work.
+            map.retainOnly(List.of());
+            map.features(List.of(), Set.of());
+            map.slimeChunks(List.of());
+        }
     }
 
     @Override
