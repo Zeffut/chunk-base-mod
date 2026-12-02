@@ -361,7 +361,7 @@ public final class SeedMapScreen extends Screen {
         for (Feature feature : featureView.features()) {
             int x = (int) Math.round(camera.screenX(feature.blockX() + 0.5, width));
             int y = (int) Math.round(camera.screenY(feature.blockZ() + 0.5, height));
-            if (x < -half || y < -half || x > width + half || y > height + half) {
+            if (x < -half || y < -half || x > width + half || y > height + half || tab == Tab.MAP && sidebar.contains(x, y)) {
                 continue;
             }
             FeatureIcons.draw(graphics, feature.kind(), x - half, y - half, FEATURE_ICON, feature.checked() ? 0xFFFFFFFF : ESTIMATED_TINT);
