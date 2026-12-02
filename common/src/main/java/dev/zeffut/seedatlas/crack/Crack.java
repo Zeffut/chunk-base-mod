@@ -4,6 +4,7 @@ import dev.zeffut.seedatlas.Constants;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
@@ -14,6 +15,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
@@ -25,7 +27,10 @@ import java.util.function.Consumer;
  * then gives the upper 16 bits. The End's pillars open a faster path (ticket 18): their heights give 16 bits of the
  * Structure Seed, and the 2^32 others are searched once the structures, of any kind, carry
  * {@value CrackProgress#PILLAR_BITS_NEEDED} bits. When both paths can run, they race on the same pool and the first
- * to finish wins. The Seed Candidates found go to the listener, which is meant to be the Seed Sources' port of Seed
+ * to finish wins. When the Hashed Seed matches none of the few Structure Seeds left (the server spoofs it) or never
+ * came, and a {@link BiomeCheck} is given, the upper 16 bits come from the biome Observations instead (ticket 19):
+ * the 2^16 World Seeds of each Structure Seed are checked against them, and a single one that fits is the Seed
+ * Candidate. The Seed Candidates found go to the listener, which is meant to be the Seed Sources' port of Seed
  * Resolution:
  *
  * <pre>{@code Crack crack = Crack.start(seeds -> resolution.propose(SeedSource.CRACK, seeds));}</pre>
@@ -47,6 +52,8 @@ public final class Crack implements AutoCloseable {
     /** Runs the pillars path while the coordinator runs the lifting, when they race. */
     private final ExecutorService racer;
     private final ExecutorService workers;
+    /** The biome Observations, for the upper bits when the Hashed Seed gives none; null without. */
+    private final BiomeCheck biomeCheck;
 
     // Inputs, guarded by this.
     private final Set<StructureObservation> observations = new LinkedHashSet<>();
@@ -71,13 +78,19 @@ public final class Crack implements AutoCloseable {
     private boolean pillarsApplied;
     private List<Long> worldSeeds = List.of();
     private List<Long> proposed = List.of();
+    /** What the last biome check over all the World Seeds of {@code biomeSearched} left (null before one ran). */
+    private List<Long> biomeSurvivors;
+    private Set<Long> biomeSearched = Set.of();
+    private final AtomicLong biomeChecked = new AtomicLong();
+    private volatile long biomeToCheck;
 
     /** Runs are numbered; a run whose number is at most {@code cancelledUpTo} stops. */
     private volatile long run;
     private volatile long cancelledUpTo;
 
-    private Crack(Consumer<List<Long>> seedCandidates, int workerThreads) {
+    private Crack(Consumer<List<Long>> seedCandidates, int workerThreads, BiomeCheck biomeCheck) {
         this.seedCandidates = seedCandidates;
+        this.biomeCheck = biomeCheck;
         int id = CRACKS.incrementAndGet();
         this.coordinator = Executors.newSingleThreadExecutor(threads("Seed Atlas Crack " + id));
         this.racer = Executors.newSingleThreadExecutor(threads("Seed Atlas Crack " + id + " pillars"));
@@ -91,7 +104,25 @@ public final class Crack implements AutoCloseable {
 
     /** A Crack computing on {@code workerThreads} background threads. */
     public static Crack start(Consumer<List<Long>> seedCandidates, int workerThreads) {
-        return new Crack(seedCandidates, workerThreads);
+        return new Crack(seedCandidates, workerThreads, null);
+    }
+
+    /**
+     * A Crack computing on {@code workerThreads} background threads, which falls back on {@code biomeCheck} for the
+     * upper 16 bits when the Hashed Seed is spoofed or missing.
+     */
+    public static Crack start(Consumer<List<Long>> seedCandidates, int workerThreads, BiomeCheck biomeCheck) {
+        return new Crack(seedCandidates, workerThreads, biomeCheck);
+    }
+
+    /**
+     * The biome Observations changed: a biome check waiting for enough of them, or left with several World Seeds,
+     * tries again. Cheap otherwise.
+     */
+    public synchronized void biomesChanged() {
+        if (biomeCheck != null) {
+            changed();
+        }
     }
 
     /** A structure seen in the world. Repeated Observations are ignored. */
@@ -129,7 +160,8 @@ public final class Crack implements AutoCloseable {
     public synchronized CrackProgress progress() {
         List<Integer> seeds = pillarSeeds;
         return new CrackProgress(state, CrackProgress.liftingBits(observations), CrackProgress.filterBits(observations),
-            observations.size(), structureSeedCount, worldSeedCount, seeds != null, seeds != null ? seeds : List.of());
+            observations.size(), structureSeedCount, worldSeedCount, seeds != null, seeds != null ? seeds : List.of(),
+            Math.min(biomeChecked.get(), biomeToCheck), biomeToCheck);
     }
 
     /**
@@ -237,13 +269,53 @@ public final class Crack implements AutoCloseable {
         if (structureSeeds.isEmpty()) {
             return CrackState.FAILED;
         }
-        if (hashed.isEmpty() || structureSeeds.size() > MAX_STRUCTURE_SEEDS_FOR_HASH) {
+        if (structureSeeds.size() > MAX_STRUCTURE_SEEDS_FOR_HASH || hashed.isEmpty() && biomeCheck == null) {
             return CrackState.NEED_MORE_DATA;
         }
-        running(cancelled);
-        worldSeeds = List.copyOf(Lifting.worldSeeds(structureSeeds, hashed.getAsLong(), cancelled));
-        worldSeedCount = worldSeeds.size();
-        return worldSeeds.isEmpty() ? CrackState.FAILED : CrackState.FOUND;
+        if (hashed.isPresent()) {
+            running(cancelled);
+            worldSeeds = List.copyOf(Lifting.worldSeeds(structureSeeds, hashed.getAsLong(), cancelled));
+            worldSeedCount = worldSeeds.size();
+            if (!worldSeeds.isEmpty() || biomeCheck == null) {
+                return worldSeeds.isEmpty() ? CrackState.FAILED : CrackState.FOUND;
+            }
+            // The Hashed Seed fits none of the Structure Seeds: the server spoofs it. The biomes tell instead.
+        }
+        return fromBiomes(cancelled);
+    }
+
+    /**
+     * The upper 16 bits from the biome Observations (ticket 19): FOUND with a single World Seed that fits, FAILED
+     * with none, NEED_MORE_DATA while the Observations are too few or fit several. Once a search over all the World
+     * Seeds ran, later Observations only recheck the World Seeds it left (the true one is among them).
+     */
+    private CrackState fromBiomes(BooleanSupplier cancelled) {
+        Optional<BiomeCheck.Snapshot> snapshot = biomeCheck.snapshot();
+        worldSeeds = List.of();
+        if (snapshot.isEmpty()) {
+            worldSeedCount = 0;
+            return CrackState.NEED_MORE_DATA;
+        }
+        BiomeCheck.Snapshot biomes = snapshot.get();
+        List<Long> survivors;
+        if (biomeSurvivors != null && !biomeSurvivors.isEmpty() && biomeSearched.containsAll(structureSeeds)) {
+            survivors = biomeSurvivors.stream()
+                .filter(seed -> structureSeeds.contains(UpperBits.structureSeed(seed)) && biomes.fits(seed))
+                .toList();
+        } else {
+            biomeChecked.set(0);
+            biomeToCheck = UpperBits.PER_STRUCTURE_SEED * structureSeeds.size();
+            running(cancelled);
+            survivors = UpperBits.fromBiomes(structureSeeds, biomes, workers, cancelled, biomeChecked);
+            biomeSearched = Set.copyOf(structureSeeds);
+        }
+        biomeSurvivors = survivors;
+        worldSeedCount = survivors.size();
+        if (survivors.size() == 1) {
+            worldSeeds = survivors;
+            return CrackState.FOUND;
+        }
+        return survivors.isEmpty() ? CrackState.FAILED : CrackState.NEED_MORE_DATA;
     }
 
     /** Structure Seeds found, and the Observations they were found from. */

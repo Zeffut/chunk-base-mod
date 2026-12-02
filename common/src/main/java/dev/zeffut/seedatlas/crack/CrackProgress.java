@@ -15,10 +15,13 @@ import java.util.List;
  * @param worldSeedCandidates     Seed Candidates found (0 before)
  * @param pillarsSeen             the End's pillars were observed
  * @param pillarSeeds             the pillar seeds their heights allow (one, rarely two; none if they are wrong)
+ * @param biomeChecked            World Seeds checked against the biome Observations so far, when the Hashed Seed
+ *                                gives none (ticket 19)
+ * @param biomeToCheck            World Seeds the biome check has to try: 2^16 per Structure Seed (0 when it never ran)
  */
 public record CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
                             int structureSeedCandidates, int worldSeedCandidates, boolean pillarsSeen,
-                            List<Integer> pillarSeeds) {
+                            List<Integer> pillarSeeds, long biomeChecked, long biomeToCheck) {
 
     /** Lifting bits needed before the lifting starts (SeedcrackerX's threshold). */
     public static final int LIFTING_BITS_NEEDED = 40;
@@ -30,6 +33,12 @@ public record CrackProgress(CrackState state, double liftingBits, double filterB
 
     public CrackProgress {
         pillarSeeds = List.copyOf(pillarSeeds);
+    }
+
+    /** Before any biome check. */
+    public CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
+                         int structureSeedCandidates, int worldSeedCandidates, boolean pillarsSeen, List<Integer> pillarSeeds) {
+        this(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates, pillarsSeen, pillarSeeds, 0, 0);
     }
 
     /** Without the End's pillars. */
@@ -51,7 +60,12 @@ public record CrackProgress(CrackState state, double liftingBits, double filterB
     /** The same progress in another state. */
     public CrackProgress withState(CrackState state) {
         return new CrackProgress(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates,
-            pillarsSeen, pillarSeeds);
+            pillarsSeen, pillarSeeds, biomeChecked, biomeToCheck);
+    }
+
+    /** Whether the biome check is trying World Seeds right now. */
+    public boolean biomeCheckRunning() {
+        return state == CrackState.RUNNING && biomeToCheck > 0 && biomeChecked < biomeToCheck;
     }
 
     /** The lifting bits of {@code observations} (filters count none). */

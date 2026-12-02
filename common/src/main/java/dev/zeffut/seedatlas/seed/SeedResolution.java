@@ -1,5 +1,6 @@
 package dev.zeffut.seedatlas.seed;
 
+import dev.zeffut.seedatlas.crack.BiomeCheck;
 import dev.zeffut.seedatlas.world.WorldModel;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -62,7 +63,8 @@ public final class SeedResolution {
     private WorldModel model;
     private SeedProfiles.StoredSeed saved;
 
-    private record BiomeObservation(int x, int y, int z, ResourceKey<Biome> biome) {
+    /** A biome seen at a block. */
+    record BiomeObservation(int x, int y, int z, ResourceKey<Biome> biome) {
     }
 
     private SeedResolution(PlayedWorld world, SeedProfiles profiles, Executor verifier) {
@@ -138,6 +140,22 @@ public final class SeedResolution {
         if (biomes.putIfAbsent(chunk, new BiomeObservation(blockX, blockY, blockZ, biome)) == null) {
             changed();
         }
+    }
+
+    /**
+     * The biome Observations, for the Crack to find the upper 16 bits of the World Seed without the Hashed Seed
+     * (ticket 19). Each {@link BiomeCheck#snapshot()} takes the Observations as they are then, and is empty below
+     * {@link #MIN_BIOMES} of them; a World Seed {@linkplain BiomeCheck.Snapshot#fits fits} with the same tolerance as
+     * here, so a World Seed the Crack finds this way gets a biome verdict that matches here too.
+     */
+    public BiomeCheck biomeCheck() {
+        return () -> {
+            List<BiomeObservation> seen;
+            synchronized (this) {
+                seen = List.copyOf(biomes.values());
+            }
+            return seen.size() < MIN_BIOMES ? Optional.empty() : Optional.of(new ObservedBiomes(seen));
+        };
     }
 
     /** Drops the Seed Candidate, now and in the Seed Profile (the singleplayer seed comes back at the next session). */

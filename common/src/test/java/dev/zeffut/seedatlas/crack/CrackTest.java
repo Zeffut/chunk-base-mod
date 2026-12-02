@@ -209,7 +209,7 @@ class CrackTest {
     }
 
     /** The Crack threads busy computing (idle pool threads wait). */
-    private static List<String> runningCrackThreads() {
+    static List<String> runningCrackThreads() {
         return Thread.getAllStackTraces().entrySet().stream()
             .filter(e -> e.getKey().getName().startsWith("Seed Atlas Crack") && e.getKey().getState() == Thread.State.RUNNABLE)
             .map(e -> e.getKey().getName() + " " + (e.getValue().length > 0 ? e.getValue()[0] : ""))
