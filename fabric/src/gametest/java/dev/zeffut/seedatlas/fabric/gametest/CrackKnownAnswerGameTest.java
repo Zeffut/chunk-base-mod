@@ -6,12 +6,24 @@ import dev.zeffut.seedatlas.crack.CrackProgress;
 import dev.zeffut.seedatlas.crack.CrackState;
 import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
+import dev.zeffut.seedatlas.seed.PlayedWorld;
+import dev.zeffut.seedatlas.seed.SeedProfiles;
+import dev.zeffut.seedatlas.seed.SeedResolution;
+import dev.zeffut.seedatlas.seed.SeedSource;
+import dev.zeffut.seedatlas.seed.SeedState;
+import dev.zeffut.seedatlas.seed.SeedStatus;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
@@ -23,6 +35,7 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
@@ -33,6 +46,7 @@ import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructureSets;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
@@ -49,7 +63,8 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
  * filters (buried treasures, ocean monuments, trial chambers in the Overworld, end cities in the End) must narrow
  * down the Structure Seeds a few lifting structures leave, and keep the World Seed found exact. With the End's pillars
  * as vanilla computes them for the seed (ticket 18), real structures under the lifting's 40 bits but past 32 give the
- * exact World Seed through the 2^32 search.
+ * exact World Seed through the 2^32 search. With a spoofed Hashed Seed, or none (ticket 19), the biomes the server
+ * generates (BIOMES chunk step) at the points a player would see give the upper 16 bits instead, exactly.
  */
 public class CrackKnownAnswerGameTest {
 
@@ -113,6 +128,75 @@ public class CrackKnownAnswerGameTest {
     @GameTest(maxTicks = 20 * 60 * 15)
     public void pillarsCrackNegativeSeed(GameTestHelper helper) {
         pillarsKnownAnswer(helper, -4530634556500121041L);
+    }
+
+    /** Game ticks run unthrottled here: the tick budget is spent in about a minute with the other Cracks running. */
+    @GameTest(maxTicks = 20 * 60 * 60 * 10)
+    public void biomesCrackSeed8675309WithASpoofedHashedSeed(GameTestHelper helper) {
+        biomesKnownAnswer(helper, 8675309L, OptionalLong.of(BiomeManager.obfuscateSeed(8675309L) ^ 0x5EED));
+    }
+
+    /** Game ticks run unthrottled here: the tick budget is spent in about a minute with the other Cracks running. */
+    @GameTest(maxTicks = 20 * 60 * 60 * 10)
+    public void biomesCrackNegativeSeedWithoutHashedSeed(GameTestHelper helper) {
+        biomesKnownAnswer(helper, -4530634556500121041L, OptionalLong.empty());
+    }
+
+    /**
+     * The structures really generated around the origin, a wrong Hashed Seed or none, and 32 biome Observations the
+     * server's BIOMES step generates on a 160-block grid around the origin (as a player exploring sees them): the
+     * Crack must propose exactly the World Seed, and Seed Resolution then holds it as a Candidate (Hashed Seed spoofed)
+     * or Confirmed (no Hashed Seed).
+     */
+    private static void biomesKnownAnswer(GameTestHelper helper, long worldSeed, OptionalLong hashedSeed) {
+        Server overworld = new Server(helper, worldSeed, LevelStem.OVERWORLD);
+        List<StructureObservation> generated = overworld.generatedStructures();
+        SeedResolution resolution;
+        try {
+            Path profiles = Files.createTempDirectory("seedatlas-biomes-crack");
+            resolution = SeedResolution.start(PlayedWorld.server("spoofed.example.net"), new SeedProfiles(profiles), Runnable::run);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        hashedSeed.ifPresent(resolution::hashedSeed);
+        for (int i = 0; i < 32; i++) {
+            int x = (i % 8) * 160 - 600 + 8, z = (i / 8) * 160 - 600 + 8, y = 64;
+            resolution.observeBiome(x, y, z, overworld.generatedBiome(x, y, z));
+        }
+
+        List<List<Long>> proposed = new CopyOnWriteArrayList<>();
+        Crack crack = Crack.start(seeds -> {
+            proposed.add(seeds);
+            resolution.propose(SeedSource.CRACK, seeds);
+        }, Math.max(1, Runtime.getRuntime().availableProcessors() / 2), resolution.biomeCheck());
+        long started = System.nanoTime();
+        generated.forEach(crack::observe);
+        hashedSeed.ifPresent(crack::hashedSeed);
+
+        long[] reported = {0};
+        helper.succeedWhen(() -> {
+            CrackProgress progress = crack.progress();
+            if (progress.state() == CrackState.FAILED || progress.state() == CrackState.CANCELLED) {
+                crack.close();
+                helper.fail("seed " + worldSeed + ": crack ended " + progress);
+            }
+            helper.assertTrue(progress.state() == CrackState.FOUND, "crack still " + progress);
+            // The Seed Candidate is proposed, and verified, just after the Crack says FOUND.
+            helper.assertTrue(resolution.status().worldSeed().isPresent(), "not proposed yet " + resolution.status());
+            if (reported[0]++ == 0) {
+                Constants.LOG.info("[SeedAtlasCrack] seed {}, Hashed Seed {}: biome check of {} Structure Seeds ({} World Seeds) in {} s,"
+                        + " proposed {}, resolution {}", worldSeed, hashedSeed, progress.structureSeedCandidates(), progress.biomeToCheck(),
+                    String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed, resolution.status());
+            }
+            crack.close();
+            helper.assertTrue(proposed.equals(List.of(List.of(worldSeed))), "seed " + worldSeed + ": proposed " + proposed);
+            SeedStatus status = resolution.status();
+            helper.assertTrue(status.worldSeed().equals(OptionalLong.of(worldSeed)), "resolution " + status);
+            helper.assertTrue(hashedSeed.isPresent()
+                    ? status.state() == SeedState.CANDIDATE && status.reason().equals(Optional.of(SeedStatus.Reason.HASHED_SEED_SPOOFED))
+                    : status.state() == SeedState.CONFIRMED,
+                "resolution " + status);
+        });
     }
 
     /**
@@ -338,6 +422,15 @@ public class CrackKnownAnswerGameTest {
                 }
             }
             return new ArrayList<>(found);
+        }
+
+        /** The biome the BIOMES step generates at a block, on a fresh chunk, as ChunkMap runs it. */
+        ResourceKey<Biome> generatedBiome(int x, int y, int z) {
+            ProtoChunk chunk = new ProtoChunk(new ChunkPos(x >> 4, z >> 4), UpgradeData.EMPTY, height,
+                PalettedContainerFactory.create(registries), null);
+            generator.createBiomes(randomState, Blender.empty(), structureManager, chunk).join();
+            chunk.setPersistedStatus(ChunkStatus.BIOMES);
+            return chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).unwrapKey().orElseThrow();
         }
 
         /** The STRUCTURE_STARTS step on a fresh chunk, as ChunkMap runs it. */
