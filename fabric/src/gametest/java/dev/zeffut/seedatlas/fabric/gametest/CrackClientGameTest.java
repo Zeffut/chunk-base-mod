@@ -191,6 +191,9 @@ public class CrackClientGameTest implements FabricClientGameTest {
         Map<StructureObservation.Kind, List<Target>> perKind = new EnumMap<>(StructureObservation.Kind.class);
         for (Map.Entry<StructureObservation.Kind, net.minecraft.resources.ResourceKey<StructureSet>> set
             : StructureFindersGameTest.SETS.entrySet()) {
+            if (!set.getKey().lifting()) {
+                continue;
+            }
             RandomSpreadStructurePlacement placement = (RandomSpreadStructurePlacement) sets.getOrThrow(set.getValue()).value().placement();
             List<Target> found = new ArrayList<>();
             for (int ring = 0; ring <= REGION_RADIUS && found.size() < PER_KIND; ring++) {
