@@ -16,6 +16,10 @@ _Avoid_: lower seed, partial seed
 Empreinte de la World Seed (8 premiers octets de son SHA-256) que le serveur envoie au client ; elle permet de vérifier une World Seed sans la révéler.
 _Avoid_: obfuscated seed
 
+**Pillar Seed**:
+Les 16 bits tirés de la Structure Seed qui fixent la hauteur des dix piliers d'obsidienne de l'End ; relevés sur l'île centrale, ils ramènent le Crack à 2^32 Structure Seeds à essayer.
+_Avoid_: end seed
+
 **Seed Candidate**:
 Une World Seed plausible, pas encore confirmée par les observations.
 

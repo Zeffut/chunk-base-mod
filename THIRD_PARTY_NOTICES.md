@@ -10,10 +10,12 @@ Seed Atlas includes the third-party code listed below. Each entry gives the proj
 - Ported (adapted, not copied as is), each file keeping the notice below in its header:
   - `common/src/main/java/dev/zeffut/seedatlas/crack/Lifting.java`: the lifting path, the reduction of Structure Seeds and the Hashed Seed step of `cracker/storage/TimeMachine.java`, and the bit counts of `cracker/storage/DataStorage.java`.
   - `common/src/main/java/dev/zeffut/seedatlas/crack/TrialChambers.java`: the trial chambers placement of `structures/TrialChambers.java`.
+  - `common/src/main/java/dev/zeffut/seedatlas/crack/Pillars.java`: the End pillars path, `cracker/PillarData.java` and the pillar seed search, the 2^32 Structure Seed search and `timeMachine` of `cracker/storage/TimeMachine.java`, and the base bits of `cracker/storage/DataStorage.java`.
   - `fabric/src/main/java/dev/zeffut/seedatlas/fabric/crack/`: the structure finders of `finder/structure/` and `finder/`:
     - `PieceFinder.java` (`PieceFinder.java`, `Finder.java`), `JigsawFinder.java`, `AbstractTempleFinder.java`;
     - `DesertPyramidFinder.java`, `JunglePyramidFinder.java`, `SwampHutFinder.java`, `IglooFinder.java`;
     - `BuriedTreasureFinder.java` (`BuriedTreasureFinder.java`, `BlockFinder.java`), `MonumentFinder.java`, `TrialChambersFinder.java`, `EndCityFinder.java`;
+    - `EndPillarsFinder.java` (`finder/decorator/EndPillarsFinder.java`);
     - `ShipwreckFinder.java` (`ShipwreckFinder.java`, `BlockFinder.java`), whose chest analysis SeedcrackerX credits to casual-mod by skyrising (https://github.com/skyrising/casual-mod).
 
 ## SeedFinding libraries
