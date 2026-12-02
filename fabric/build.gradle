@@ -113,6 +113,11 @@ tasks.matching { it.name == 'runClient' }.configureEach {
 
 // Mod Menu's update checker would call Modrinth during the client GameTests: turn it off in their run folder.
 // JourneyMap joins the client GameTests, unless `-PwithoutJourneyMap` (to check that Chunk Base Mod works without it).
+// Client GameTest windows are created hidden (HiddenTestWindowMixin): a run never shows on screen, takes the focus or
+// wakes sleeping monitors. `-PshowTestWindow` keeps the window visible, to watch a run.
+tasks.matching { it.name in ['runClientGameTest', 'runXaeroClientGameTest'] }.configureEach {
+    systemProperty('chunkbasemod.gametest.hiddenWindow', String.valueOf(!project.hasProperty('showTestWindow')))
+}
 tasks.matching { it.name == 'runClientGameTest' }.configureEach {
     if (!project.hasProperty('withoutJourneyMap')) {
         classpath(configurations.journeyMapRuntime)

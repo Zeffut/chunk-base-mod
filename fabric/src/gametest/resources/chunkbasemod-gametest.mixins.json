@@ -4,6 +4,7 @@
     "package": "dev.zeffut.chunkbasemod.fabric.gametest.mixin",
     "compatibilityLevel": "JAVA_25",
     "client": [
+        "HiddenTestWindowMixin",
         "SpoofedHashedSeedMixin"
     ],
     "injectors": {
