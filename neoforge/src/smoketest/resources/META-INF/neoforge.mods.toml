@@ -1,0 +1,20 @@
+modLoader = "javafml"
+loaderVersion = "[1,)"
+license = "MIT"
+
+# Loaded only by the `clientSmoke` run (neoforge/build.gradle), never shipped.
+[[mods]]
+modId = "chunkbasemod_smoketest"
+version = "0"
+displayName = "Chunk Base Mod smoke test"
+description = '''Dev-only client smoke test of the NeoForge build: opens a singleplayer world and the Seed Map, takes a screenshot and quits.'''
+
+[[mixins]]
+config = "chunkbasemod_smoketest.mixins.json"
+
+[[dependencies.chunkbasemod_smoketest]]
+modId = "chunkbasemod"
+type = "required"
+versionRange = "[0,)"
+ordering = "AFTER"
+side = "CLIENT"

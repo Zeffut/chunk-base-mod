@@ -1,0 +1,12 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "dev.zeffut.chunkbasemod.neoforge.smoketest.mixin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "HiddenWindowMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}

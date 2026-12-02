@@ -30,12 +30,29 @@ repositories {
     }
 }
 
+// Dev-only client smoke test (mod `chunkbasemod_smoketest`), loaded by the `clientSmoke` run alone, never shipped.
+sourceSets {
+    smoketest {
+        compileClasspath += sourceSets.main.output
+        runtimeClasspath += sourceSets.main.output
+    }
+}
+
 neoForge {
     version = neoforge_version
     def at = project(':common').file('src/main/resources/META-INF/accesstransformer.cfg')
     if (at.exists()) {
         accessTransformers.from(at.absolutePath)
     }
+    mods {
+        "${mod_id}" {
+            sourceSet sourceSets.main
+        }
+        chunkbasemod_smoketest {
+            sourceSet sourceSets.smoketest
+        }
+    }
+    addModdingDependenciesTo(sourceSets.smoketest)
     runs {
         configureEach {
             ideName = "NeoForge ${it.name.capitalize()} (${project.path})"
@@ -43,6 +60,17 @@ neoForge {
         client {
             client()
             gameDirectory = file('runs/client')
+            loadedMods = [mods.named(mod_id).get()]
+        }
+        // `./gradlew :neoforge:runClientSmoke`: a hidden client that opens a singleplayer world and the Seed Map,
+        // takes a screenshot (runs/clientSmoke/screenshots/neoforge_seed_map.png) and quits (ClientSmokeTest).
+        clientSmoke {
+            client()
+            gameDirectory = file('runs/clientSmoke')
+            sourceSet = sourceSets.smoketest
+            loadedMods = [mods.named(mod_id).get(), mods.named('chunkbasemod_smoketest').get()]
+            // The window is kept hidden (HiddenWindowMixin), unless `-PshowTestWindow`.
+            systemProperty('chunkbasemod.gametest.hiddenWindow', String.valueOf(!project.hasProperty('showTestWindow')))
         }
         // Headless check of the shipped jar, without any window: a dedicated server whose mods folder holds the built
         // jar alone (nested SeedFinding libraries, mods.toml, mixin config). The mod is client-only, so the server
@@ -52,11 +80,6 @@ neoForge {
             loadedMods = []
             gameDirectory = file('runs/jarServer')
             programArgument('--nogui')
-        }
-    }
-    mods {
-        "${mod_id}" {
-            sourceSet sourceSets.main
         }
     }
 }
@@ -88,6 +111,27 @@ def muteGameSound = { File options ->
 }
 tasks.matching { it.name == 'runClient' }.configureEach {
     doFirst { muteGameSound(file('runs/client/options.txt')) }
+}
+tasks.matching { it.name == 'runClientSmoke' }.configureEach { task ->
+    def dir = file('runs/clientSmoke')
+    def log = new File(dir, 'logs/latest.log')
+    task.doFirst {
+        muteGameSound(new File(dir, 'options.txt'))
+        // A fresh world and screenshot every run.
+        delete(new File(dir, 'saves/chunkbasemod-smoke'))
+        delete(new File(dir, 'screenshots/neoforge_seed_map.png'))
+        // No early loading window either (NeoForge's own window, shown before the game's).
+        def fml = new File(dir, 'config/fml.toml')
+        fml.parentFile.mkdirs()
+        def lines = fml.exists() ? fml.readLines('UTF-8').findAll { !it.trim().startsWith('earlyWindowControl') } : []
+        lines << "earlyWindowControl = ${project.hasProperty('showTestWindow')}"
+        fml.write(lines.join('\n') + '\n', 'UTF-8')
+    }
+    task.doLast {
+        if (!log.exists() || !log.getText('UTF-8').contains('CHUNKBASEMOD_SMOKE PASS')) {
+            throw new GradleException("NeoForge client smoke test failed, see ${log}")
+        }
+    }
 }
 tasks.matching { it.name == 'runJarServer' }.configureEach { task ->
     task.dependsOn(tasks.named('jar'))
