@@ -3,6 +3,20 @@ plugins {
     id 'net.fabricmc.fabric-loom'
 }
 
+repositories {
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'TerraformersMC'
+                url = uri('https://maven.terraformersmc.com/releases')
+            }
+        }
+        filter {
+            includeGroup('com.terraformersmc')
+        }
+    }
+}
+
 dependencies {
     minecraft("com.mojang:minecraft:${minecraft_version}")
     implementation("net.fabricmc:fabric-loader:${fabric_loader_version}")
@@ -13,6 +27,10 @@ dependencies {
         implementation(project(":seedfinding:${it}"))
         include(project(":seedfinding:${it}"))
     }
+
+    // Mod Menu, optional (fabric.mod.json `suggests`): compiled against, never shipped.
+    // https://maven.terraformersmc.com/releases/com/terraformersmc/modmenu/maven-metadata.xml
+    compileOnly("com.terraformersmc:modmenu:${modmenu_version}")
 }
 
 fabricApi {
@@ -23,6 +41,23 @@ fabricApi {
         enableGameTests = true
         enableClientGameTests = true
         eula = true
+    }
+}
+
+dependencies {
+    // Mod Menu on the GameTest runtime only (the `gametest` source set exists once fabricApi is configured), to check
+    // that its configuration button opens the Settings tab. The GameTest mod also compiles against it.
+    gametestImplementation("com.terraformersmc:modmenu:${modmenu_version}")
+}
+
+// Mod Menu's update checker would call Modrinth during the client GameTests: turn it off in their run folder.
+tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+    doFirst {
+        def config = file('build/run/clientGameTest/config/modmenu.json')
+        if (!config.exists()) {
+            config.parentFile.mkdirs()
+            config.text = '{ "update_checker": false }'
+        }
     }
 }
 
