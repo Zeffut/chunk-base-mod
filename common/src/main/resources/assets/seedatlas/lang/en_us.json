@@ -93,7 +93,7 @@
   "seedatlas.settings.section.controls": "Controls",
   "seedatlas.settings.crack": "Built-in crack",
   "seedatlas.settings.crack.tooltip": "In multiplayer, records the structures you explore and finds the World Seed from them. Same as /seedatlas crack enable|disable.",
-  "seedatlas.settings.seed.current": "World Seed: %s · %s",
+  "seedatlas.settings.seed.current": "%s · %s",
   "seedatlas.settings.seed.change": "Change",
   "seedatlas.settings.seed.forget": "Forget the World Seed",
   "seedatlas.settings.seed.forget.tooltip": "Forgets the World Seed of this server, here and in its Seed Profile. Same as /seedatlas seed forget.",

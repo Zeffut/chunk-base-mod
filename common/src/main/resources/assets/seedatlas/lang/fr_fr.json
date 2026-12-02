@@ -93,7 +93,7 @@
   "seedatlas.settings.section.controls": "Commandes",
   "seedatlas.settings.crack": "Crack intégré",
   "seedatlas.settings.crack.tooltip": "En multijoueur, relève les structures que vous explorez et en déduit la World Seed. Comme /seedatlas crack enable|disable.",
-  "seedatlas.settings.seed.current": "Seed du monde : %s · %s",
+  "seedatlas.settings.seed.current": "%s · %s",
   "seedatlas.settings.seed.change": "Changer",
   "seedatlas.settings.seed.forget": "Oublier la seed du monde",
   "seedatlas.settings.seed.forget.tooltip": "Oublie la seed de ce serveur, ici et dans son Seed Profile. Comme /seedatlas seed forget.",

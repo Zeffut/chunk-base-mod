@@ -121,7 +121,7 @@ final class SettingsTab {
     }
 
     /**
-     * The World Seed row: the seed and its status ("World Seed: 8675309 · Status: Confirmed (typed by you)"), or the
+     * The World Seed row, under the section title: the seed and its status ("8675309 · Seed status: Confirmed (typed by you)"), or the
      * message of the last seed typed or forgotten until the status changes. Wraps on two lines when too long.
      */
     private static AbstractWidget seedStatusText(Context context, SeedStatus status) {
