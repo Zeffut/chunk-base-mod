@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -99,45 +100,49 @@ public class CrackKnownAnswerGameTest {
     private static final int FILTERS_PER_KIND = 2;
     /** Buried treasures are searched chunk by chunk in this radius around the origin. */
     private static final int TREASURE_RADIUS = 96;
+    /**
+     * Wall-clock time a Crack has to find the World Seed. Alone, each takes seconds to a minute; all of them run at once
+     * on shared cores, possibly beside another heavy build, so the margin is wide. Ticks are no budget: unthrottled,
+     * the 18,000 ticks of 15 game minutes went by in 6 s.
+     */
+    private static final Duration DEADLINE = Duration.ofMinutes(10);
 
-    @GameTest(maxTicks = 20 * 60 * 15)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void crackFindsSeed8675309(GameTestHelper helper) {
         crackKnownAnswer(helper, 8675309L);
     }
 
-    @GameTest(maxTicks = 20 * 60 * 15)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void crackFindsNegativeSeed(GameTestHelper helper) {
         crackKnownAnswer(helper, -4530634556500121041L);
     }
 
-    @GameTest(maxTicks = 20 * 60 * 15)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void filtersNarrowDownSeed8675309(GameTestHelper helper) {
         filtersKnownAnswer(helper, 8675309L);
     }
 
-    @GameTest(maxTicks = 20 * 60 * 15)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void filtersNarrowDownNegativeSeed(GameTestHelper helper) {
         filtersKnownAnswer(helper, -4530634556500121041L);
     }
 
-    @GameTest(maxTicks = 20 * 60 * 15)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void pillarsCrackSeed8675309(GameTestHelper helper) {
         pillarsKnownAnswer(helper, 8675309L);
     }
 
-    @GameTest(maxTicks = 20 * 60 * 15)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void pillarsCrackNegativeSeed(GameTestHelper helper) {
         pillarsKnownAnswer(helper, -4530634556500121041L);
     }
 
-    /** Game ticks run unthrottled here: a budget of 20 * 60 * 60 * 10 was spent in about a minute under load. */
-    @GameTest(maxTicks = 20 * 60 * 60 * 100)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void biomesCrackSeed8675309WithASpoofedHashedSeed(GameTestHelper helper) {
         biomesKnownAnswer(helper, 8675309L, OptionalLong.of(BiomeManager.obfuscateSeed(8675309L) ^ 0x5EED));
     }
 
-    /** Game ticks run unthrottled here: the tick budget is spent in about a minute with the other Cracks running. */
-    @GameTest(maxTicks = 20 * 60 * 60 * 100)
+    @GameTest(maxTicks = WallClock.NO_TICK_LIMIT)
     public void biomesCrackNegativeSeedWithoutHashedSeed(GameTestHelper helper) {
         biomesKnownAnswer(helper, -4530634556500121041L, OptionalLong.empty());
     }
@@ -175,21 +180,20 @@ public class CrackKnownAnswerGameTest {
         generated.forEach(crack::observe);
         hashedSeed.ifPresent(crack::hashedSeed);
 
-        long[] reported = {0};
-        helper.succeedWhen(() -> {
+        WallClock.succeedWithin(helper, DEADLINE, () -> {
             CrackProgress progress = crack.progress();
             if (progress.state() == CrackState.FAILED || progress.state() == CrackState.CANCELLED) {
                 crack.close();
-                helper.fail("seed " + worldSeed + ": crack ended " + progress);
+                throw WallClock.stop(helper, "seed " + worldSeed + ": crack ended " + progress);
             }
             helper.assertTrue(progress.state() == CrackState.FOUND, "crack still " + progress);
             // The Seed Candidate is proposed, and verified, just after the Crack says FOUND.
             helper.assertTrue(resolution.status().worldSeed().isPresent(), "not proposed yet " + resolution.status());
-            if (reported[0]++ == 0) {
-                Constants.LOG.info("[SeedAtlasCrack] seed {}, Hashed Seed {}: biome check of {} Structure Seeds ({} World Seeds) in {} s,"
-                        + " proposed {}, resolution {}", worldSeed, hashedSeed, progress.structureSeedCandidates(), progress.biomeToCheck(),
-                    String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed, resolution.status());
-            }
+        }, () -> {
+            CrackProgress progress = crack.progress();
+            Constants.LOG.info("[SeedAtlasCrack] seed {}, Hashed Seed {}: biome check of {} Structure Seeds ({} World Seeds) in {} s,"
+                    + " proposed {}, resolution {}", worldSeed, hashedSeed, progress.structureSeedCandidates(), progress.biomeToCheck(),
+                String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed, resolution.status());
             crack.close();
             helper.assertTrue(proposed.equals(List.of(List.of(worldSeed))), "seed " + worldSeed + ": proposed " + proposed);
             SeedStatus status = resolution.status();
@@ -226,18 +230,16 @@ public class CrackKnownAnswerGameTest {
         Constants.LOG.info("[SeedAtlasCrack] seed {}: pillars {} (pillar seeds {}) and {} structures ({} bits)", worldSeed,
             pillars.heights(), crack.progress().pillarSeeds(), few, String.format("%.1f", crack.progress().baseBits()));
 
-        long[] reported = {0};
-        helper.succeedWhen(() -> {
+        WallClock.succeedWithin(helper, DEADLINE, () -> {
             CrackProgress progress = crack.progress();
             if (progress.state() == CrackState.FAILED || progress.state() == CrackState.CANCELLED) {
                 crack.close();
-                helper.fail("seed " + worldSeed + ": crack ended " + progress);
+                throw WallClock.stop(helper, "seed " + worldSeed + ": crack ended " + progress);
             }
             helper.assertTrue(progress.state() == CrackState.FOUND, "crack still " + progress);
-            if (reported[0]++ == 0) {
-                Constants.LOG.info("[SeedAtlasCrack] seed {}: pillars path {} in {} s, proposed {}", worldSeed, progress,
-                    String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed);
-            }
+        }, () -> {
+            Constants.LOG.info("[SeedAtlasCrack] seed {}: pillars path {} in {} s, proposed {}", worldSeed, crack.progress(),
+                String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed);
             crack.close();
             helper.assertTrue(proposed.equals(List.of(List.of(worldSeed))), "seed " + worldSeed + ": proposed " + proposed);
         });
@@ -274,23 +276,22 @@ public class CrackKnownAnswerGameTest {
         with.hashedSeed(hashedSeed);
         long started = System.nanoTime();
 
-        long[] reported = {0};
-        helper.succeedWhen(() -> {
+        WallClock.succeedWithin(helper, DEADLINE, () -> {
             CrackProgress a = without.progress(), b = with.progress();
             for (CrackProgress p : List.of(a, b)) {
                 if (p.state() == CrackState.FAILED || p.state() == CrackState.CANCELLED) {
                     without.close();
                     with.close();
-                    helper.fail("seed " + worldSeed + ": crack ended " + p);
+                    throw WallClock.stop(helper, "seed " + worldSeed + ": crack ended " + p);
                 }
             }
             helper.assertTrue(a.structureSeedCandidates() > 0 && a.state() != CrackState.RUNNING, "lifting only still " + a);
             helper.assertTrue(b.state() == CrackState.FOUND, "with filters still " + b);
-            if (reported[0]++ == 0) {
-                Constants.LOG.info("[SeedAtlasCrack] seed {}: lifting {} -> {} Structure Seeds ({}); with filters {} -> {} ({}), in {} s",
-                    worldSeed, lifting, a.structureSeedCandidates(), a.state(), filterKinds, b.structureSeedCandidates(), b.state(),
-                    String.format("%.1f", (System.nanoTime() - started) / 1e9));
-            }
+        }, () -> {
+            CrackProgress a = without.progress(), b = with.progress();
+            Constants.LOG.info("[SeedAtlasCrack] seed {}: lifting {} -> {} Structure Seeds ({}); with filters {} -> {} ({}), in {} s",
+                worldSeed, lifting, a.structureSeedCandidates(), a.state(), filterKinds, b.structureSeedCandidates(), b.state(),
+                String.format("%.1f", (System.nanoTime() - started) / 1e9));
             without.close();
             with.close();
             helper.assertTrue(b.structureSeedCandidates() < a.structureSeedCandidates(),
@@ -315,18 +316,16 @@ public class CrackKnownAnswerGameTest {
         Constants.LOG.info("[SeedAtlasCrack] seed {}: {} generated structures {} ({} lifting bits), crack started",
             worldSeed, generated.size(), perKind, String.format("%.1f", fed.liftingBits()));
 
-        long[] reported = {0};
-        helper.succeedWhen(() -> {
+        WallClock.succeedWithin(helper, DEADLINE, () -> {
             CrackProgress progress = crack.progress();
             if (progress.state() == CrackState.FAILED || progress.state() == CrackState.CANCELLED) {
                 crack.close();
-                helper.fail("seed " + worldSeed + ": crack ended " + progress);
+                throw WallClock.stop(helper, "seed " + worldSeed + ": crack ended " + progress);
             }
             helper.assertTrue(progress.state() == CrackState.FOUND, "crack still " + progress);
-            if (reported[0]++ == 0) {
-                Constants.LOG.info("[SeedAtlasCrack] seed {}: {} in {} s, proposed {}", worldSeed, progress,
-                    String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed);
-            }
+        }, () -> {
+            Constants.LOG.info("[SeedAtlasCrack] seed {}: {} in {} s, proposed {}", worldSeed, crack.progress(),
+                String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed);
             crack.close();
             helper.assertTrue(proposed.equals(List.of(List.of(worldSeed))), "seed " + worldSeed + ": proposed " + proposed);
         });

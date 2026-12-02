@@ -148,7 +148,7 @@ public class StructureFindersGameTest {
                     }
                 }
             }
-            // Structures of this test nearby (built now, or by an earlier run: the GameTest world is kept) are no error.
+            // Other structures of this test built nearby are no error (each run starts from a fresh world: see fabric/build.gradle).
             found.removeIf(o -> starts.containsKey(o) && !o.equals(expected));
             if (!found.equals(Set.of(expected))) {
                 errors.add("placed " + expected + " (pieces " + entry.getValue().getPieces().size() + ", box " + box + "), found " + found);

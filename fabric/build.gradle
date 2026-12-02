@@ -109,3 +109,18 @@ sourceSets.configureEach {
         }
     }
 }
+
+// Server GameTests start from a fresh world: tests build structures at their true coordinates, and a kept world piles
+// them up run after run (jungle pyramids settle on the previous run's, until above the finders' search height).
+// `-PgametestFilter=<test id pattern>` runs only the matching tests (e.g. `seedatlas-gametest:structure_*`).
+tasks.matching { it.name == 'runGameTest' }.configureEach {
+    doFirst {
+        delete(file('build/run/gameTest/world'))
+    }
+    // The Crack's threads run at the lowest priority, to spare the game; here they would starve behind any other busy
+    // process (Windows runs lowest-priority threads only when nothing else is ready), so priorities are ignored.
+    jvmArgs('-XX:-UseThreadPriorities')
+    if (project.hasProperty('gametestFilter')) {
+        systemProperty('fabric-api.gametest.filter', project.property('gametestFilter'))
+    }
+}
