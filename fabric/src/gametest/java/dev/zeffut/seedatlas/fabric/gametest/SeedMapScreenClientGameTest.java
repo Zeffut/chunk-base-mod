@@ -39,6 +39,8 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
 
             KeyMapping openSeedMap = KeyMapping.get("key.seedatlas.open_seed_map");
             assertThat(openSeedMap != null, "the Seed Atlas key mapping is registered");
+            assertThat(openSeedMap.getDefaultKey().equals(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_GRAVE)),
+                "the Seed Map opens by default with the key left of 1 (` in QWERTY, ² in AZERTY): " + openSeedMap.getDefaultKey());
             input.pressKey(openSeedMap);
             context.waitForScreen(SeedMapScreen.class);
 

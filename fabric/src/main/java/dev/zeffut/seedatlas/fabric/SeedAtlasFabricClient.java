@@ -19,9 +19,10 @@ public final class SeedAtlasFabricClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        // Default N: M is usually taken by Map Mods.
+        // The mod's only key. Default: the key left of 1 (` in QWERTY, ² in AZERTY), free in vanilla and in the usual
+        // Map Mods (M, N...). Every setting lives in the Seed Map's own screen (ticket 14).
         KeyMapping openSeedMap = KeyMappingHelper.registerKeyMapping(
-            new KeyMapping("key.seedatlas.open_seed_map", InputConstants.KEY_N, CATEGORY));
+            new KeyMapping("key.seedatlas.open_seed_map", InputConstants.KEY_GRAVE, CATEGORY));
         SeedSession.register();
         SeedCommands.register();
         BiomeObserver biomeObserver = new BiomeObserver();

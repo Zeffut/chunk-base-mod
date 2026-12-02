@@ -40,7 +40,7 @@ Seed Atlas est un mod client qui :
 
 ### Seed Map
 
-13. As a player, I want to open the Seed Map with a key (default `N`, configurable, to avoid clashing with Map Mods on `M`), so that it feels native.
+13. As a player, I want to open the Seed Map with a key (default: the key left of `1`, `` ` `` in QWERTY and `²` in AZERTY, configurable, to avoid clashing with Map Mods on `M`; it is the mod's only key, every setting lives in the Seed Map screen), so that it feels native.
 14. As a player, I want the map to center on my position and show my heading, so that I can orient myself.
 15. As a player, I want to pan by dragging and zoom with the wheel, so that I can explore far areas.
 16. As a player, I want biomes drawn with in-game-like colors and a hover tooltip naming the biome and its coordinates, so that I can read the map.
