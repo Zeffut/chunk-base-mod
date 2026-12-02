@@ -125,7 +125,7 @@ public class StructureFindersGameTest {
         Constants.LOG.info("[SeedAtlasFinders] seed {}: {} structures {} checked in {} s, {} errors", SEED, starts.size(), perKind,
             String.format("%.1f", (System.nanoTime() - started) / 1e9), errors.size());
         errors.forEach(error -> Constants.LOG.error("[SeedAtlasFinders] {}", error));
-        helper.assertTrue(perKind.size() == StructureObservation.Kind.values().length, "every Feature Kind generated: " + perKind);
+        helper.assertTrue(perKind.size() == SETS.size(), "every lifting Feature Kind generated: " + perKind);
         helper.assertTrue(errors.isEmpty(), errors.size() + " finder errors, first: " + (errors.isEmpty() ? "" : errors.getFirst()));
         helper.succeed();
     }

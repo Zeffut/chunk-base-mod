@@ -15,9 +15,10 @@ import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Runs the {@link StructureFinders} on the Overworld chunks the client receives, off the render thread: one daemon
+ * Runs the {@link StructureFinders} on the Overworld and End chunks the client receives (end cities are only looked for
+ * in the End, every other structure only in the Overworld), off the render thread: one daemon
  * thread of minimum priority with a bounded queue (a full queue drops the chunk, which is scanned again if it is
- * sent again). Each chunk is scanned once per session; {@link #clear()} forgets them (new session, Crack reset).
+ * sent again). Each chunk of a dimension is scanned once per session; {@link #clear()} forgets them (new session, Crack reset).
  * Reading the client level from that thread is what SeedcrackerX does: chunk lookups go through an atomic array and
  * block reads through volatile palettes, and a scan that races a chunk update at worst misses a structure.
  */
@@ -49,10 +50,12 @@ public final class StructureObserver {
      * full; the structures recognised go to {@code observations}, on the finder thread.
      */
     public void chunkReceived(ClientLevel level, int chunkX, int chunkZ, Consumer<StructureObservation> observations) {
-        if (!Level.OVERWORLD.equals(level.dimension()) || pool.getQueue().remainingCapacity() == 0) {
+        boolean end = Level.END.equals(level.dimension());
+        if (!end && !Level.OVERWORLD.equals(level.dimension()) || pool.getQueue().remainingCapacity() == 0) {
             return;
         }
-        long key = ((long) chunkX << 32) | (chunkZ & 0xFFFFFFFFL);
+        // Bit 63 tells the End's chunks from the Overworld's (chunk coordinates fit in 26 bits).
+        long key = ((long) chunkX << 32 & 0x7FFFFFFF_00000000L) | (chunkZ & 0xFFFFFFFFL) | (end ? Long.MIN_VALUE : 0);
         if (!scanned.add(key)) {
             return;
         }
@@ -63,7 +66,9 @@ public final class StructureObserver {
             }
             try {
                 lastScanThread = Thread.currentThread().getName();
-                for (StructureObservation found : finders.find(level, level::getNoiseBiome, chunkX, chunkZ)) {
+                Set<StructureObservation> structures = end ? finders.findInEnd(level, level::getNoiseBiome, chunkX, chunkZ)
+                    : finders.find(level, level::getNoiseBiome, chunkX, chunkZ);
+                for (StructureObservation found : structures) {
                     if (generation.get() == queuedIn) {
                         observations.accept(found);
                     }

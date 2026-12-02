@@ -13,6 +13,7 @@ Seed Atlas includes the third-party code listed below. Each entry gives the proj
   - `fabric/src/main/java/dev/zeffut/seedatlas/fabric/crack/`: the structure finders of `finder/structure/` and `finder/`:
     - `PieceFinder.java` (`PieceFinder.java`, `Finder.java`), `JigsawFinder.java`, `AbstractTempleFinder.java`;
     - `DesertPyramidFinder.java`, `JunglePyramidFinder.java`, `SwampHutFinder.java`, `IglooFinder.java`;
+    - `BuriedTreasureFinder.java` (`BuriedTreasureFinder.java`, `BlockFinder.java`), `MonumentFinder.java`, `TrialChambersFinder.java`, `EndCityFinder.java`;
     - `ShipwreckFinder.java` (`ShipwreckFinder.java`, `BlockFinder.java`), whose chest analysis SeedcrackerX credits to casual-mod by skyrising (https://github.com/skyrising/casual-mod).
 
 ## SeedFinding libraries
