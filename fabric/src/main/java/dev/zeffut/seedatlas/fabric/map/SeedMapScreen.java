@@ -17,11 +17,14 @@ import dev.zeffut.seedatlas.seed.SeedStatus;
 import dev.zeffut.seedatlas.world.Feature;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.FeatureRegion;
+import dev.zeffut.seedatlas.world.PortalLink;
 import dev.zeffut.seedatlas.world.SlimeChunks;
 import dev.zeffut.seedatlas.world.WorldSpawn;
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -29,6 +32,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
@@ -42,7 +46,9 @@ import net.minecraft.world.level.biome.Biome;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The Seed Map interface, opened by the mod's only key, in two tabs. The Map tab: the Overworld biomes of the resolved World Seed, centred on the player, with a status panel (state
+ * The Seed Map interface, opened by the mod's only key, in two tabs. The Map tab: the biomes of the resolved World
+ * Seed in the player's dimension (Overworld, Nether or End; buttons at the bottom left switch dimension), centred on
+ * the player, with a status panel (state
  * and Seed Source, and the built-in Crack's progress while the seed is not confirmed). Without a usable seed (unknown
  * or rejected) it explains how to get one instead, with the Crack's progress; an unconfirmed seed is drawn with a
  * visible warning. Once the Crack's seed is verified the screen switches to the map by itself. Drag to pan, wheel to zoom, hover for
@@ -50,7 +56,10 @@ import org.jspecify.annotations.Nullable;
  * Feature icons of the shown Feature Kinds come the same way: estimated first (faded), then checked by the exact
  * generation; hover one for its kind and coordinates. The world spawn has its icon at any zoom, and the slime chunks
  * tint their chunks green once zoomed in close enough to tell chunks apart. Far out, the densest kinds and then all Features are left out
- * so icons never pile up. The {@link LayerSidebar} on the right shows or hides each Layer for the session.
+ * so icons never pile up. The {@link LayerSidebar} on the right shows or hides each Layer of the dimension for the
+ * session. A click on the map marks a point; the status panel gives its coordinates and, in the Overworld and the
+ * Nether, the point a Nether portal links it to in the other dimension (the hover tooltip gives the same for the block
+ * under the mouse). Switching between the Overworld and the Nether keeps the view on the linked place.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
@@ -86,11 +95,30 @@ public final class SeedMapScreen extends Screen {
         MAP, SETTINGS
     }
 
-    /** The last map opened, reused while the World Seed does not change so its tiles stay cached between openings. */
-    private static @Nullable SeedMap lastMap;
+    /** Mapped dimensions, in the order of the selector. */
+    private static final List<ResourceKey<Level>> DIMENSIONS = List.of(Level.OVERWORLD, Level.NETHER, Level.END);
+    private static final int DIMENSION_BUTTON_HEIGHT = 16;
+    private static final int PORTAL_LINK = 0xFF80E0FF;
+    private static final int MARK = 0xFFFFD040;
 
-    private final @Nullable SeedMap map;
-    private final boolean vanillaOverworld;
+    /**
+     * The maps opened for {@link #lastSeed}, one per dimension, reused while the World Seed does not change so their
+     * tiles stay cached between openings and dimension switches.
+     */
+    private static final Map<ResourceKey<Level>, SeedMap> lastMaps = new HashMap<>();
+    private static long lastSeed;
+
+    private @Nullable SeedMap map;
+    private ResourceKey<Level> dimension;
+    /** Whether each dimension of the open world uses its default generator, asked once per dimension. */
+    private final Map<ResourceKey<Level>, Boolean> vanillaDimensions = new HashMap<>();
+    /** The point the player clicked on the map, in {@link #dimension}, if any. */
+    private int @Nullable [] markedPoint;
+    /** Where the left button went down on the map, and whether it moved since (a drag, not a click). */
+    private double pressX, pressY;
+    private boolean dragged;
+    /** True once {@link #init} has run: widgets exist and are rebuilt on a dimension switch. */
+    private boolean widgetsBuilt;
     private final TileTextures textures = new TileTextures();
     private final SettingsTab settingsTab = new SettingsTab();
     private @Nullable MapCamera camera;
@@ -134,10 +162,10 @@ public final class SeedMapScreen extends Screen {
     private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip) {
     }
 
-    private SeedMapScreen(@Nullable SeedMap map, boolean vanillaOverworld) {
+    private SeedMapScreen(@Nullable SeedMap map, ResourceKey<Level> dimension) {
         super(Component.translatable("screen.seedatlas.seed_map"));
         this.map = map;
-        this.vanillaOverworld = vanillaOverworld;
+        this.dimension = dimension;
         this.layerDefaults = settings().get();
         for (Layer layer : Layer.values()) {
             if (layerDefaults.shownByDefault(layer)) {
@@ -146,18 +174,32 @@ public final class SeedMapScreen extends Screen {
         }
     }
 
-    /** Opens the Seed Map for the World Seed resolved for the current world, or explains why there is none. */
+    /**
+     * Opens the Seed Map for the World Seed resolved for the current world, on the player's dimension (the Overworld
+     * when it has no map, e.g. a modded dimension), or explains why there is no seed.
+     */
     public static SeedMapScreen open(Minecraft minecraft) {
+        ResourceKey<Level> dimension = minecraft.player != null && DIMENSIONS.contains(minecraft.player.level().dimension())
+            ? minecraft.player.level().dimension() : Level.OVERWORLD;
         SeedStatus status = SeedSession.status();
         if (!usable(status)) {
-            return new SeedMapScreen(null, true);
+            return new SeedMapScreen(null, dimension);
         }
-        long worldSeed = status.worldSeed().getAsLong();
-        if (lastMap == null || lastMap.worldSeed() != worldSeed || lastMap.hasFailed()) {
-            lastMap = SeedMap.open(worldSeed, Level.OVERWORLD);
+        return new SeedMapScreen(mapFor(status.worldSeed().getAsLong(), dimension), dimension);
+    }
+
+    /** The map of {@code dimension} for {@code worldSeed}, reused if already opened (and not failed). */
+    private static SeedMap mapFor(long worldSeed, ResourceKey<Level> dimension) {
+        if (worldSeed != lastSeed) {
+            lastMaps.clear();
+            lastSeed = worldSeed;
         }
-        boolean vanillaOverworld = SingleplayerSeed.read(minecraft).map(SingleplayerSeed::vanillaOverworld).orElse(true);
-        return new SeedMapScreen(lastMap, vanillaOverworld);
+        SeedMap map = lastMaps.get(dimension);
+        if (map == null || map.hasFailed()) {
+            map = SeedMap.open(worldSeed, dimension);
+            lastMaps.put(dimension, map);
+        }
+        return map;
     }
 
     /** A map is drawn for a Confirmed seed, and for a Candidate with a warning; never for a Rejected one. */
@@ -205,6 +247,62 @@ public final class SeedMapScreen extends Screen {
         return map;
     }
 
+    /** The dimension shown (for tests and tooling). */
+    public ResourceKey<Level> dimension() {
+        return dimension;
+    }
+
+    /**
+     * Shows the map of {@code target} (the dimension buttons, tests and tooling). Between the Overworld and the Nether
+     * the view moves to the linked place (coordinates divided or multiplied by 8) and the marked point to its portal
+     * counterpart; otherwise the view keeps its coordinates and the marked point is dropped.
+     */
+    public void showDimension(ResourceKey<Level> target) {
+        if (target.equals(dimension) || !DIMENSIONS.contains(target)) {
+            return;
+        }
+        if (map != null) {
+            // Drops the old map's queued work.
+            map.retainOnly(List.of());
+            map.features(List.of(), Set.of());
+            map.slimeChunks(List.of());
+            map = mapFor(map.worldSeed(), target);
+        }
+        double scale = Level.OVERWORLD.equals(dimension) && Level.NETHER.equals(target) ? 1.0 / PortalLink.NETHER_SCALE
+            : Level.NETHER.equals(dimension) && Level.OVERWORLD.equals(target) ? PortalLink.NETHER_SCALE : 1;
+        if (camera != null) {
+            camera = new MapCamera(camera.centreX() * scale, camera.centreZ() * scale, camera.blocksPerPixel());
+        }
+        int[] point = markedPoint;
+        markedPoint = point == null ? null : PortalLink.from(dimension, point[0], point[1])
+            .filter(link -> link.dimension().equals(target))
+            .map(link -> new int[] {link.blockX(), link.blockZ()})
+            .orElse(null);
+        dimension = target;
+        featureView = null;
+        slimeChunkView = null;
+        drawnIcons.clear();
+        textures.close();
+        if (widgetsBuilt) {
+            rebuildWidgets();
+        }
+    }
+
+    /** Centres the view on a block, keeping the zoom (tests and tooling). */
+    public void centreOn(double blockX, double blockZ) {
+        camera = new MapCamera(blockX, blockZ, camera != null ? camera.blocksPerPixel() : 2);
+    }
+
+    /** The point clicked on the map, {x, z} in the dimension shown, or null (tests and tooling). */
+    public int @Nullable [] markedPoint() {
+        return markedPoint == null ? null : markedPoint.clone();
+    }
+
+    /** The lines of the status panel, as drawn last (tests and tooling). */
+    public List<String> statusLines() {
+        return map == null ? List.of() : hudLines().stream().map(line -> line.text().getString()).toList();
+    }
+
     /** The Features of the last frame and how far their computation is, if any were asked for (tests and tooling). */
     public SeedMap.@Nullable FeatureView featureView() {
         return featureView;
@@ -213,6 +311,11 @@ public final class SeedMapScreen extends Screen {
     /** The slime chunks of the last frame, if the Layer is shown and the zoom close enough (tests and tooling). */
     public SeedMap.@Nullable SlimeChunkView slimeChunkView() {
         return slimeChunkView;
+    }
+
+    /** Top edge of the dimension buttons in GUI pixels, or the screen height without them (tests and tooling). */
+    public int dimensionButtonsTop() {
+        return tab == Tab.MAP && map != null ? height - DIMENSION_BUTTON_HEIGHT - 4 : height;
     }
 
     /** Left edge of the Layer sidebar in GUI pixels, or the screen width when it is folded (tests and tooling). */
@@ -227,6 +330,8 @@ public final class SeedMapScreen extends Screen {
         boolean shown = map != null;
         if (usable(status) != shown || shown && status.worldSeed().getAsLong() != map.worldSeed()) {
             SeedMapScreen next = open(minecraft);
+            next.showDimension(dimension);
+            next.markedPoint = markedPoint;
             next.camera = camera;
             next.tab = tab;
             next.parent = parent;
@@ -252,6 +357,7 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     protected void init() {
+        widgetsBuilt = true;
         if (camera == null) {
             LocalPlayer player = minecraft.player;
             camera = player != null ? new MapCamera(player.getX(), player.getZ(), 2) : new MapCamera(0, 0, 2);
@@ -261,8 +367,24 @@ public final class SeedMapScreen extends Screen {
         if (tab == Tab.SETTINGS) {
             settingsTab.init(new SettingsTab.Context(minecraft, settings(), this), width, height, 26, this::addRenderableWidget);
         } else if (map != null) {
-            sidebar.init(minecraft, sidebarTarget, width, height, this::addRenderableWidget, this::rebuildWidgets);
+            sidebar.init(minecraft, sidebarTarget, Layer.in(dimension), width, height, this::addRenderableWidget, this::rebuildWidgets);
+            int x = 2;
+            for (ResourceKey<Level> target : DIMENSIONS) {
+                Component name = dimensionName(target);
+                Button button = Button.builder(name, pressed -> showDimension(target))
+                    .tooltip(Tooltip.create(Component.translatable("screen.seedatlas.dimension.tooltip", name)))
+                    .bounds(x, height - DIMENSION_BUTTON_HEIGHT - 2, font.width(name) + 12, DIMENSION_BUTTON_HEIGHT)
+                    .build();
+                // The dimension shown is pressed in, like the current tab.
+                button.active = !target.equals(dimension);
+                addRenderableWidget(button);
+                x += button.getWidth() + 2;
+            }
         }
+    }
+
+    private static Component dimensionName(ResourceKey<Level> dimension) {
+        return Component.translatable("seedatlas.dimension." + dimension.identifier().getPath());
     }
 
     private Button tabButton(Tab target, String key, int x) {
@@ -327,6 +449,7 @@ public final class SeedMapScreen extends Screen {
             drawSlimeChunks(graphics);
             drawFeatures(graphics);
             drawWorldSpawn(graphics);
+            drawMarkedPoint(graphics);
             drawPlayer(graphics);
             if (mapTab) {
                 drawHud(graphics);
@@ -364,7 +487,9 @@ public final class SeedMapScreen extends Screen {
         double blocksPerPixel = camera.blocksPerPixel();
         Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
         for (Layer layer : shownLayers) {
-            layer.featureKind().filter(kind -> visibleAtZoom(kind, blocksPerPixel)).ifPresent(kinds::add);
+            if (layer.isIn(dimension)) {
+                layer.featureKind().filter(kind -> visibleAtZoom(kind, blocksPerPixel)).ifPresent(kinds::add);
+            }
         }
         if (kinds.isEmpty()) {
             map.features(List.of(), kinds);
@@ -400,7 +525,7 @@ public final class SeedMapScreen extends Screen {
      * also drops queued work.
      */
     private void drawSlimeChunks(GuiGraphicsExtractor graphics) {
-        if (!shownLayers.contains(Layer.SLIME_CHUNKS) || camera.blocksPerPixel() > MAX_SLIME_BLOCKS_PER_PIXEL) {
+        if (!shownLayers.contains(Layer.SLIME_CHUNKS) || !Layer.SLIME_CHUNKS.isIn(dimension) || camera.blocksPerPixel() > MAX_SLIME_BLOCKS_PER_PIXEL) {
             map.slimeChunks(List.of());
             slimeChunkView = null;
             return;
@@ -440,7 +565,7 @@ public final class SeedMapScreen extends Screen {
 
     /** Draws the world spawn's icon, at any zoom: one icon, the map's landmark. */
     private void drawWorldSpawn(GuiGraphicsExtractor graphics) {
-        if (!shownLayers.contains(Layer.WORLD_SPAWN)) {
+        if (!shownLayers.contains(Layer.WORLD_SPAWN) || !Layer.WORLD_SPAWN.isIn(dimension)) {
             return;
         }
         map.worldSpawn().ifPresent(spawn -> {
@@ -489,9 +614,22 @@ public final class SeedMapScreen extends Screen {
         textures.endFrame();
     }
 
+    /** A cross on the point the player clicked. */
+    private void drawMarkedPoint(GuiGraphicsExtractor graphics) {
+        if (markedPoint == null) {
+            return;
+        }
+        int x = (int) Math.round(camera.screenX(markedPoint[0] + 0.5, width));
+        int y = (int) Math.round(camera.screenY(markedPoint[1] + 0.5, height));
+        graphics.fill(x - 5, y - 1, x + 6, y + 2, 0xFF000000);
+        graphics.fill(x - 1, y - 5, x + 2, y + 6, 0xFF000000);
+        graphics.fill(x - 4, y, x + 5, y + 1, MARK);
+        graphics.fill(x, y - 4, x + 1, y + 5, MARK);
+    }
+
     private void drawPlayer(GuiGraphicsExtractor graphics) {
         LocalPlayer player = minecraft.player;
-        if (player == null || !Level.OVERWORLD.equals(player.level().dimension())) {
+        if (player == null || !dimension.equals(player.level().dimension())) {
             return;
         }
         float x = (float) camera.screenX(player.getX(), width);
@@ -541,36 +679,7 @@ public final class SeedMapScreen extends Screen {
      * confirmed.
      */
     private void drawHud(GuiGraphicsExtractor graphics) {
-        SeedStatus status = SeedSession.status();
-        List<Line> lines = new ArrayList<>();
-        lines.add(new Line(title, TEXT));
-        lines.add(new Line(Component.translatable("screen.seedatlas.seed", Long.toString(map.worldSeed())), TEXT_DIM));
-        lines.add(new Line(SeedStatusText.summary(status), SeedStatusText.colour(status.state())));
-        if (status.state() == SeedState.CANDIDATE) {
-            lines.add(new Line(Component.translatable("screen.seedatlas.unconfirmed"), SeedStatusText.WARNING_COLOUR));
-            status.reason().ifPresent(reason -> lines.add(new Line(SeedStatusText.reason(status), SeedStatusText.WARNING_COLOUR)));
-        }
-        if (!vanillaOverworld) {
-            lines.add(new Line(Component.translatable("screen.seedatlas.not_vanilla"), SeedStatusText.WARNING_COLOUR));
-        }
-        if (status.state() != SeedState.CONFIRMED) {
-            SeedSession.crack().ifPresent(crack ->
-                CrackStatusText.lines(crack.status()).forEach(line -> lines.add(new Line(line.text(), line.colour()))));
-        }
-        LocalPlayer player = minecraft.player;
-        if (player != null && !Level.OVERWORLD.equals(player.level().dimension())) {
-            lines.add(new Line(Component.translatable("screen.seedatlas.overworld_only"), TEXT_DIM));
-        }
-        if (featureView != null && featureView.waiting() > 0) {
-            lines.add(new Line(Component.translatable("screen.seedatlas.features.estimating", featureView.waiting()), TEXT_DIM));
-        } else if (featureView != null && featureView.unchecked() > 0) {
-            lines.add(new Line(Component.translatable("screen.seedatlas.features.checking", featureView.unchecked()), TEXT_DIM));
-        } else if (featureView == null && shownLayers.stream().anyMatch(layer -> layer.featureKind().isPresent())) {
-            lines.add(new Line(Component.translatable("screen.seedatlas.features.zoom_in"), TEXT_DIM));
-        }
-        if (slimeChunkView == null && shownLayers.contains(Layer.SLIME_CHUNKS)) {
-            lines.add(new Line(Component.translatable("screen.seedatlas.slime_chunks.zoom_in"), TEXT_DIM));
-        }
+        List<Line> lines = hudLines();
         int maxWidth = Math.max(100, Math.min(width / 2, 260));
         List<List<FormattedCharSequence>> wrapped = lines.stream().map(line -> font.split(line.text(), maxWidth)).toList();
         int panelWidth = wrapped.stream().flatMap(List::stream).mapToInt(font::width).max().orElse(0);
@@ -583,6 +692,49 @@ public final class SeedMapScreen extends Screen {
                 y += 11;
             }
         }
+    }
+
+    private List<Line> hudLines() {
+        SeedStatus status = SeedSession.status();
+        List<Line> lines = new ArrayList<>();
+        lines.add(new Line(title, TEXT));
+        lines.add(new Line(Component.translatable("screen.seedatlas.seed", Long.toString(map.worldSeed())), TEXT_DIM));
+        lines.add(new Line(SeedStatusText.summary(status), SeedStatusText.colour(status.state())));
+        if (status.state() == SeedState.CANDIDATE) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.unconfirmed"), SeedStatusText.WARNING_COLOUR));
+            status.reason().ifPresent(reason -> lines.add(new Line(SeedStatusText.reason(status), SeedStatusText.WARNING_COLOUR)));
+        }
+        if (!vanillaDimensions.computeIfAbsent(dimension, d -> SingleplayerSeed.vanillaGenerator(minecraft, d))) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.not_vanilla"), SeedStatusText.WARNING_COLOUR));
+        }
+        if (status.state() != SeedState.CONFIRMED) {
+            SeedSession.crack().ifPresent(crack ->
+                CrackStatusText.lines(crack.status()).forEach(line -> lines.add(new Line(line.text(), line.colour()))));
+        }
+        LocalPlayer player = minecraft.player;
+        if (player != null && !dimension.equals(player.level().dimension())) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.player_elsewhere"), TEXT_DIM));
+        }
+        if (markedPoint != null) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.marked_point", markedPoint[0], markedPoint[1]), MARK));
+            PortalLink.from(dimension, markedPoint[0], markedPoint[1]).ifPresent(link -> lines.add(new Line(portalLinkText(link), PORTAL_LINK)));
+        }
+        if (featureView != null && featureView.waiting() > 0) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.features.estimating", featureView.waiting()), TEXT_DIM));
+        } else if (featureView != null && featureView.unchecked() > 0) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.features.checking", featureView.unchecked()), TEXT_DIM));
+        } else if (featureView == null && shownLayers.stream().anyMatch(layer -> layer.isIn(dimension) && layer.featureKind().isPresent())) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.features.zoom_in"), TEXT_DIM));
+        }
+        if (slimeChunkView == null && shownLayers.contains(Layer.SLIME_CHUNKS) && Layer.SLIME_CHUNKS.isIn(dimension)) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.slime_chunks.zoom_in"), TEXT_DIM));
+        }
+        return lines;
+    }
+
+    /** "Nether: X 100  Z -25": where a Nether portal at the point leads. */
+    private static Component portalLinkText(PortalLink link) {
+        return Component.translatable("screen.seedatlas.portal_link", dimensionName(link.dimension()), link.blockX(), link.blockZ());
     }
 
     private void hoverTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int sampleStep) {
@@ -603,6 +755,7 @@ public final class SeedMapScreen extends Screen {
             });
         }
         lines.add(Component.translatable("screen.seedatlas.coordinates", blockX, blockZ));
+        PortalLink.from(dimension, blockX, blockZ).ifPresent(link -> lines.add(portalLinkText(link).copy().withStyle(ChatFormatting.AQUA)));
         int chunkX = Math.floorDiv(blockX, 16), chunkZ = Math.floorDiv(blockZ, 16);
         if (drawnSlimeChunk(chunkX, chunkZ)) {
             lines.add(Component.translatable("screen.seedatlas.slime_chunk", chunkX, chunkZ).withStyle(ChatFormatting.GREEN));
@@ -646,11 +799,18 @@ public final class SeedMapScreen extends Screen {
         boolean handled = super.mouseClicked(event, doubleClick);
         // Only a press on the map itself starts panning, not one on a widget or the sidebar.
         panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y());
+        pressX = event.x();
+        pressY = event.y();
+        dragged = false;
         return handled;
     }
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
+        // A left click on the map that did not pan it marks the point under the mouse.
+        if (panning && !dragged && event.button() == InputConstants.MOUSE_BUTTON_LEFT && camera != null && map != null) {
+            markedPoint = new int[] {(int) Math.floor(camera.blockX(event.x(), width)), (int) Math.floor(camera.blockZ(event.y(), height))};
+        }
         panning = false;
         return super.mouseReleased(event);
     }
@@ -658,6 +818,7 @@ public final class SeedMapScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (panning && tab == Tab.MAP && camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            dragged |= Math.abs(event.x() - pressX) > 2 || Math.abs(event.y() - pressY) > 2;
             camera.drag(dx, dy);
             return true;
         }

@@ -22,6 +22,7 @@ import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
@@ -100,7 +101,9 @@ final class SettingsTab {
     /** A half-width on/off row: is {@code layer} shown when the Seed Map opens. */
     private static Row layerDefault(Layer layer) {
         Setting<Boolean> setting = Settings.shownByDefaultSetting(layer);
-        Component name = Component.translatable("seedatlas.layer." + layer.id());
+        // A Layer named alike in two dimensions (ruined portals) gets a longer name here, where all dimensions are listed.
+        String settingsKey = "seedatlas.settings.layer." + layer.id();
+        Component name = Component.translatable(Language.getInstance().has(settingsKey) ? settingsKey : "seedatlas.layer." + layer.id());
         return new Row(Section.LAYERS, null, context -> CycleButton.onOffBuilder(context.store().get().get(setting))
             .withTooltip(value -> Tooltip.create(Component.translatable("seedatlas.settings.layer.tooltip", name)))
             .create(name, (button, value) -> context.store().update(s -> s.with(setting, value))), true);

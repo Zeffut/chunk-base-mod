@@ -1,10 +1,13 @@
 package dev.zeffut.seedatlas.fabric.map;
 
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.server.IntegratedServer;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.storage.LevelResource;
@@ -17,6 +20,25 @@ import net.minecraft.world.level.storage.LevelResource;
  *                         custom...), in which case the Seed Map is not what the world generates
  */
 public record SingleplayerSeed(long worldSeed, String saveFolder, boolean vanillaOverworld) {
+
+    /** The default noise settings of each mapped dimension. */
+    private static final Map<ResourceKey<Level>, ResourceKey<NoiseGeneratorSettings>> DEFAULT_SETTINGS = Map.of(
+        Level.OVERWORLD, NoiseGeneratorSettings.OVERWORLD, Level.NETHER, NoiseGeneratorSettings.NETHER, Level.END, NoiseGeneratorSettings.END);
+
+    /**
+     * False when, in singleplayer, {@code dimension} of the open world is not its default noise generator (flat,
+     * amplified, custom...), in which case its Seed Map is not what the world generates; true otherwise, and in
+     * multiplayer, where the client cannot tell.
+     */
+    public static boolean vanillaGenerator(Minecraft minecraft, ResourceKey<Level> dimension) {
+        IntegratedServer server = minecraft.getSingleplayerServer();
+        ResourceKey<NoiseGeneratorSettings> settings = DEFAULT_SETTINGS.get(dimension);
+        ServerLevel level = server != null ? server.getLevel(dimension) : null;
+        if (level == null || settings == null) {
+            return true;
+        }
+        return level.getChunkSource().getGenerator() instanceof NoiseBasedChunkGenerator generator && generator.stable(settings);
+    }
 
     public static Optional<SingleplayerSeed> read(Minecraft minecraft) {
         IntegratedServer server = minecraft.getSingleplayerServer();

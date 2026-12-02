@@ -16,9 +16,9 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 /**
- * The Layer sidebar of the Map tab, on the right under the tabs: one row per Layer (the biomes, then the slime chunks,
- * the world spawn and each Feature Kind with its icon) that shows or hides it for the session, with "All" and "None"
- * for every Layer but the biomes and a button folding the sidebar away. The Settings tab sets which Layers are on when the map opens; this changes only
+ * The Layer sidebar of the Map tab, on the right under the tabs: one row per Layer of the dimension shown (the biomes,
+ * then in the Overworld the slime chunks, the world spawn and each Feature Kind with its icon) that shows or hides it
+ * for the session, with "All" and "None" for every Layer of the dimension but the biomes and a button folding the sidebar away. The Settings tab sets which Layers are on when the map opens; this changes only
  * the open map. Rows are widgets (Tab and Enter work, the narrator reads "Villages: ON"); the list scrolls with the
  * mouse wheel when taller than the screen.
  */
@@ -48,11 +48,14 @@ final class LayerSidebar {
     }
 
     private final List<LayerToggle> toggles = new ArrayList<>();
+    private List<Layer> layers = List.of();
     private int left, bottom, screenHeight, scroll;
 
     /** Builds the sidebar's widgets for a screen of this size and adds them with {@code add}. */
-    void init(Minecraft minecraft, Target target, int screenWidth, int screenHeight, Consumer<AbstractWidget> add, Runnable relayout) {
+    void init(Minecraft minecraft, Target target, List<Layer> layers, int screenWidth, int screenHeight, Consumer<AbstractWidget> add,
+              Runnable relayout) {
         toggles.clear();
+        this.layers = layers;
         this.screenHeight = screenHeight;
         if (!open) {
             int width = 60;
@@ -81,7 +84,7 @@ final class LayerSidebar {
             .tooltip(Tooltip.create(Component.translatable("seedatlas.sidebar.hide")))
             .bounds(left + WIDTH - fold, TOP, fold, HEADER_HEIGHT).build());
         int y = TOP + HEADER_HEIGHT + 2;
-        for (Layer layer : Layer.values()) {
+        for (Layer layer : layers) {
             LayerToggle toggle = new LayerToggle(layer, target, left, y);
             toggles.add(toggle);
             add.accept(toggle);
@@ -91,8 +94,8 @@ final class LayerSidebar {
         scrollBy(0);
     }
 
-    private static void setAll(Target target, boolean shown) {
-        for (Layer layer : Layer.values()) {
+    private void setAll(Target target, boolean shown) {
+        for (Layer layer : layers) {
             if (layer != Layer.BIOMES) {
                 target.setShown(layer, shown);
             }
