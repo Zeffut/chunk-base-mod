@@ -10,6 +10,7 @@ import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.map.BiomeTile;
 import dev.zeffut.seedatlas.map.Layer;
 import dev.zeffut.seedatlas.map.MapCamera;
+import dev.zeffut.seedatlas.map.MeasureTool;
 import dev.zeffut.seedatlas.map.SeedMap;
 import dev.zeffut.seedatlas.map.TileKey;
 import dev.zeffut.seedatlas.seed.SeedState;
@@ -17,6 +18,7 @@ import dev.zeffut.seedatlas.seed.SeedStatus;
 import dev.zeffut.seedatlas.world.Feature;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.FeatureRegion;
+import dev.zeffut.seedatlas.world.NearestFeature;
 import dev.zeffut.seedatlas.world.PortalLink;
 import dev.zeffut.seedatlas.world.SlimeChunks;
 import dev.zeffut.seedatlas.world.WorldSpawn;
@@ -34,6 +36,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
@@ -60,6 +63,9 @@ import org.jspecify.annotations.Nullable;
  * session. A click on the map marks a point; the status panel gives its coordinates and, in the Overworld and the
  * Nether, the point a Nether portal links it to in the other dimension (the hover tooltip gives the same for the block
  * under the mouse). Switching between the Overworld and the Nether keeps the view on the linked place.
+ * The {@link MapToolbar} next to the dimension buttons holds the map tools: go to coordinates, nearest Feature of a
+ * kind, biome highlight and distance measuring. While the measure tool is open, a click sets an end of the measurement
+ * instead of marking a point; Esc clears the measurement, then closes the open tool, then the screen.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
@@ -100,6 +106,7 @@ public final class SeedMapScreen extends Screen {
     private static final int DIMENSION_BUTTON_HEIGHT = 16;
     private static final int PORTAL_LINK = 0xFF80E0FF;
     private static final int MARK = 0xFFFFD040;
+    private static final int TOOL = 0xFFFFA0A0;
 
     /**
      * The maps opened for {@link #lastSeed}, one per dimension, reused while the World Seed does not change so their
@@ -158,6 +165,40 @@ public final class SeedMapScreen extends Screen {
     private SeedMap.@Nullable SlimeChunkView slimeChunkView;
     /** True while a left-button drag that started on the map (not on a widget) pans it. */
     private boolean panning;
+    /** The tools at the bottom left: go to, nearest Feature, biome highlight, measure. */
+    private final MapToolbar toolbar = new MapToolbar(new MapToolbar.Host() {
+        @Override
+        public MapCamera camera() {
+            return camera;
+        }
+
+        @Override
+        public void centreOn(double blockX, double blockZ) {
+            SeedMapScreen.this.centreOn(blockX, blockZ);
+        }
+
+        @Override
+        public ResourceKey<Level> dimension() {
+            return dimension;
+        }
+
+        @Override
+        public @Nullable SeedMap map() {
+            return map;
+        }
+
+        @Override
+        public Optional<double[]> playerPosition() {
+            LocalPlayer player = minecraft.player;
+            return player != null && dimension.equals(player.level().dimension())
+                ? Optional.of(new double[] {player.getX(), player.getZ()}) : Optional.empty();
+        }
+
+        @Override
+        public void relayout() {
+            rebuildWidgets();
+        }
+    });
 
     private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip) {
     }
@@ -279,6 +320,7 @@ public final class SeedMapScreen extends Screen {
             .map(link -> new int[] {link.blockX(), link.blockZ()})
             .orElse(null);
         dimension = target;
+        toolbar.dimensionChanged();
         featureView = null;
         slimeChunkView = null;
         drawnIcons.clear();
@@ -313,9 +355,37 @@ public final class SeedMapScreen extends Screen {
         return slimeChunkView;
     }
 
-    /** Top edge of the dimension buttons in GUI pixels, or the screen height without them (tests and tooling). */
-    public int dimensionButtonsTop() {
-        return tab == Tab.MAP && map != null ? height - DIMENSION_BUTTON_HEIGHT - 4 : height;
+    /**
+     * Top edge of the controls at the bottom left (dimension buttons, tools and the open tool's panel) in GUI pixels, or
+     * the screen height without them (tests and tooling).
+     */
+    public int bottomControlsTop() {
+        return tab == Tab.MAP && map != null ? Math.min(height - DIMENSION_BUTTON_HEIGHT - 4, toolbar.top() - 2) : height;
+    }
+
+    /** The block at the centre of the view, {x, z} (tests and tooling). */
+    public double[] centre() {
+        return camera == null ? new double[] {0, 0} : new double[] {camera.centreX(), camera.centreZ()};
+    }
+
+    /** The measurement on the map, once both points are clicked (tests and tooling). */
+    public Optional<MeasureTool.Measurement> measurement() {
+        return toolbar.measureTool().measurement();
+    }
+
+    /** The biome highlighted, if any (tests and tooling). */
+    public Optional<ResourceKey<Biome>> highlightedBiome() {
+        return toolbar.highlighted();
+    }
+
+    /** The last nearest Feature search, once finished (tests and tooling). */
+    public Optional<NearestFeature> nearestFeature() {
+        return toolbar.nearest().map(MapToolbar.NearestResult::nearest);
+    }
+
+    /** True while a nearest Feature search runs (tests and tooling). */
+    public boolean searchingNearest() {
+        return toolbar.searching();
     }
 
     /** Left edge of the Layer sidebar in GUI pixels, or the screen width when it is folded (tests and tooling). */
@@ -325,6 +395,7 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public void tick() {
+        toolbar.tick();
         // The seed changed while the screen was open (typed, forgotten, rejected): show the right map or message.
         SeedStatus status = SeedSession.status();
         boolean shown = map != null;
@@ -380,6 +451,7 @@ public final class SeedMapScreen extends Screen {
                 addRenderableWidget(button);
                 x += button.getWidth() + 2;
             }
+            toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, sidebar.left() - 4, this::addRenderableWidget);
         }
     }
 
@@ -452,6 +524,7 @@ public final class SeedMapScreen extends Screen {
             drawMarkedPoint(graphics);
             drawPlayer(graphics);
             if (mapTab) {
+                toolbar.extract(graphics, font, width, height, mouseX, mouseY);
                 drawHud(graphics);
                 sidebar.extract(graphics);
                 if (!sidebar.contains(mouseX, mouseY)) {
@@ -597,6 +670,7 @@ public final class SeedMapScreen extends Screen {
         map.retainOnly(visible);
         textures.beginFrame();
         BiomePalette palette = settings().get().palette();
+        ResourceKey<Biome> highlighted = toolbar.highlighted().orElse(null);
         for (TileKey key : visible) {
             // Whole GUI pixels, rounded the same way for neighbouring tiles, so tiles meet without seams.
             int x0 = (int) Math.round(camera.screenX(key.minBlockX(), width));
@@ -604,7 +678,7 @@ public final class SeedMapScreen extends Screen {
             int x1 = (int) Math.round(camera.screenX(key.minBlockX() + key.blockSpan(), width));
             int y1 = (int) Math.round(camera.screenY(key.minBlockZ() + key.blockSpan(), height));
             Optional<BiomeTile> tile = map.tile(key);
-            DynamicTexture texture = tile.map(t -> textures.texture(t, palette)).orElse(null);
+            DynamicTexture texture = tile.map(t -> textures.texture(t, palette, highlighted)).orElse(null);
             if (texture != null) {
                 graphics.blit(texture.getTextureView(), texture.getSampler(), x0, y0, x1, y1, 0, 1, 0, 1);
             } else {
@@ -729,6 +803,7 @@ public final class SeedMapScreen extends Screen {
         if (slimeChunkView == null && shownLayers.contains(Layer.SLIME_CHUNKS) && Layer.SLIME_CHUNKS.isIn(dimension)) {
             lines.add(new Line(Component.translatable("screen.seedatlas.slime_chunks.zoom_in"), TEXT_DIM));
         }
+        toolbar.statusLines().forEach(line -> lines.add(new Line(line, TOOL)));
         return lines;
     }
 
@@ -797,6 +872,10 @@ public final class SeedMapScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         boolean handled = super.mouseClicked(event, doubleClick);
+        if (!handled) {
+            // A click on the map leaves the Go to fields, so typing no longer goes there.
+            setFocused(null);
+        }
         // Only a press on the map itself starts panning, not one on a widget or the sidebar.
         panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y());
         pressX = event.x();
@@ -807,12 +886,33 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        // A left click on the map that did not pan it marks the point under the mouse.
+        // A left click on the map that did not pan it marks the point under the mouse, or, with the measure tool open,
+        // sets an end of the measurement instead.
         if (panning && !dragged && event.button() == InputConstants.MOUSE_BUTTON_LEFT && camera != null && map != null) {
-            markedPoint = new int[] {(int) Math.floor(camera.blockX(event.x(), width)), (int) Math.floor(camera.blockZ(event.y(), height))};
+            int blockX = (int) Math.floor(camera.blockX(event.x(), width)), blockZ = (int) Math.floor(camera.blockZ(event.y(), height));
+            if (toolbar.measuring()) {
+                toolbar.measureTool().click(blockX, blockZ);
+            } else {
+                markedPoint = new int[] {blockX, blockZ};
+            }
         }
         panning = false;
         return super.mouseReleased(event);
+    }
+
+    @Override
+    public boolean keyPressed(KeyEvent event) {
+        if (tab == Tab.MAP && map != null) {
+            // Esc first clears the measurement, then leaves the open tool; only then closes the screen.
+            if (event.key() == InputConstants.KEY_ESCAPE && toolbar.escape()) {
+                return true;
+            }
+            if ((event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) && toolbar.isGoToField(getFocused())) {
+                toolbar.goTo();
+                return true;
+            }
+        }
+        return super.keyPressed(event);
     }
 
     @Override

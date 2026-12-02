@@ -152,7 +152,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
         int left = context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
             ? (int) (screen.sidebarLeft() * mc.getWindow().getGuiScale()) - 4 : image.getWidth());
         int bottom = context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
-            ? (int) (screen.dimensionButtonsTop() * mc.getWindow().getGuiScale()) : image.getHeight());
+            ? (int) (screen.bottomControlsTop() * mc.getWindow().getGuiScale()) : image.getHeight());
         return image.getSubimage(0, 0, Math.clamp(left, 1, image.getWidth()), Math.clamp(bottom, 1, image.getHeight()));
     }
 
