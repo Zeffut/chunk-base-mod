@@ -4,8 +4,11 @@ import dev.zeffut.seedatlas.Setting;
 import dev.zeffut.seedatlas.Settings;
 import dev.zeffut.seedatlas.SettingsStore;
 import dev.zeffut.seedatlas.fabric.SeedAtlasFabricClient;
+import dev.zeffut.seedatlas.fabric.seed.SeedSession;
 import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.map.Layer;
+import dev.zeffut.seedatlas.pin.WaypointExport;
+import dev.zeffut.seedatlas.pin.WaypointExporter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -33,14 +36,14 @@ import org.jspecify.annotations.Nullable;
  * taller than the screen.
  *
  * <p>Extension point: {@link #rows()} lists the rows in display order. A later setting (hide Completed, a Map Mod
- * receiving Pins...) is one more {@link Row}, usually from {@link #toggle} or {@link #choice}; a new {@link Layer}
+ * receiving Pins: done, one EXPORT row per registered {@link WaypointExporter}) is one more {@link Row}, usually from {@link #toggle} or {@link #choice}; a new {@link Layer}
  * gets its row with no change here (half-width rows, two per line, in the Layers section).
  */
 final class SettingsTab {
 
     /** Sections of the tab, in display order; their titles are {@code seedatlas.settings.section.<id>}. */
     enum Section {
-        SEED, MAP, CONTROLS, LAYERS;
+        SEED, MAP, CONTROLS, EXPORT, LAYERS;
 
         Component title() {
             return Component.translatable("seedatlas.settings.section." + name().toLowerCase(Locale.ROOT));
@@ -92,10 +95,33 @@ final class SettingsTab {
                     button -> context.minecraft().gui.setScreen(new KeyBindsScreen(context.screen(), context.minecraft().options)))
                 .tooltip(Tooltip.create(Component.translatable("seedatlas.settings.key.change.tooltip")))
                 .build()));
+        // One row per registered Waypoint exporter (tickets 11 and 12); no section without any.
+        WaypointExport export = SeedSession.waypointExport();
+        if (export != null) {
+            export.registered().forEach(exporter -> rows.add(receivesPins(export, exporter)));
+        }
         for (Layer layer : Layer.values()) {
             rows.add(layerDefault(layer));
         }
         return rows;
+    }
+
+    /**
+     * An on/off row: does the Map Mod of {@code exporter} receive new Pins as Waypoints. Greyed out, with the reason in
+     * its tooltip, while the export to it is off for the session after an error.
+     */
+    private static Row receivesPins(WaypointExport export, WaypointExporter exporter) {
+        Setting<Boolean> setting = Settings.receivesPins(exporter.id());
+        Component name = Component.translatable("seedatlas.settings.export.receives", exporter.displayName());
+        return new Row(Section.EXPORT, null, context -> {
+            boolean failed = export.disabled(exporter.id());
+            CycleButton<Boolean> button = CycleButton.onOffBuilder(context.store().get().get(setting))
+                .withTooltip(value -> Tooltip.create(Component.translatable(failed ? "seedatlas.settings.export.failed"
+                    : "seedatlas.settings.export.receives.tooltip", exporter.displayName())))
+                .create(name, (b, value) -> context.store().update(s -> s.with(setting, value)));
+            button.active = !failed;
+            return button;
+        });
     }
 
     /** A half-width on/off row: is {@code layer} shown when the Seed Map opens. */

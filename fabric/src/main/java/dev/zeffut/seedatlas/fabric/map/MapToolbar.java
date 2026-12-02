@@ -4,6 +4,8 @@ import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.map.MapCamera;
 import dev.zeffut.seedatlas.map.MeasureTool;
 import dev.zeffut.seedatlas.map.SeedMap;
+import dev.zeffut.seedatlas.pin.Pin;
+import dev.zeffut.seedatlas.pin.Pins;
 import dev.zeffut.seedatlas.world.Feature;
 import dev.zeffut.seedatlas.world.FeatureKind;
 import dev.zeffut.seedatlas.world.NearestFeature;
@@ -46,6 +48,7 @@ import org.jspecify.annotations.Nullable;
  *   which pulses, and the status panel gives its distance, or that there is none within {@link #NEAREST_RADIUS}.</li>
  *   <li><b>Biome</b>: a biome of the dimension, which keeps its colour while the others are dimmed (the tiles are
  *   recoloured, not sampled again). Stays on when the panel closes.</li>
+ *   <li><b>Pins</b>: the {@link PinsPanel}, to rename, delete or show the Pins (made by right-clicking the map).</li>
  *   <li><b>Measure</b>: while open, a click on the map sets the start then the end of a measurement instead of marking
  *   a point; a line and its length in blocks are drawn. Esc clears it, a second Esc leaves the tool.</li>
  * </ul>
@@ -64,7 +67,7 @@ final class MapToolbar {
     private static final int ERROR = 0xFFFF7070;
 
     enum Tool {
-        GO_TO("go_to"), NEAREST("nearest"), BIOME("biome"), MEASURE("measure");
+        GO_TO("go_to"), NEAREST("nearest"), BIOME("biome"), MEASURE("measure"), PINS("pins");
 
         private final String id;
 
@@ -92,6 +95,12 @@ final class MapToolbar {
 
         /** Rebuilds the screen's widgets (a tool opened or closed). */
         void relayout();
+
+        /** The Pins of the world being played, if any. */
+        Optional<Pins> pins();
+
+        /** Centres the map on {@code pin}, switching to its dimension if needed. */
+        void show(Pin pin);
     }
 
     /** A biome of the picker, or none (no highlight). */
@@ -120,9 +129,31 @@ final class MapToolbar {
     private final MeasureTool measure = new MeasureTool();
     private @Nullable EditBox xField, zField;
     private int top;
+    private final PinsPanel pinsPanel;
 
     MapToolbar(Host host) {
         this.host = host;
+        this.pinsPanel = new PinsPanel(new PinsPanel.Host() {
+            @Override
+            public Optional<Pins> pins() {
+                return host.pins();
+            }
+
+            @Override
+            public ResourceKey<Level> dimension() {
+                return host.dimension();
+            }
+
+            @Override
+            public void show(Pin pin) {
+                host.show(pin);
+            }
+
+            @Override
+            public void relayout() {
+                host.relayout();
+            }
+        });
     }
 
     /**
@@ -157,6 +188,7 @@ final class MapToolbar {
             case GO_TO -> goToPanel(font, panelY, add);
             case NEAREST -> nearestPanel(font, panelY, add);
             case BIOME -> biomePanel(font, panelY, add);
+            case PINS -> top = pinsPanel.init(font, panelY, add);
             case MEASURE -> add.accept(Button.builder(Component.translatable("seedatlas.tool.measure.clear"), pressed -> measure.clear())
                 .tooltip(Tooltip.create(Component.translatable("seedatlas.tool.measure.clear.tooltip")))
                 .bounds(GAP, panelY, font.width(Component.translatable("seedatlas.tool.measure.clear")) + 12, ROW_HEIGHT).build());
@@ -246,6 +278,9 @@ final class MapToolbar {
     }
 
     private void toggle(Tool tool) {
+        if (open == Tool.PINS) {
+            pinsPanel.commitDrafts();
+        }
         if (open == Tool.MEASURE && tool != Tool.MEASURE) {
             measure.clear();
         }
@@ -317,6 +352,16 @@ final class MapToolbar {
             }
             return false;
         }
+    }
+
+    /** True if {@code widget} is the name field of a Pin (Enter there renames it). */
+    boolean isPinNameField(@Nullable Object widget) {
+        return open == Tool.PINS && pinsPanel.isNameField(widget);
+    }
+
+    /** Applies the Pin names being typed (Enter in a name field, the screen closing). */
+    void commitPinNames() {
+        pinsPanel.commitDrafts();
     }
 
     /** True if {@code widget} is one of the Go to fields (Enter there means "Go"). */
@@ -430,6 +475,9 @@ final class MapToolbar {
      */
     void extract(GuiGraphicsExtractor graphics, Font font, int width, int height, int mouseX, int mouseY) {
         MapCamera camera = host.camera();
+        if (open == Tool.PINS) {
+            pinsPanel.extract(graphics);
+        }
         if (nearest != null) {
             nearest.nearest().feature().ifPresent(feature -> drawFound(graphics, camera, feature, width, height));
         }

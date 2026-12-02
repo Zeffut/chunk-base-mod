@@ -8,6 +8,8 @@ import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import dev.zeffut.seedatlas.fabric.crack.StructureObserver;
 import dev.zeffut.seedatlas.fabric.map.SingleplayerSeed;
+import dev.zeffut.seedatlas.pin.Pins;
+import dev.zeffut.seedatlas.pin.WaypointExport;
 import dev.zeffut.seedatlas.seed.PlayedWorld;
 import dev.zeffut.seedatlas.seed.SeedProfiles;
 import dev.zeffut.seedatlas.seed.SeedResolution;
@@ -46,6 +48,9 @@ public final class SeedSession {
 
     private static @Nullable SeedProfiles profiles;
     private static @Nullable SettingsStore settings;
+    private static @Nullable WaypointExport waypointExport;
+    /** The Pins of the world being played, opened on join. */
+    private static volatile @Nullable Pins pins;
     private static final StructureObserver STRUCTURES = new StructureObserver();
     private static volatile @Nullable SeedResolution current;
     private static volatile @Nullable CrackSession crack;
@@ -62,12 +67,28 @@ public final class SeedSession {
         profiles = new SeedProfiles(FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("profiles"));
         settings = new SettingsStore(FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("seedatlas.properties"));
         settings.onChange(changed -> Minecraft.getInstance().execute(() -> settingsChanged(changed)));
+        SettingsStore store = settings;
+        waypointExport = new WaypointExport(store::get);
         ClientPlayConnectionEvents.JOIN.register((handler, sender, minecraft) -> join(handler, minecraft));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> {
             current = null;
+            pins = null;
             closeCrack();
             lastHashedSeed = OptionalLong.empty();
         });
+    }
+
+    /**
+     * Waypoint Export, for the whole game session: Map Mod adapters register here when their Map Mod is loaded
+     * ({@code SeedSession.waypointExport().register(...)}, tickets 11 and 12).
+     */
+    public static WaypointExport waypointExport() {
+        return waypointExport;
+    }
+
+    /** The Pins of the world being played, if any (on the client thread). */
+    public static Optional<Pins> pins() {
+        return Optional.ofNullable(pins);
     }
 
     /** The player's settings: read and changed by the commands and the Settings tab of the Seed Map. */
@@ -197,6 +218,7 @@ public final class SeedSession {
         singleplayer.ifPresent(seed -> resolution.singleplayerSeed(seed.worldSeed()));
         lastHashedSeed.ifPresent(resolution::hashedSeed);
         current = resolution;
+        pins = Pins.open(world, profiles, waypointExport);
         closeCrack();
         if (singleplayer.isEmpty() && settings.get().crackEnabled()) {
             openCrack(resolution);

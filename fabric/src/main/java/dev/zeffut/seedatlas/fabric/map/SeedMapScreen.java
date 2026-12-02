@@ -13,6 +13,8 @@ import dev.zeffut.seedatlas.map.MapCamera;
 import dev.zeffut.seedatlas.map.MeasureTool;
 import dev.zeffut.seedatlas.map.SeedMap;
 import dev.zeffut.seedatlas.map.TileKey;
+import dev.zeffut.seedatlas.pin.Pin;
+import dev.zeffut.seedatlas.pin.Pins;
 import dev.zeffut.seedatlas.seed.SeedState;
 import dev.zeffut.seedatlas.seed.SeedStatus;
 import dev.zeffut.seedatlas.world.Feature;
@@ -38,14 +40,18 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.locale.Language;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -66,6 +72,10 @@ import org.jspecify.annotations.Nullable;
  * The {@link MapToolbar} next to the dimension buttons holds the map tools: go to coordinates, nearest Feature of a
  * kind, biome highlight and distance measuring. While the measure tool is open, a click sets an end of the measurement
  * instead of marking a point; Esc clears the measurement, then closes the open tool, then the screen.
+ * A right-click on the map makes a Pin: of the Feature (or world spawn) under the mouse, named after its kind, or of
+ * the block, named after its coordinates; it is told in chat with coordinates to copy. Pins are drawn as coloured
+ * markers (hover for their name and place) and managed in the Pins tool of the {@link MapToolbar} (rename, delete,
+ * show); a right-click on a Pin opens that panel.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
@@ -107,6 +117,8 @@ public final class SeedMapScreen extends Screen {
     private static final int PORTAL_LINK = 0xFF80E0FF;
     private static final int MARK = 0xFFFFD040;
     private static final int TOOL = 0xFFFFA0A0;
+    /** Half the side of a Pin's hover box, in GUI pixels. */
+    private static final int PIN_HALF = 7;
 
     /**
      * The maps opened for {@link #lastSeed}, one per dimension, reused while the World Seed does not change so their
@@ -198,10 +210,35 @@ public final class SeedMapScreen extends Screen {
         public void relayout() {
             rebuildWidgets();
         }
+
+        @Override
+        public Optional<Pins> pins() {
+            return SeedSession.pins();
+        }
+
+        @Override
+        public void show(Pin pin) {
+            showPin(pin);
+        }
     });
 
-    private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip) {
+    /**
+     * An icon drawn last frame, with its screen position, for hovering; {@code target} is what a right-click on it pins
+     * (a Feature, the world spawn), none for a Pin.
+     */
+    private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, @Nullable PinTarget target) {
+        DrawnIcon(int x, int y, Supplier<List<Component>> tooltip) {
+            this(x, y, tooltip, null);
+        }
     }
+
+    /** What a right-click on an icon makes a Pin of: its name and the Feature it is. */
+    private record PinTarget(Component name, Pin.FeatureRef feature) {
+    }
+
+    /** The Pins drawn last frame, hovered before the other icons. */
+    private final List<DrawnIcon> drawnPins = new ArrayList<>();
+    private final List<String> drawnPinIds = new ArrayList<>();
 
     private SeedMapScreen(@Nullable SeedMap map, ResourceKey<Level> dimension) {
         super(Component.translatable("screen.seedatlas.seed_map"));
@@ -388,6 +425,21 @@ public final class SeedMapScreen extends Screen {
         return toolbar.searching();
     }
 
+    /** The ids of the Pins drawn last frame (tests and tooling). */
+    public List<String> drawnPins() {
+        return List.copyOf(drawnPinIds);
+    }
+
+    /** Opens the Pins panel, or closes the open tool with false (tests and tooling). */
+    public void showPinsPanel(boolean shown) {
+        toolbar.open(shown ? MapToolbar.Tool.PINS : null);
+    }
+
+    /** The screen position of a block of the dimension shown, in GUI pixels (tests and tooling). */
+    public double[] screenPosition(double blockX, double blockZ) {
+        return new double[] {camera.screenX(blockX, width), camera.screenY(blockZ, height)};
+    }
+
     /** Left edge of the Layer sidebar in GUI pixels, or the screen width when it is folded (tests and tooling). */
     public int sidebarLeft() {
         return tab == Tab.MAP && map != null ? sidebar.left() : width;
@@ -492,6 +544,7 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public void removed() {
+        toolbar.commitPinNames();
         textures.close();
     }
 
@@ -521,13 +574,15 @@ public final class SeedMapScreen extends Screen {
             drawSlimeChunks(graphics);
             drawFeatures(graphics);
             drawWorldSpawn(graphics);
+            drawPins(graphics);
             drawMarkedPoint(graphics);
             drawPlayer(graphics);
             if (mapTab) {
                 toolbar.extract(graphics, font, width, height, mouseX, mouseY);
                 drawHud(graphics);
                 sidebar.extract(graphics);
-                if (!sidebar.contains(mouseX, mouseY)) {
+                // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map).
+                if (!sidebar.contains(mouseX, mouseY) && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
                     hoverTooltip(graphics, mouseX, mouseY, sampleStep);
                 }
             }
@@ -585,7 +640,8 @@ public final class SeedMapScreen extends Screen {
                 continue;
             }
             FeatureIcons.draw(graphics, feature.kind(), x - half, y - half, FEATURE_ICON, feature.checked() ? 0xFFFFFFFF : ESTIMATED_TINT);
-            drawnIcons.add(new DrawnIcon(x, y, () -> featureTooltip(feature)));
+            drawnIcons.add(new DrawnIcon(x, y, () -> featureTooltip(feature),
+                new PinTarget(kindName(feature.kind()), new Pin.FeatureRef(feature.kind().id(), feature.blockX(), feature.blockZ()))));
             if (drawnIcons.size() >= MAX_FEATURE_ICONS) {
                 break;
             }
@@ -649,7 +705,8 @@ public final class SeedMapScreen extends Screen {
                 return;
             }
             FeatureIcons.draw(graphics, Layer.WORLD_SPAWN, x - half, y - half, FEATURE_ICON, 0xFFFFFFFF);
-            drawnIcons.add(new DrawnIcon(x, y, () -> spawnTooltip(spawn)));
+            drawnIcons.add(new DrawnIcon(x, y, () -> spawnTooltip(spawn), new PinTarget(Component.translatable("seedatlas.feature.world_spawn"),
+                new Pin.FeatureRef(Layer.WORLD_SPAWN.id(), spawn.blockX(), spawn.blockZ()))));
         });
     }
 
@@ -686,6 +743,112 @@ public final class SeedMapScreen extends Screen {
             }
         }
         textures.endFrame();
+    }
+
+    /**
+     * Makes a Pin of what is under ({@code mouseX}, {@code mouseY}): the Feature (or world spawn) whose icon is there,
+     * named after its kind, otherwise the block, named after its coordinates; then tells it in chat. A right-click on a
+     * Pin opens the Pins panel instead.
+     */
+    private void pinAt(double mouseX, double mouseY) {
+        Optional<Pins> pins = SeedSession.pins();
+        if (pins.isEmpty()) {
+            return;
+        }
+        int iconX = (int) mouseX, iconY = (int) mouseY;
+        if (closest(drawnPins, iconX, iconY, PIN_HALF).isPresent()) {
+            toolbar.open(MapToolbar.Tool.PINS);
+            return;
+        }
+        Optional<PinTarget> target = closest(drawnIcons, iconX, iconY, FEATURE_ICON / 2).map(DrawnIcon::target);
+        int x, z;
+        Component name;
+        if (target.isPresent()) {
+            x = target.get().feature().blockX();
+            z = target.get().feature().blockZ();
+            name = target.get().name();
+        } else {
+            x = (int) Math.floor(camera.blockX(mouseX, width));
+            z = (int) Math.floor(camera.blockZ(mouseY, height));
+            name = Component.translatable("seedatlas.pin.default_name", x, z);
+        }
+        Pin pin = pins.get().create(name.getString(), dimension, x, groundHeight(x, z), z, target.map(PinTarget::feature));
+        if (toolbar.openTool() == MapToolbar.Tool.PINS) {
+            rebuildWidgets();
+        }
+        LocalPlayer player = minecraft.player;
+        if (player != null) {
+            player.sendSystemMessage(Component.translatable("seedatlas.announce", pinCreatedText(pin)));
+        }
+    }
+
+    /**
+     * The ground height at a block of the dimension shown when the game has its chunk (around the player, outside the
+     * Nether whose roof hides the ground), otherwise {@link Pin#DEFAULT_Y}.
+     */
+    private int groundHeight(int x, int z) {
+        ClientLevel level = minecraft.level;
+        if (level != null && level.dimension().equals(dimension) && !Level.NETHER.equals(dimension)
+            && level.hasChunk(Math.floorDiv(x, 16), Math.floorDiv(z, 16))) {
+            int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+            if (y > level.getMinY()) {
+                return y;
+            }
+        }
+        return Pin.DEFAULT_Y;
+    }
+
+    /** "Pin “Village” created at [X -268  Y 64  Z 349] (Overworld)", the coordinates copied to the clipboard by a click. */
+    public static Component pinCreatedText(Pin pin) {
+        String coordinates = pin.x() + " " + pin.y() + " " + pin.z();
+        Component place = Component.translatable("seedatlas.pin.coordinates", pin.x(), pin.y(), pin.z()).withStyle(style -> style
+            .withColor(ChatFormatting.GREEN)
+            .withUnderlined(true)
+            .withClickEvent(new ClickEvent.CopyToClipboard(coordinates))
+            .withHoverEvent(new HoverEvent.ShowText(Component.translatable("seedatlas.pin.copy", coordinates))));
+        return Component.translatable("seedatlas.pin.created", pin.name(), place, dimensionName(pin.dimension()));
+    }
+
+    /** Shows {@code pin}: its dimension, centred on it (the Pins panel's "Show"). */
+    public void showPin(Pin pin) {
+        if (!pin.dimension().equals(dimension)) {
+            showDimension(pin.dimension());
+        }
+        centreOn(pin.x() + 0.5, pin.z() + 0.5);
+    }
+
+    /** Draws the Pins of the dimension shown: a marker of the Pin's colour whose tip is on its block. */
+    private void drawPins(GuiGraphicsExtractor graphics) {
+        drawnPins.clear();
+        drawnPinIds.clear();
+        Optional<Pins> pins = SeedSession.pins();
+        if (pins.isEmpty()) {
+            return;
+        }
+        for (Pin pin : pins.get().in(dimension)) {
+            int x = (int) Math.round(camera.screenX(pin.x() + 0.5, width));
+            int y = (int) Math.round(camera.screenY(pin.z() + 0.5, height));
+            if (x < -PIN_HALF || y < -2 * PIN_HALF || x > width + PIN_HALF || y > height + PIN_HALF || tab == Tab.MAP && sidebar.contains(x, y)) {
+                continue;
+            }
+            PinMarker.draw(graphics, x, y, pin.colour());
+            drawnPins.add(new DrawnIcon(x, y - PinMarker.HEAD_CENTRE, () -> pinTooltip(pin)));
+            drawnPinIds.add(pin.id());
+        }
+    }
+
+    private static List<Component> pinTooltip(Pin pin) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(Component.literal(pin.name()).withStyle(style -> style.withColor(pin.colour())));
+        lines.add(Component.translatable("seedatlas.pin.coordinates", pin.x(), pin.y(), pin.z()));
+        pin.feature().ifPresent(feature -> {
+            String key = "seedatlas.feature." + feature.kind();
+            if (Language.getInstance().has(key)) {
+                lines.add(Component.translatable(key).withStyle(ChatFormatting.GRAY));
+            }
+        });
+        lines.add(Component.translatable("seedatlas.pin.tooltip.hint").withStyle(ChatFormatting.DARK_GRAY));
+        return lines;
     }
 
     /** A cross on the point the player clicked. */
@@ -840,10 +1003,14 @@ public final class SeedMapScreen extends Screen {
 
     /** The drawn icon under the mouse, the closest to its centre if icons overlap. */
     private Optional<DrawnIcon> iconUnder(int mouseX, int mouseY) {
-        int half = FEATURE_ICON / 2;
+        Optional<DrawnIcon> pin = closest(drawnPins, mouseX, mouseY, PIN_HALF);
+        return pin.isPresent() ? pin : closest(drawnIcons, mouseX, mouseY, FEATURE_ICON / 2);
+    }
+
+    private static Optional<DrawnIcon> closest(List<DrawnIcon> icons, int mouseX, int mouseY, int half) {
         DrawnIcon best = null;
         int bestDistance = Integer.MAX_VALUE;
-        for (DrawnIcon drawn : drawnIcons) {
+        for (DrawnIcon drawn : icons) {
             int dx = Math.abs(drawn.x() - mouseX), dz = Math.abs(drawn.y() - mouseY);
             if (dx <= half && dz <= half && dx * dx + dz * dz < bestDistance) {
                 best = drawn;
@@ -854,8 +1021,12 @@ public final class SeedMapScreen extends Screen {
     }
 
     /** Kind (and variant when it has a name, e.g. "Village (desert)"), coordinates, and whether it is checked yet. */
+    private static Component kindName(FeatureKind kind) {
+        return Component.translatable("seedatlas.feature." + kind.id());
+    }
+
     private static List<Component> featureTooltip(Feature feature) {
-        Component kind = Component.translatable("seedatlas.feature." + feature.kind().id());
+        Component kind = kindName(feature.kind());
         String variantKey = "seedatlas.feature.variant." + feature.variant();
         Component title = Language.getInstance().has(variantKey)
             ? Component.translatable("seedatlas.feature.with_variant", kind, Component.translatable(variantKey))
@@ -875,6 +1046,14 @@ public final class SeedMapScreen extends Screen {
         if (!handled) {
             // A click on the map leaves the Go to fields, so typing no longer goes there.
             setFocused(null);
+        }
+        // A right-click on the map pins the Feature under the mouse, or the block.
+        if (!handled && event.button() == InputConstants.MOUSE_BUTTON_RIGHT && tab == Tab.MAP && map != null && map.isReady()
+            && camera != null && !sidebar.contains(event.x(), event.y())
+            && children().stream().noneMatch(widget -> widget.isMouseOver(event.x(), event.y()))) {
+            pinAt(event.x(), event.y());
+            panning = false;
+            return true;
         }
         // Only a press on the map itself starts panning, not one on a widget or the sidebar.
         panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y());
@@ -907,7 +1086,13 @@ public final class SeedMapScreen extends Screen {
             if (event.key() == InputConstants.KEY_ESCAPE && toolbar.escape()) {
                 return true;
             }
-            if ((event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) && toolbar.isGoToField(getFocused())) {
+            boolean enter = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
+            if (enter && toolbar.isPinNameField(getFocused())) {
+                toolbar.commitPinNames();
+                setFocused(null);
+                return true;
+            }
+            if (enter && toolbar.isGoToField(getFocused())) {
                 toolbar.goTo();
                 return true;
             }
