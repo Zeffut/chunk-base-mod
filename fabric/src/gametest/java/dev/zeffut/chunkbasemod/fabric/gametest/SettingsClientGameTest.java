@@ -89,12 +89,12 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             double hidden = coverage(SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot("settings_map_biomes_hidden"))), colours(context, BiomePalette.CLASSIC));
             assertThat(hidden < 0.05, "no biome drawn with the biome Layer hidden, got " + hidden);
 
-            // Crack: the same setting as /chunkbasemod crack disable, saved at once.
+            // The seed cracker's automatic collection (off by default, ticket 25), saved at once.
             clickWidget(context, "screen.chunkbasemod.tab.settings");
             context.waitFor(mc -> screen(mc).tab() == SeedMapScreen.Tab.SETTINGS);
-            clickWidget(context, "chunkbasemod.settings.crack");
-            awaitSetting(context, s -> !s.crackEnabled(), "crack disabled");
-            assertFile("crack.enabled=false");
+            clickWidget(context, "chunkbasemod.settings.crack_auto");
+            awaitSetting(context, Settings::crackAutoCollect, "automatic collection on");
+            assertFile("crack.auto_collect=true");
 
             // Keyboard: Tab reaches the settings, Enter changes the focused one.
             focusWithTab(context, "chunkbasemod.settings.palette");
@@ -105,7 +105,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             Settings expected = SeedSession.settings().get();
             Settings afterRestart = new SettingsStore(FILE).get();
             assertThat(afterRestart.equals(expected), "settings read back after a restart: " + afterRestart + " vs " + expected);
-            assertThat(!afterRestart.crackEnabled() && !afterRestart.shownByDefault(Layer.BIOMES), "changes kept: " + afterRestart);
+            assertThat(afterRestart.crackAutoCollect() && !afterRestart.shownByDefault(Layer.BIOMES), "changes kept: " + afterRestart);
 
             // Key reminder: the current key is named, and its button leads to the vanilla controls and back here.
             String keyName = context.computeOnClient(mc -> KeyMapping.get("key.chunkbasemod.open_seed_map").getTranslatedKeyMessage().getString());
@@ -158,7 +158,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
     }
 
     private static void resetSettings(ClientGameTestContext context) {
-        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackEnabled(true).withPalette(BiomePalette.IN_GAME)
+        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false).withPalette(BiomePalette.IN_GAME)
             .withShownByDefault(Layer.BIOMES, true)));
     }
 

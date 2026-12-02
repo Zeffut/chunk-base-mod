@@ -5,11 +5,13 @@ import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.crack.CrackProgress;
 import dev.zeffut.chunkbasemod.crack.PillarObservation;
 import dev.zeffut.chunkbasemod.crack.StructureObservation;
+import dev.zeffut.chunkbasemod.fabric.map.SeedMapScreen;
 import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
 import dev.zeffut.chunkbasemod.seed.SeedProfiles;
 import dev.zeffut.chunkbasemod.seed.SeedSource;
 import dev.zeffut.chunkbasemod.seed.SeedState;
 import dev.zeffut.chunkbasemod.seed.SeedStatus;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -31,9 +33,10 @@ import static dev.zeffut.chunkbasemod.fabric.gametest.MultiplayerSeedClientGameT
 /**
  * Acceptance test of the End pillars path of the Crack (ticket 18) on a real dedicated server of a known World Seed,
  * the player never told the seed. The player, in spectator, goes to the End's central island: the pillars the server
- * built are recorded from the received chunks, and kept across a reconnect. Back in the Overworld, four lifting
- * structures (under the lifting's 40 bits, past the pillars' 32) are enough: the Crack finds the World Seed through
- * the 2^32 search, which Seed Resolution confirms with source CRACK. Opt-in, opens a game window:
+ * built are recorded from the received chunks (the Crack started with {@code /cbm crack start}, ticket 25), and kept
+ * across a reconnect. Back in the Overworld, four lifting structures (under the lifting's 40 bits, past the pillars'
+ * 32) make the pillars path ready; "Crack the seed", pressed in the Seed Map, runs the 2^32 search with its progress
+ * bar, and the Crack finds the World Seed, which Seed Resolution confirms with source CRACK. Opt-in, opens a game window:
  * {@code ./gradlew :fabric:runClientGameTest}.
  */
 public class CrackPillarsClientGameTest implements FabricClientGameTest {
@@ -48,7 +51,7 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         long started = System.nanoTime();
         clearSeedProfiles();
-        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackEnabled(true)));
+        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false)));
         Properties properties = new Properties();
         properties.setProperty("view-distance", "5");
         properties.setProperty("simulation-distance", "4");
@@ -64,6 +67,8 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
             try (TestDedicatedServerConnection connection = server.connect()) {
                 connection.waitForChunksRender();
                 server.runCommand("gamemode spectator @a");
+                MultiplayerSeedClientGameTest.command(context, "cbm crack start");
+                context.waitFor(mc -> crack(context).status().collecting(), 40);
                 long end = System.nanoTime();
                 server.runCommand("execute in minecraft:the_end run tp @a 0 120 0");
                 context.waitFor(mc -> mc.level != null && Level.END.equals(mc.level.dimension()), PILLARS_TIMEOUT_TICKS);
@@ -94,7 +99,28 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
                 CrackProgress fed = crack(context).status().progress();
                 assertThat(fed.liftingBits() < CrackProgress.LIFTING_BITS_NEEDED && fed.baseBits() >= CrackProgress.PILLAR_BITS_NEEDED,
                     "too few bits for the lifting, enough with the pillars: " + fed);
+                assertThat(crack(context).status().requirements().pillarsReady() && !crack(context).status().computing(),
+                    "the pillars path ready, nothing computed yet: " + crack(context).status());
+
+                // Crack the seed, from the Seed Map: the 2^32 search shows its progress bar.
+                MultiplayerSeedClientGameTest.openSeedMap(context);
+                Path checklist = context.takeScreenshot("crack_pillars_checklist_ready");
+                LOGGER.info("[ChunkBaseModCrackTest] checklist, pillars path ready: {}", checklist.toAbsolutePath());
                 long cracking = System.nanoTime();
+                CrackClientGameTest.clickCrackButton(context, true);
+                try {
+                    context.waitFor(mc -> crack(context).status().progress().search().done() > 0
+                        || SeedSession.status().state() == SeedState.CONFIRMED, CRACK_TIMEOUT_TICKS);
+                } catch (AssertionError | RuntimeException e) {
+                    throw new AssertionError("no search progress: " + crack(context).status(), e);
+                }
+                if (SeedSession.status().state() != SeedState.CONFIRMED) {
+                    context.waitTicks(10);
+                    CrackProgress.Search search = crack(context).status().progress().search();
+                    Path bar = context.takeScreenshot("crack_progress_bar");
+                    LOGGER.info("[ChunkBaseModCrackTest] progress bar at {}: {}", search, bar.toAbsolutePath());
+                    assertThat(!search.known() || search.fraction() < 1 && search.eta().isPresent(), "a search with its time left: " + search);
+                }
                 try {
                     context.waitFor(mc -> SeedSession.status().state() == SeedState.CONFIRMED, CRACK_TIMEOUT_TICKS);
                 } catch (AssertionError | RuntimeException e) {
@@ -108,6 +134,9 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
                 assertThat(confirmed.source().equals(Optional.of(SeedSource.CRACK)), "found by the Crack: " + confirmed);
                 assertThat(CrackProgress.liftingBits(observations) < CrackProgress.LIFTING_BITS_NEEDED,
                     "found through the pillars, the lifting never had its bits: " + observations);
+                context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() != null,
+                    MultiplayerSeedClientGameTest.TIMEOUT_TICKS);
+                MultiplayerSeedClientGameTest.closeScreen(context);
             }
         }
         LOGGER.info("[ChunkBaseModCrackTest] pillars path done in {} s", seconds(started));

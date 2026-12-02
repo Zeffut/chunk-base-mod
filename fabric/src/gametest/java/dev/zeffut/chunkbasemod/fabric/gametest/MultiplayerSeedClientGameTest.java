@@ -1,9 +1,11 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.fabric.map.SeedMapScreen;
+import dev.zeffut.chunkbasemod.fabric.seed.SeedCommands;
 import dev.zeffut.chunkbasemod.fabric.seed.SeedSession;
 import dev.zeffut.chunkbasemod.seed.SeedSource;
 import dev.zeffut.chunkbasemod.seed.SeedState;
@@ -12,7 +14,9 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -20,6 +24,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
@@ -45,7 +50,8 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         clearSeedProfiles();
-        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackEnabled(true)));
+        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false)));
+        assertNoAmbiguousCommands();
         try (TestDedicatedServerContext server = context.worldBuilder()
             .setUseConsistentSettings(false)
             .adjustSettings(settings -> settings.setSeed(Long.toString(SEED)))
@@ -61,15 +67,28 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
                     Set.of(0x2C5FC8, 0x91BD59, 0x1D3F8A)); // ocean, plains, deep ocean: common map colours
                 assertThat(coverage < 0.01, "no biome drawn without a World Seed, got " + coverage);
 
-                // The Settings tab stops and restarts the running Crack, like /chunkbasemod crack disable|enable.
-                assertThat(SeedSession.crack().isPresent(), "the Crack runs on a server without a World Seed");
+                // The Crack exists but is off by default (ticket 25): nothing recorded until the player starts it.
+                assertThat(SeedSession.crack().isPresent(), "the Crack exists on a server without a World Seed");
+                assertThat(context.computeOnClient(mc -> !SeedSession.crack().orElseThrow().status().collecting()),
+                    "the Crack is off by default");
+                // The Settings tab's automatic collection starts it, and stops it when turned off again.
                 SettingsClientGameTest.clickWidget(context, "screen.chunkbasemod.tab.settings");
-                SettingsClientGameTest.clickWidget(context, "chunkbasemod.settings.crack");
-                context.waitFor(mc -> SeedSession.crack().isEmpty(), 40);
-                SettingsClientGameTest.clickWidget(context, "chunkbasemod.settings.crack");
-                context.waitFor(mc -> SeedSession.crack().isPresent(), 40);
-                LOGGER.info("[ChunkBaseModClientTest] Crack stopped and restarted from the Settings tab");
+                SettingsClientGameTest.clickWidget(context, "chunkbasemod.settings.crack_auto");
+                context.waitFor(mc -> SeedSession.crack().orElseThrow().status().collecting(), 40);
+                SettingsClientGameTest.clickWidget(context, "chunkbasemod.settings.crack_auto");
+                context.waitFor(mc -> !SeedSession.crack().orElseThrow().status().collecting(), 40);
+                LOGGER.info("[ChunkBaseModClientTest] automatic collection turned on and off from the Settings tab");
                 closeScreen(context);
+
+                // The commands: start, compute refused without enough structures, stop.
+                command(context, "cbm crack start");
+                context.waitFor(mc -> SeedSession.crack().orElseThrow().status().collecting(), 40);
+                command(context, "chunkbasemod crack compute");
+                context.waitTicks(10);
+                assertThat(context.computeOnClient(mc -> !SeedSession.crack().orElseThrow().status().computing()),
+                    "compute refused without the structures a path needs");
+                command(context, "chunkbasemod crack stop");
+                context.waitFor(mc -> !SeedSession.crack().orElseThrow().status().collecting(), 40);
 
                 // A wrong seed, typed with the short alias /cbm: only the Hashed Seed read from the Login packet can
                 // reject it this early.
@@ -110,6 +129,19 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
                 closeScreen(context);
             }
         }
+    }
+
+    /**
+     * Brigadier finds no two sibling nodes of {@code /chunkbasemod} (or {@code /cbm}) that would both accept the same
+     * input: {@code seed forget} and {@code seed <number>} once clashed (ticket 25).
+     */
+    private static void assertNoAmbiguousCommands() {
+        CommandDispatcher<FabricClientCommandSource> dispatcher = new CommandDispatcher<>();
+        SeedCommands.register(dispatcher);
+        List<String> ambiguities = new ArrayList<>();
+        dispatcher.findAmbiguities((parent, child, sibling, inputs) ->
+            ambiguities.add(child.getName() + " / " + sibling.getName() + " on " + inputs));
+        assertThat(ambiguities.isEmpty(), "no ambiguous commands: " + ambiguities);
     }
 
     static void command(ClientGameTestContext context, String command) {

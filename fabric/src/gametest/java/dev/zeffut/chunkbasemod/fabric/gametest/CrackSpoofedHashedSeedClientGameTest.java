@@ -32,7 +32,8 @@ import static dev.zeffut.chunkbasemod.fabric.gametest.MultiplayerSeedClientGameT
  * Acceptance test of the Crack on a server that spoofs the Hashed Seed (ticket 19), end to end: a real dedicated
  * server with a default Overworld of a known World Seed, whose Login packet Hashed Seed reaches Chunk Base Mod altered
  * (test-only {@code SpoofedHashedSeedMixin}, as an anti-seedcrack plugin would send it). The player, in spectator,
- * visits structures the server generated; the Crack lifts the Structure Seeds, finds that the Hashed Seed fits none,
+ * starts the Crack ({@code /chunkbasemod crack start}, ticket 25), visits structures the server generated, then asks it
+ * to compute ({@code /cbm crack compute}); the Crack lifts the Structure Seeds, finds that the Hashed Seed fits none,
  * and checks their World Seeds against the biomes observed in the received chunks. The exact World Seed comes out,
  * which Seed Resolution holds as a Candidate with the "Hashed Seed spoofed" warning, source CRACK, and the Seed Map
  * draws. Opt-in, opens a game window: {@code ./gradlew :fabric:runClientGameTest}.
@@ -48,7 +49,7 @@ public class CrackSpoofedHashedSeedClientGameTest implements FabricClientGameTes
     public void runTest(ClientGameTestContext context) {
         long started = System.nanoTime();
         clearSeedProfiles();
-        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackEnabled(true)));
+        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false)));
         Properties properties = new Properties();
         properties.setProperty("view-distance", "5");
         properties.setProperty("simulation-distance", "4");
@@ -62,16 +63,19 @@ public class CrackSpoofedHashedSeedClientGameTest implements FabricClientGameTes
             try (TestDedicatedServerConnection connection = server.connect()) {
                 connection.waitForChunksRender();
                 server.runCommand("gamemode spectator @a");
-                assertThat(SeedSession.crack().isPresent(), "the Crack runs in multiplayer");
+                assertThat(SeedSession.crack().isPresent(), "the Crack exists in multiplayer");
+                MultiplayerSeedClientGameTest.command(context, "chunkbasemod crack start");
+                context.waitFor(mc -> crack(context).status().collecting(), 40);
                 int visited = 0;
                 for (CrackClientGameTest.Target target : targets) {
-                    if (SeedSession.status().worldSeed().isPresent()) {
-                        break;
-                    }
                     visit(context, server, connection, target);
                     visited++;
                 }
+                assertThat(crack(context).status().requirements().met() && SeedSession.status().worldSeed().isEmpty(),
+                    "ready, and nothing computed before asked: " + crack(context).status());
                 long cracking = System.nanoTime();
+                MultiplayerSeedClientGameTest.command(context, "cbm crack compute");
+                context.waitFor(mc -> crack(context).status().computing(), 40);
                 try {
                     context.waitFor(mc -> SeedSession.status().worldSeed().isPresent(), CRACK_TIMEOUT_TICKS);
                 } catch (AssertionError | RuntimeException e) {

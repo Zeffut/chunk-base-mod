@@ -107,7 +107,7 @@ public class NetherEndClientGameTest implements FabricClientGameTest {
         clickMapCentre(context);
         int[] point = context.computeOnClient(mc -> screen(mc).markedPoint());
         assertThat(point != null, "a click marks a point");
-        String expected = I18n.get("screen.chunkbasemod.portal_link", I18n.get("chunkbasemod.dimension.overworld"), point[0] * 8, point[1] * 8);
+        String expected = I18n.get("screen.chunkbasemod.portal_link.overworld", point[0] * 8, point[1] * 8);
         List<String> status = context.computeOnClient(mc -> screen(mc).statusLines());
         LOGGER.info("[ChunkBaseModClientTest] Nether point {},{}: status {}", point[0], point[1], status);
         assertThat(status.contains(expected), "status shows \"" + expected + "\": " + status);

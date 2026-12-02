@@ -46,8 +46,8 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         MultiplayerSeedClientGameTest.clearSeedProfiles();
-        // No Crack: only the typed seeds change the status here.
-        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackEnabled(false)));
+        // The Crack stays off (the default): only the typed seeds change the status here.
+        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false)));
         try (TestDedicatedServerContext server = context.worldBuilder()
             .setUseConsistentSettings(false)
             .adjustSettings(settings -> settings.setSeed(Long.toString(SEED)))
@@ -122,8 +122,6 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
                 MultiplayerSeedClientGameTest.TIMEOUT_TICKS);
             context.takeScreenshot("seed_entry_forgotten");
             closeScreen(context);
-        } finally {
-            context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackEnabled(true)));
         }
     }
 
