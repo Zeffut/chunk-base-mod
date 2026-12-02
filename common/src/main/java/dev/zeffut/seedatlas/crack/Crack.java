@@ -24,7 +24,8 @@ import java.util.function.Consumer;
  *
  * <p>Inputs are accepted from any thread and return at once. The computation runs on the Crack's own daemon
  * threads: one coordinator and a bounded pool of workers. Each new input reruns what it affects: the lifting runs
- * once, later structures only reduce the Structure Seeds found. Never computes before enough bits are observed.
+ * once, later structures only reduce the Structure Seeds found (a lifting still in progress starts over with them,
+ * which is cheaper). Never computes before enough bits are observed.
  */
 public final class Crack implements AutoCloseable {
 
@@ -41,6 +42,8 @@ public final class Crack implements AutoCloseable {
     private final Set<StructureObservation> observations = new LinkedHashSet<>();
     private OptionalLong hashedSeed = OptionalLong.empty();
     private boolean scheduled;
+    /** Size of {@code observations}, read by a lifting in progress to start over with more structures. */
+    private volatile int observationCount;
 
     // Results, written by the coordinator only.
     private volatile CrackState state = CrackState.NEED_MORE_DATA;
@@ -75,6 +78,7 @@ public final class Crack implements AutoCloseable {
     /** A structure seen in the world. Repeated Observations are ignored. */
     public synchronized void observe(StructureObservation observation) {
         if (observations.add(observation)) {
+            observationCount = observations.size();
             changed();
         }
     }
@@ -171,7 +175,10 @@ public final class Crack implements AutoCloseable {
                 return CrackState.NEED_MORE_DATA;
             }
             running(cancelled);
-            structureSeeds = Lifting.structureSeeds(seen, workers, cancelled);
+            // A lifting started with few structures may have hundreds of lower bits to lift (minutes); structures
+            // seen meanwhile filter far more, and the lower bits take under 0.1 s: start over with them (next run).
+            BooleanSupplier superseded = () -> cancelled.getAsBoolean() || observationCount > seen.size();
+            structureSeeds = Lifting.structureSeeds(seen, workers, superseded);
             liftedFrom = seen;
         } else if (!liftedFrom.containsAll(seen)) {
             structureSeeds = Lifting.reduce(structureSeeds, seen);

@@ -78,6 +78,22 @@ class CrackTest {
         return observations;
     }
 
+    /** Three start chunks of {@code kind}, in regions (-9, 3), (-2, 8), (5, 13): 3 + 2 of them leave 332 lower bits. */
+    private static List<StructureObservation> gridPlacements(long worldSeed, StructureObservation.Kind kind) {
+        var set = Map.of(
+            StructureObservation.Kind.DESERT_PYRAMID, BuiltinStructureSets.DESERT_PYRAMIDS,
+            StructureObservation.Kind.JUNGLE_PYRAMID, BuiltinStructureSets.JUNGLE_TEMPLES).get(kind);
+        var placement = (RandomSpreadStructurePlacement) VanillaWorldgen.registries()
+            .lookupOrThrow(Registries.STRUCTURE_SET).getOrThrow(set).value().placement();
+        List<StructureObservation> observations = new ArrayList<>();
+        for (int region = 0; region < 3; region++) {
+            ChunkPos start = placement.getPotentialStructureChunk(worldSeed, (region * 7 - 9) * placement.spacing(),
+                (region * 5 + 3) * placement.spacing());
+            observations.add(new StructureObservation(kind, start.x(), start.z()));
+        }
+        return observations;
+    }
+
     /** {@code perKind} structures of each Feature Kind, as vanilla places them for {@code worldSeed}. */
     private void observeStructuresOf(long worldSeed, int perKind) {
         for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
@@ -218,5 +234,26 @@ class CrackTest {
         assertEquals(40, CrackProgress.LIFTING_BITS_NEEDED);
         assertTrue(runningCrackThreads().isEmpty(), "computing: " + runningCrackThreads());
         assertTrue(proposed.isEmpty());
+    }
+
+    @Test
+    void aLiftingInProgressStartsOverWithTheStructuresThatArriveMeanwhile() throws InterruptedException {
+        // As in play: the lifting starts at 40 bits with a few structures of two kinds, which leave hundreds of lower
+        // bits to lift (minutes on one worker); the structures seen meanwhile make it much cheaper.
+        crack = Crack.start(proposed::add, 1);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        List<StructureObservation> desert = gridPlacements(SEED, StructureObservation.Kind.DESERT_PYRAMID);
+        List<StructureObservation> jungle = gridPlacements(SEED, StructureObservation.Kind.JUNGLE_PYRAMID);
+        desert.forEach(crack::observe);
+        crack.observe(jungle.get(0));
+        crack.observe(jungle.get(1));
+        await(() -> crack.progress().state() == CrackState.RUNNING, CRACK_TIMEOUT);
+
+        crack.observe(jungle.get(2));
+        observeStructuresOf(SEED, 2);
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED,
+            Duration.ofSeconds(60));
+
+        assertEquals(List.of(List.of(SEED)), proposed);
     }
 }
