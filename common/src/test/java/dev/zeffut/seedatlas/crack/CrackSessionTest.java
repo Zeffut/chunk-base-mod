@@ -75,9 +75,11 @@ class CrackSessionTest {
         for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
             var placement = (RandomSpreadStructurePlacement) VanillaWorldgen.registries()
                 .lookupOrThrow(Registries.STRUCTURE_SET).getOrThrow(sets.get(kind)).value().placement();
+            java.util.Random random = new java.util.Random(worldSeed * 31 + kind.ordinal());
             for (int region = 0; region < perKind; region++) {
-                ChunkPos start = placement.getPotentialStructureChunk(worldSeed, (region * 7 - 9) * placement.spacing(),
-                    (region * 5 + 3) * placement.spacing());
+                int regionX = random.nextInt(60) - 30, regionZ = random.nextInt(60) - 30;
+                ChunkPos start = placement.getPotentialStructureChunk(worldSeed, regionX * placement.spacing(),
+                    regionZ * placement.spacing());
                 observations.add(new StructureObservation(kind, start.x(), start.z()));
             }
         }
@@ -169,5 +171,101 @@ class CrackSessionTest {
         assertTrue(Thread.getAllStackTraces().keySet().stream()
             .noneMatch(t -> t.getName().startsWith("Seed Atlas Crack") && t.isAlive()), "Crack threads stopped");
         assertTrue(proposed.isEmpty());
+    }
+
+    @Test
+    void resetForgetsTheObservationsAndRecoversFromAFailedCrack() throws InterruptedException {
+        CrackSession session = open();
+        session.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        // A wrong Observation (another world's pyramid) poisons the lifting: no Structure Seed explains them all.
+        session.observe(vanillaPlacements(OTHER_SEED, 1).getFirst());
+        vanillaPlacements(SEED, 3).forEach(session::observe);
+        await(session, () -> state(session) == CrackState.FAILED || state(session) == CrackState.FOUND);
+        assertEquals(CrackState.FAILED, state(session));
+
+        session.reset();
+
+        assertEquals(0, session.status().progress().observations());
+        assertEquals(CrackState.NEED_MORE_DATA, state(session));
+        assertEquals(List.of(), new SeedProfiles(dir).crack(SERVER).observations());
+        vanillaPlacements(SEED, 3).forEach(session::observe);
+        await(session, () -> state(session) == CrackState.FOUND || state(session) == CrackState.FAILED);
+        assertEquals(CrackState.FOUND, state(session));
+        assertEquals(List.of(List.of(SEED)), proposed);
+    }
+
+    @Test
+    void thePlayerIsToldOfTheKeyStepsOnceEach() throws InterruptedException {
+        CrackSession session = open();
+        List<StructureObservation> structures = vanillaPlacements(SEED, 3);
+        assertEquals(List.of(), session.takeMilestones());
+
+        session.observe(structures.get(0));
+        session.observe(structures.get(1));
+        assertEquals(List.of(CrackSession.Milestone.FIRST_STRUCTURE), session.takeMilestones());
+        structures.forEach(session::observe);
+        assertEquals(List.of(CrackSession.Milestone.ENOUGH_BITS), session.takeMilestones());
+        session.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        await(session, () -> state(session) == CrackState.FOUND || state(session) == CrackState.FAILED);
+        assertEquals(List.of(CrackSession.Milestone.SEED_FOUND), session.takeMilestones());
+        assertEquals(List.of(), session.takeMilestones());
+        session.close();
+
+        CrackSession reconnected = open();
+        assertEquals(List.of(), reconnected.takeMilestones(), "kept Observations are not announced again");
+    }
+
+    @Test
+    void aFailedCrackIsAnnouncedAndTheHintSaysToReset() throws InterruptedException {
+        CrackSession session = open();
+        session.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        session.observe(vanillaPlacements(OTHER_SEED, 1).getFirst());
+        vanillaPlacements(SEED, 3).forEach(session::observe);
+        await(session, () -> state(session) == CrackState.FAILED || state(session) == CrackState.FOUND);
+
+        assertTrue(session.takeMilestones().contains(CrackSession.Milestone.FAILED));
+        assertEquals(CrackStatus.Hint.RESET, session.status().hint());
+    }
+
+    @Test
+    void theHintSaysWhatToDoNext() throws InterruptedException {
+        CrackSession session = open();
+        assertEquals(CrackStatus.Hint.FIND_STRUCTURES, session.status().hint());
+
+        // One structure of each kind: past the 40 bits, but thousands of Structure Seeds are left.
+        vanillaPlacements(SEED, 1).forEach(session::observe);
+        await(session, () -> session.status().progress().structureSeedCandidates() > 0);
+        assertTrue(session.status().progress().structureSeedCandidates() > 1000, "lifted " + session.status());
+        assertEquals(CrackStatus.Hint.KEEP_COLLECTING, session.status().hint());
+
+        vanillaPlacements(SEED, 3).forEach(session::observe);
+        await(session, () -> session.status().progress().structureSeedCandidates() <= 1000);
+        assertEquals(CrackStatus.Hint.WAIT_HASHED_SEED, session.status().hint());
+
+        session.pause();
+        assertEquals(CrackStatus.Hint.PAUSED, session.status().hint());
+        session.resume();
+        session.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        await(session, () -> state(session) == CrackState.FOUND);
+        assertEquals(CrackStatus.Hint.DONE, session.status().hint());
+    }
+
+    @Test
+    void nothingIsComputedUntilTheCrackIsWantedNorAfterTheSeedIsConfirmed() throws InterruptedException {
+        CrackSession session = CrackSession.open(SERVER, new SeedProfiles(dir), proposed::add, Runnable::run);
+        sessions.add(session);
+        session.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        vanillaPlacements(SEED, 3).forEach(session::observe);
+        Thread.sleep(300);
+        assertEquals(CrackState.NEED_MORE_DATA, state(session));
+        assertEquals(15, session.status().progress().observations());
+        assertTrue(proposed.isEmpty());
+
+        session.activate(true);
+        await(session, () -> state(session) == CrackState.FOUND);
+        session.activate(false);
+
+        assertEquals(CrackState.FOUND, state(session), "the result stays shown once the seed is confirmed");
+        assertEquals(List.of(List.of(SEED)), proposed);
     }
 }

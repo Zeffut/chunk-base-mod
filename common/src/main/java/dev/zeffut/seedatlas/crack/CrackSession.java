@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas.crack;
 
 import dev.zeffut.seedatlas.seed.PlayedWorld;
 import dev.zeffut.seedatlas.seed.SeedProfiles;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
@@ -25,6 +26,18 @@ import java.util.function.Consumer;
  */
 public final class CrackSession implements AutoCloseable {
 
+    /** The steps worth a chat message. */
+    public enum Milestone {
+        /** The first structure of this Crack was recorded. */
+        FIRST_STRUCTURE,
+        /** The structures now carry the {@value CrackProgress#LIFTING_BITS_NEEDED} bits the lifting needs. */
+        ENOUGH_BITS,
+        /** The Crack found the World Seed (handed to Seed Resolution for verification). */
+        SEED_FOUND,
+        /** The Observations admit no World Seed. */
+        FAILED
+    }
+
     private final PlayedWorld world;
     private final SeedProfiles profiles;
     private final Consumer<List<Long>> seedCandidates;
@@ -40,6 +53,8 @@ public final class CrackSession implements AutoCloseable {
     private Crack crack;
     /** What the last Crack reached, shown while none runs. */
     private CrackProgress stopped;
+    private final List<Milestone> milestones = new ArrayList<>();
+    private CrackState announced = CrackState.NEED_MORE_DATA;
 
     private CrackSession(PlayedWorld world, SeedProfiles profiles, Consumer<List<Long>> seedCandidates, Executor io,
                          int workerThreads) {
@@ -80,8 +95,15 @@ public final class CrackSession implements AutoCloseable {
      * Crack is paused, is ignored).
      */
     public synchronized boolean observe(StructureObservation observation) {
+        double before = bits();
         if (closed || paused || !observations.add(observation)) {
             return false;
+        }
+        if (observations.size() == 1) {
+            milestones.add(Milestone.FIRST_STRUCTURE);
+        }
+        if (before < CrackProgress.LIFTING_BITS_NEEDED && bits() >= CrackProgress.LIFTING_BITS_NEEDED) {
+            milestones.add(Milestone.ENOUGH_BITS);
         }
         if (crack != null) {
             crack.observe(observation);
@@ -128,6 +150,21 @@ public final class CrackSession implements AutoCloseable {
         }
     }
 
+    /**
+     * Starts over: forgets every structure Observation (here and in the Seed Profile) and stops the Crack, the way
+     * out of {@link CrackState#FAILED} after a wrong Observation. A paused Crack stays paused.
+     */
+    public synchronized void reset() {
+        if (closed) {
+            return;
+        }
+        stopCrack();
+        stopped = null;
+        observations.clear();
+        update();
+        save();
+    }
+
     /** Where the Crack stands (never blocks on the computation). */
     public synchronized CrackStatus status() {
         CrackProgress progress = crack != null ? crack.progress()
@@ -135,7 +172,34 @@ public final class CrackSession implements AutoCloseable {
             : new CrackProgress(CrackState.NEED_MORE_DATA, bits(), observations.size(), 0, 0);
         Map<StructureObservation.Kind, Integer> perKind = new EnumMap<>(StructureObservation.Kind.class);
         observations.forEach(o -> perKind.merge(o.kind(), 1, Integer::sum));
-        return new CrackStatus(progress, Collections.unmodifiableMap(perKind), paused);
+        return new CrackStatus(progress, Collections.unmodifiableMap(perKind), paused, hint(progress));
+    }
+
+    /** The steps reached since the last call, each once, for chat messages. */
+    public synchronized List<Milestone> takeMilestones() {
+        CrackState state = status().progress().state();
+        if (state != announced && (state == CrackState.FOUND || state == CrackState.FAILED)) {
+            milestones.add(state == CrackState.FOUND ? Milestone.SEED_FOUND : Milestone.FAILED);
+        }
+        announced = state;
+        List<Milestone> taken = List.copyOf(milestones);
+        milestones.clear();
+        return taken;
+    }
+
+    private CrackStatus.Hint hint(CrackProgress progress) {
+        if (paused) {
+            return CrackStatus.Hint.PAUSED;
+        }
+        return switch (progress.state()) {
+            case FOUND -> CrackStatus.Hint.DONE;
+            case FAILED -> CrackStatus.Hint.RESET;
+            case RUNNING, CANCELLED -> CrackStatus.Hint.COMPUTING;
+            case NEED_MORE_DATA -> progress.liftingBits() < CrackProgress.LIFTING_BITS_NEEDED ? CrackStatus.Hint.FIND_STRUCTURES
+                : progress.structureSeedCandidates() > Crack.MAX_STRUCTURE_SEEDS_FOR_HASH ? CrackStatus.Hint.KEEP_COLLECTING
+                : progress.structureSeedCandidates() > 0 && hashedSeed.isEmpty() ? CrackStatus.Hint.WAIT_HASHED_SEED
+                : CrackStatus.Hint.COMPUTING;
+        };
     }
 
     /** Stops the Crack and its threads for good. */
