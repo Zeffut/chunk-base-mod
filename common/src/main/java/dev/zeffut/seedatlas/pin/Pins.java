@@ -5,6 +5,7 @@ import dev.zeffut.seedatlas.seed.SeedProfiles;
 import dev.zeffut.seedatlas.seed.SeedProfiles.StoredPin;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -91,6 +92,26 @@ public final class Pins {
         export.deleted(world, stored.get().pin(), stored.get().waypoints());
         tell(new PinChange.Deleted(stored.get().pin()));
         return true;
+    }
+
+    /**
+     * Gives every Pin again to the Map Mod adapter {@code exporterId}, if it is usable and receives Pins (see
+     * {@link WaypointExport}): for a Map Mod whose Waypoints live only in memory, once it is ready in a new session.
+     * The handles it returns are saved; no change is told to the listeners (the Pins are the same).
+     */
+    public synchronized void reexport(String exporterId) {
+        boolean changed = false;
+        for (int i = 0; i < pins.size(); i++) {
+            StoredPin stored = pins.get(i);
+            Map<String, String> waypoints = export.reexported(world, stored.pin(), stored.waypoints(), exporterId);
+            if (!waypoints.equals(stored.waypoints())) {
+                pins.set(i, new StoredPin(stored.pin(), waypoints));
+                changed = true;
+            }
+        }
+        if (changed) {
+            save();
+        }
     }
 
     /** Called after each change, on the thread that made it (the client thread in game). */

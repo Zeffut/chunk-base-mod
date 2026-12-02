@@ -34,7 +34,7 @@ class WaypointExportTest {
         final List<String> calls = new ArrayList<>();
         boolean available = true;
         Throwable failure;
-        private int next;
+        int next;
 
         FakeMapMod(String id) {
             this.id = id;
@@ -180,5 +180,50 @@ class WaypointExportTest {
 
         pins.delete(before.id());
         assertEquals(Map.of(), off.waypoints, "a Pin's Waypoints are deleted with it even once its Map Mod stopped receiving Pins");
+    }
+    @Test
+    void reexportingGivesAMapModThatForgotItsWaypointsEveryPinAgainAndKeepsTheNewHandles() {
+        FakeMapMod before = new FakeMapMod("fake");
+        Pins pins = Pins.open(WORLD, new SeedProfiles(dir), export(before));
+        Pin village = village(pins);
+        before.available = false;
+        Pin base = pins.create("Base", VanillaDimensions.OVERWORLD, 0, 64, 0, Optional.empty());
+
+        // After a restart, a Map Mod keeping its Waypoints only in memory (Xaero's) has none: each Pin is given again,
+        // under its handle if it has one, as a new Waypoint otherwise.
+        FakeMapMod after = new FakeMapMod("fake");
+        after.next = 10;
+        Pins reopened = Pins.open(WORLD, new SeedProfiles(dir), export(after));
+        reopened.reexport("fake");
+        assertEquals(List.of("update fake-0 Village", "create Base"), after.calls);
+        assertEquals(Map.of("fake-0", "Village", "fake-10", "Base"), after.waypoints);
+
+        // The new handle is saved with its Pin: deleting the Pin after another restart deletes that Waypoint.
+        FakeMapMod third = new FakeMapMod("fake");
+        Pins again = Pins.open(WORLD, new SeedProfiles(dir), export(third));
+        again.delete(base.id());
+        again.delete(village.id());
+        assertEquals(List.of("delete fake-10", "delete fake-0"), third.calls);
+    }
+
+    @Test
+    void reexportingSkipsAMapModNotReceivingPinsAndSurvivesOneThatThrows() {
+        FakeMapMod off = new FakeMapMod("off"), broken = new FakeMapMod("broken");
+        WaypointExport export = export(off, broken);
+        Pins pins = Pins.open(WORLD, new SeedProfiles(dir), export);
+        Pin pin = village(pins);
+        settings = settings.with(Settings.receivesPins("off"), false);
+        broken.failure = new NoSuchMethodError("api changed in an update");
+
+        pins.reexport("off");
+        pins.reexport("broken");
+        pins.reexport("not-registered");
+
+        assertEquals(List.of("create Village"), off.calls);
+        assertTrue(export.disabled("broken"));
+        assertEquals(List.of(pin), pins.all());
+        broken.failure = null;
+        pins.reexport("broken");
+        assertEquals(List.of("create Village", "update broken-0 Village"), broken.calls, "disabled for the rest of the session");
     }
 }

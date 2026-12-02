@@ -21,6 +21,8 @@ import java.util.function.Supplier;
  *   and whose Map Mod receives Pins in the settings ({@link Settings#receivesPins}, on by default).</li>
  *   <li>A renamed Pin updates the Waypoints it has, in the usable adapters.</li>
  *   <li>A deleted Pin deletes the Waypoints it has, in the usable adapters, even those no longer receiving Pins.</li>
+ *   <li>On request ({@link Pins#reexport}), every Pin is given again to one adapter, if usable and receiving Pins: for
+ *   a Map Mod that keeps Waypoints only in memory (Xaero's third-party waypoints), or that became ready late.</li>
  * </ul>
  *
  * <p>Errors are isolated: an adapter that throws (an exception or a linkage error, typically after a Map Mod update) is
@@ -87,6 +89,23 @@ public final class WaypointExport {
             }
         }
         return updated;
+    }
+
+    /**
+     * Gives {@code pin} again to the adapter {@code id}, if usable and receiving Pins: an update of its Waypoint if it
+     * has one ({@link WaypointExporter#update} remakes a Waypoint the Map Mod lost), a new Waypoint otherwise. Returns
+     * the Pin's Waypoints' handles afterwards.
+     */
+    Map<String, String> reexported(PlayedWorld world, Pin pin, Map<String, String> waypoints, String id) {
+        Map<String, String> after = new LinkedHashMap<>(waypoints);
+        for (WaypointExporter exporter : exporters) {
+            if (exporter.id().equals(id) && settings.get().get(Settings.receivesPins(id)) && usable(exporter)) {
+                String handle = waypoints.get(id);
+                call(exporter, "export again", () -> handle != null ? exporter.update(world, pin, handle) : exporter.create(world, pin))
+                    .ifPresent(next -> after.put(id, next));
+            }
+        }
+        return after;
     }
 
     /** Deletes the Waypoints of a deleted Pin. */
