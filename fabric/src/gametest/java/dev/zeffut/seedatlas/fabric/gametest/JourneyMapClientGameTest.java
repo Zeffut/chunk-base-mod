@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas.fabric.gametest;
 
 import com.mojang.logging.LogUtils;
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.Settings;
 import dev.zeffut.seedatlas.fabric.gametest.journeymap.JourneyMapProbe;
 import dev.zeffut.seedatlas.fabric.gametest.journeymap.JourneyMapProbe.JmWaypoint;
 import dev.zeffut.seedatlas.fabric.seed.SeedSession;
@@ -22,8 +23,10 @@ import org.slf4j.Logger;
  * Ticket 11 in the real dev client with the real JourneyMap (added to the client GameTests by Gradle): each Pin made,
  * renamed or deleted through the Pins of the world being played gives, renames or deletes a JourneyMap Waypoint, in a
  * "Seed Atlas" group, with the Pin's name, colour, position and dimension, as JourneyMap's own client API reports it
- * (through the GameTest mod's JourneyMap plugin). The Waypoint survives a world reload and is still deleted with its
- * Pin; another world of JourneyMap does not see it.
+ * (through the GameTest mod's JourneyMap plugin). A Pin made while the export to JourneyMap is off gets its Waypoint
+ * once the export is back on; a Waypoint deleted inside JourneyMap is not made again. The Waypoints survive a world
+ * reload without being duplicated by the catch-up, and are still deleted with their Pins; another world of JourneyMap
+ * does not see them.
  *
  * <p>Run without JourneyMap ({@code -PwithoutJourneyMap}), it only checks that Seed Atlas has no JourneyMap exporter;
  * the rest of the client suite then shows the mod working without JourneyMap. Screenshot {@code journeymap_waypoints}.
@@ -50,6 +53,7 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
         TestWorldSave save;
         Pin base;
         String baseGuid;
+        String outpostGuid;
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             save = world.getWorldSave();
             waitForMapping(context);
@@ -96,6 +100,30 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
             context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(nether.id()));
             waypoints = waypoints(context);
             assertThat(waypoints.size() == 1 && waypoints.getFirst().guid().equals(baseGuid), "only the Home base Waypoint left: " + waypoints);
+
+            // A Pin made while the export to JourneyMap is off gets no Waypoint; turned back on, JourneyMap catches up.
+            setExport(context, false);
+            Pin outpost = context.computeOnClient(mc -> SeedSession.pins().orElseThrow()
+                .create("Outpost", Level.OVERWORLD, 100, 64, 100, Optional.empty()));
+            context.waitTicks(5);
+            assertThat(named(waypoints(context), "Outpost").isEmpty(), "no Waypoint for a Pin made while the export is off: " + waypoints(context));
+            setExport(context, true);
+            context.waitFor(mc -> !named(JourneyMapProbe.waypoints(Constants.MOD_ID), "Outpost").isEmpty(), 100);
+            JmWaypoint outpostWaypoint = only(waypoints(context), "Outpost");
+            assertThat(outpostWaypoint.x() == 100 && outpostWaypoint.z() == 100 && outpostWaypoint.colour() == outpost.colour()
+                && GROUP.equals(outpostWaypoint.group()), "the Pin's Waypoint, made once the export is back on: " + outpostWaypoint);
+            outpostGuid = outpostWaypoint.guid();
+            assertThat(waypoints(context).size() == 2, "Home base and Outpost, nothing given twice: " + waypoints(context));
+
+            // A Waypoint the player deletes inside JourneyMap is not made again (ticket 11): its Pin stays without one.
+            context.computeOnClient(mc -> SeedSession.pins().orElseThrow().create("Ruin", Level.OVERWORLD, -100, 64, -100, Optional.empty()));
+            String ruinGuid = only(waypoints(context), "Ruin").guid();
+            assertThat(context.computeOnClient(mc -> JourneyMapProbe.delete(Constants.MOD_ID, ruinGuid)), "the Ruin Waypoint deleted in JourneyMap");
+            setExport(context, false);
+            setExport(context, true);
+            context.waitTicks(5);
+            assertThat(named(waypoints(context), "Ruin").isEmpty(), "a Waypoint deleted in JourneyMap is not made again: " + waypoints(context));
+            assertThat(waypoints(context).size() == 2, "catching up again changes nothing: " + waypoints(context));
             // In singleplayer JourneyMap's integrated server keeps the Waypoints (in the save): its client sends each
             // change as a packet, so the world stays open a moment for the last ones to arrive, as for a player.
             context.waitTicks(40);
@@ -111,12 +139,17 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
         // Back in the first world: its Waypoint is still in JourneyMap, and deleting the Pin deletes it.
         try (TestSingleplayerContext world = save.open()) {
             waitForMapping(context);
+            // JourneyMap kept its Waypoints; catching up on the reopened world duplicates none and remakes no deleted one.
+            context.waitTicks(20);
             List<JmWaypoint> waypoints = waypoints(context);
-            assertThat(waypoints.size() == 1 && waypoints.getFirst().guid().equals(baseGuid) && waypoints.getFirst().name().equals("Home base"),
-                "the Waypoint kept by JourneyMap across the reload: " + waypoints);
+            assertThat(waypoints.size() == 2, "Home base and Outpost only, once each, across the reload: " + waypoints);
+            JmWaypoint home = only(waypoints, "Home base");
+            assertThat(home.guid().equals(baseGuid) && only(waypoints, "Outpost").guid().equals(outpostGuid),
+                "the same Waypoints kept by JourneyMap across the reload: " + waypoints);
             context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(base.id()));
-            assertThat(waypoints(context).isEmpty(),
-                "deleted with its Pin after the reload: " + waypoints(context));
+            waypoints = waypoints(context);
+            assertThat(waypoints.size() == 1 && waypoints.getFirst().guid().equals(outpostGuid),
+                "Home base deleted with its Pin after the reload, Outpost left: " + waypoints);
         }
     }
 
@@ -124,6 +157,17 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
     private static void waitForMapping(ClientGameTestContext context) {
         context.waitFor(mc -> JourneyMapProbe.isMapping() && SeedSession.pins().isPresent(), 1200);
         context.waitTicks(20);
+    }
+
+    /** Turns the export of Pins to JourneyMap on or off, as its row of the Settings tab does, and waits for it. */
+    private static void setExport(ClientGameTestContext context, boolean on) {
+        context.runOnClient(mc -> SeedSession.settings().update(settings -> settings.with(Settings.receivesPins(JOURNEYMAP), on)));
+        context.waitFor(mc -> SeedSession.settings().get().get(Settings.receivesPins(JOURNEYMAP)) == on, 40);
+        context.waitTicks(2);
+    }
+
+    private static List<JmWaypoint> named(List<JmWaypoint> waypoints, String name) {
+        return waypoints.stream().filter(w -> w.name().equals(name)).toList();
     }
 
     private static JmWaypoint only(List<JmWaypoint> waypoints, String name) {

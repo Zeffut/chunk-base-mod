@@ -4,12 +4,14 @@ import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.pin.Pin;
 import dev.zeffut.seedatlas.pin.WaypointExporter;
 import dev.zeffut.seedatlas.seed.PlayedWorld;
+import java.io.File;
 import java.util.List;
 import journeymap.api.v2.client.IClientAPI;
 import journeymap.api.v2.common.waypoint.Waypoint;
 import journeymap.api.v2.common.waypoint.WaypointFactory;
 import journeymap.api.v2.common.waypoint.WaypointGroup;
 import net.minecraft.core.BlockPos;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Exports Pins as JourneyMap Waypoints through JourneyMap's official client API v2 (ADR-0004): each Pin gets a
@@ -23,12 +25,15 @@ import net.minecraft.core.BlockPos;
  */
 public final class JourneyMapExporter implements WaypointExporter {
 
+    /** The id of the adapter: of its setting {@code export.journeymap.enabled} and of its handles in the Seed Profiles. */
+    public static final String ID = "journeymap";
+
     /** Name of the JourneyMap group holding Seed Atlas's Waypoints. A proper name, as in the Map Mods' own lists. */
     static final String GROUP = "Seed Atlas";
 
     @Override
     public String id() {
-        return "journeymap";
+        return ID;
     }
 
     @Override
@@ -42,8 +47,16 @@ public final class JourneyMapExporter implements WaypointExporter {
      */
     @Override
     public boolean isAvailable() {
+        return mappedWorld() != null;
+    }
+
+    /**
+     * The world JourneyMap maps now (its data folder for Seed Atlas), or null when it maps none yet or has not given
+     * its API: a different value means a different world, for {@link JourneyMapCompat}'s catch-up.
+     */
+    @Nullable File mappedWorld() {
         IClientAPI api = SeedAtlasJourneyMapPlugin.api();
-        return api != null && api.getDataPath(Constants.MOD_ID) != null;
+        return api == null ? null : api.getDataPath(Constants.MOD_ID);
     }
 
     @Override
@@ -60,14 +73,15 @@ public final class JourneyMapExporter implements WaypointExporter {
 
     /**
      * Brings the Waypoint up to date: JourneyMap saves only new Waypoints through its API, so it is removed and added
-     * again, the same object with the same guid (the handle does not change). A Waypoint the player deleted in
-     * JourneyMap is not made again.
+     * again, the same object with the same guid (the handle does not change). A Waypoint already up to date is left
+     * alone, so catching up ({@link JourneyMapCompat}) rewrites nothing. A Waypoint the player deleted in JourneyMap is
+     * not made again: the handle is kept, the Pin stays without a Waypoint.
      */
     @Override
     public String update(PlayedWorld world, Pin pin, String handle) {
         IClientAPI api = api();
         Waypoint waypoint = api.getWaypoint(Constants.MOD_ID, handle);
-        if (waypoint == null) {
+        if (waypoint == null || upToDate(waypoint, pin)) {
             return handle;
         }
         api.removeWaypoint(Constants.MOD_ID, waypoint);
@@ -87,6 +101,15 @@ public final class JourneyMapExporter implements WaypointExporter {
         if (waypoint != null) {
             api.removeWaypoint(Constants.MOD_ID, waypoint);
         }
+    }
+
+    private static boolean upToDate(Waypoint waypoint, Pin pin) {
+        String dimension = pin.dimension().identifier().toString();
+        return waypoint.getName().equals(pin.name())
+            && (waypoint.getColor() & 0xFFFFFF) == (pin.colour() & 0xFFFFFF)
+            && waypoint.getBlockPos().equals(new BlockPos(pin.x(), pin.y(), pin.z()))
+            && dimension.equals(waypoint.getPrimaryDimension())
+            && List.of(dimension).equals(List.copyOf(waypoint.getDimensions()));
     }
 
     /** The "Seed Atlas" group of the world being played, made the first time. */

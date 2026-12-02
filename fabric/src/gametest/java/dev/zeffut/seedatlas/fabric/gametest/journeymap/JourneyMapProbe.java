@@ -54,6 +54,19 @@ public final class JourneyMapProbe implements IClientPlugin {
         return api().getAllWaypoints(dimension).stream().map(Waypoint::getGuid).toList();
     }
 
+    /**
+     * Deletes the Waypoint {@code guid} of mod {@code modId} in JourneyMap, as a player deleting it in JourneyMap's
+     * Waypoint list would; false if JourneyMap has no such Waypoint.
+     */
+    public static boolean delete(String modId, String guid) {
+        Waypoint waypoint = api().getWaypoint(modId, guid);
+        if (waypoint == null) {
+            return false;
+        }
+        api().removeWaypoint(modId, waypoint);
+        return true;
+    }
+
     /** JourneyMap's id of the world being played (its Waypoints are kept per world). */
     public static String worldId() {
         return api().getWorldId();
