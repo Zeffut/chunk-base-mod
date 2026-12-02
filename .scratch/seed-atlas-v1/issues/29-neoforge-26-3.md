@@ -10,16 +10,55 @@
 
 **Blocked by:** aucun
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Module `neoforge/` (MDG), `neoforge.mods.toml` client seulement, jar `chunkbasemod-neoforge-26.3-<version>.jar` construit par `./gradlew build`
-- [ ] Code client neutre déplacé dans `common/`, hooks de loader minces dans `fabric/` et `neoforge/`
-- [ ] Touche, commandes client, tick, événements de connexion, mixin des paquets sur NeoForge
-- [ ] Écran de configuration NeoForge (`IConfigScreenFactory`)
-- [ ] Jar-in-Jar des libs SeedFinding sur NeoForge
-- [ ] Xaero's Minimap et JourneyMap branchés sur NeoForge (API identiques) ou TODO clair
-- [ ] Lancement client NeoForge automatisé (monde solo, Seed Map, capture)
-- [ ] `./gradlew build`, `:fabric:runClientGameTest` et `:fabric:runXaeroClientGameTest` passent
-- [ ] README, CLAUDE.md et ADR à jour
+- [x] Module `neoforge/` (MDG), `neoforge.mods.toml` client seulement, jar `chunkbasemod-neoforge-26.3-<version>.jar` construit par `./gradlew build`
+- [x] Code client neutre déplacé dans `common/`, hooks de loader minces dans `fabric/` et `neoforge/`
+- [x] Touche, commandes client, tick, événements de connexion, mixin des paquets sur NeoForge
+- [x] Écran de configuration NeoForge (`IConfigScreenFactory`)
+- [x] Jar-in-Jar des libs SeedFinding sur NeoForge
+- [x] Xaero's Minimap et JourneyMap branchés sur NeoForge (API identiques), pas encore lancés avec eux
+- [x] Lancement client NeoForge automatisé (monde solo, Seed Map, capture)
+- [x] `./gradlew build`, `:fabric:runClientGameTest` et `:fabric:runXaeroClientGameTest` passent
+- [x] README, CLAUDE.md et ADR à jour
 
 ## Comments
+
+**Fait (branche `ticket-29-neoforge`).**
+
+- **Versions** : NeoForge `26.3.0.119` (dernière 26.3 sur maven.neoforged.net au 2026-12-03), FML 12.0.17, ModDevGradle `2.0.149` (déjà utilisé par `common`), Gradle 9.8.2. NeoForge charge Mixin lui-même (Fabric `sponge-mixin` 0.17.5, MixinExtras 0.5.5) par `[[mixins]]` dans `neoforge.mods.toml`.
+- **Code déplacé dans `common`** (ADR-0007), en trois commits :
+  1. isolement des hooks Fabric : `ChunkBaseModClient` (start, touche, tick), `SeedSession.register(configDir)`/`join`/`disconnect` publics, `SeedCommands<S>` générique (feedback et erreur fournis par le loader), `XaeroCompat`/`JourneyMapCompat.registerIfLoaded(isModLoaded)`, `WaypointCatchUps.tick()` ;
+  2. `git mv` pur vers `common` ;
+  3. renommage mécanique du paquet `dev.zeffut.chunkbasemod.fabric.{map,crack,seed,mixin,compat,ChunkBaseModClient}` en `dev.zeffut.chunkbasemod.client.*` (sed sur `common` et `fabric`, y compris GameTests et `fabric.mod.json`).
+  `fabric/src/main` ne garde que `ChunkBaseModFabricClient`, `ModMenuIntegration` et `fabric.mod.json`. Le mixin des paquets et `chunkbasemod.mixins.json` sont partagés. L'icône est dans `common/src/main/resources` (et `tools/icon/draw_icon.py` y écrit).
+- **Touche** : `common` ne donne que l'id de catégorie ; Fabric garde `KeyMapping.Category.register`, NeoForge passe par `RegisterKeyMappingsEvent#registerCategory` (la méthode vanilla y est dépréciée).
+- **NeoForge** (`neoforge/`) : `@Mod(dist = CLIENT)` `ChunkBaseModNeoForgeClient`. Branchés :
+  - touche ;
+  - `FMLClientSetupEvent` → `start` (config `FMLPaths.CONFIGDIR`, `ModList::isLoaded`) ;
+  - `ClientPlayerNetworkEvent.LoggingIn`/`LoggingOut` ;
+  - `RegisterClientCommandsEvent` (`/chunkbasemod`, `/cbm`) ;
+  - `ClientTickEvent.Post` ;
+  - `IConfigScreenFactory` (onglet Réglages) ;
+  - `jarJar` des 4 libs SeedFinding ;
+  - Xaero's (`neoforge-26.3-26.6.2`, mêmes signatures que le jar Fabric, vérifié par `javap`) et `journeymap-api-neoforge 26.3-2.0.0` en `compileOnly` et dépendances `optional`. Le plugin JourneyMap est trouvé par son annotation `@JourneyMapPlugin` sur NeoForge.
+  `displayTest = "IGNORE_ALL_VERSION"`, `iconFile`.
+- **Vérifications NeoForge** :
+  - `:neoforge:runJarServer` : serveur dédié headless avec le seul jar livré dans `mods/`. Il charge le mod, ses 4 jars imbriqués et la config mixin, sans problème de chargement. Le JVM a été arrêté après `Done` : seuls les processus lancés par moi ont été tués.
+  - `:neoforge:runClientSmoke` : client caché, sous le verrou.
+- **Test de fumée** : mod de dev `chunkbasemod_smoketest` (`neoforge/src/smoketest/`, jamais dans le jar). La fenêtre reste cachée : mixin sur le `SDL_ShowWindow` de `EarlyWindowHandoff`, NeoForge créant déjà la fenêtre cachée, et `earlyWindowControl = false` dans `config/fml.toml`. Le son est coupé. Le test :
+  - crée un monde solo (seed 20261203) ;
+  - vérifie la seed (Confirmed, singleplayer), la touche, les Pins et les commandes `/chunkbasemod status` et `/cbm status` ;
+  - ouvre la Seed Map et fait `neoforge/runs/clientSmoke/screenshots/neoforge_seed_map.png` (carte rendue, panneau de couches, outils) ;
+  - quitte ; `CHUNKBASEMOD_SMOKE PASS`.
+- **Vérifié** :
+  - `./gradlew build` : 229 tests JUnit, 1 ignoré (benchmark), 0 échec ; 21 GameTests serveur passés. Jars `fabric/build/libs/chunkbasemod-fabric-26.3-0.1.0.jar` et `neoforge/build/libs/chunkbasemod-neoforge-26.3-0.1.0.jar`.
+  - `./gradlew :fabric:runClientGameTest :fabric:runXaeroClientGameTest` passent (fenêtres cachées, avec JourneyMap puis Xaero's).
+  - `:neoforge:runClientSmoke` et `:neoforge:runJarServer` comme ci-dessus.
+- **Limites et risques** :
+  - Xaero's et JourneyMap ne sont pas encore lancés avec le build NeoForge : seule la compilation contre leurs jars NeoForge est vérifiée.
+  - Le mixin des paquets n'est vérifié sur NeoForge que par son application sans erreur (`defaultRequire 1`) et un monde solo. Le Crack multijoueur n'a pas été lancé sur NeoForge.
+  - Les GameTests restent sur Fabric.
+  - `LoggingIn` remplace le `JOIN` de Fabric : même place (fin de `handleLogin`), mais il n'a pas été mesuré en multijoueur.
+  - Rebase avec le ticket 25 : le commit de renommage est mécanique. En cas de conflit, le plus simple est de le refaire : `git mv common/src/main/java/dev/zeffut/chunkbasemod/fabric common/src/main/java/dev/zeffut/chunkbasemod/client`, puis remplacer `chunkbasemod\.fabric\.(map|crack|seed|mixin|compat\.xaero|compat\.journeymap|compat\.WaypointCatchUps|ChunkBaseModClient)` par `chunkbasemod.client.` dans `common` et `fabric`, et les lignes `package` déplacées.
+  - Les fichiers déplacés gardent l'ordre d'imports d'origine, désormais non trié : c'est voulu, pour garder le diff minimal.
