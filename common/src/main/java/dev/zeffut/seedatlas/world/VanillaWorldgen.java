@@ -19,13 +19,13 @@ import net.minecraft.tags.TagLoader;
  * once from the vanilla data pack shipped in the game jar, the way WorldLoader does (ADR-0002). A connected client
  * only receives the biome registry from the server, so the World Model never uses the client's registries.
  */
-final class VanillaWorldgen {
+public final class VanillaWorldgen {
 
     private VanillaWorldgen() {
     }
 
     /** Loaded on first use (about 80 ms), then shared by every World Model. Immutable, safe across threads. */
-    static RegistryAccess registries() {
+    public static RegistryAccess registries() {
         return Holder.REGISTRIES;
     }
 
