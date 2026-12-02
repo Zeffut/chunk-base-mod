@@ -27,6 +27,8 @@ dependencies {
         implementation(project(":seedfinding:${it}"))
         include(project(":seedfinding:${it}"))
     }
+    // Only for the signature of Feature#isValidBiome, which common's TrialChambers overrides; never shipped.
+    compileOnly(project(':seedfinding:mc_biome'))
 
     // Mod Menu, optional (fabric.mod.json `suggests`): compiled against, never shipped.
     // https://maven.terraformersmc.com/releases/com/terraformersmc/modmenu/maven-metadata.xml

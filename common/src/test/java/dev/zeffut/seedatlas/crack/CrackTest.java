@@ -59,21 +59,21 @@ class CrackTest {
     }
 
     /** The start chunks vanilla picks for {@code kind} in {@code regions} regions, scattered as a player finds them. */
-    private static List<StructureObservation> vanillaPlacements(long worldSeed, StructureObservation.Kind kind, int regions) {
-        var set = Map.of(
-            StructureObservation.Kind.DESERT_PYRAMID, BuiltinStructureSets.DESERT_PYRAMIDS,
-            StructureObservation.Kind.JUNGLE_PYRAMID, BuiltinStructureSets.JUNGLE_TEMPLES,
-            StructureObservation.Kind.SWAMP_HUT, BuiltinStructureSets.SWAMP_HUTS,
-            StructureObservation.Kind.IGLOO, BuiltinStructureSets.IGLOOS,
-            StructureObservation.Kind.SHIPWRECK, BuiltinStructureSets.SHIPWRECKS).get(kind);
-        var placement = (RandomSpreadStructurePlacement) VanillaWorldgen.registries()
-            .lookupOrThrow(Registries.STRUCTURE_SET).getOrThrow(set).value().placement();
+    static List<StructureObservation> vanillaPlacements(long worldSeed, StructureObservation.Kind kind, int regions) {
+        var placement = StructurePlacementsTest.vanilla(kind);
         List<StructureObservation> observations = new ArrayList<>();
         Random random = new Random(worldSeed * 31 + kind.ordinal());
-        for (int region = 0; region < regions; region++) {
+        while (observations.size() < regions) {
             int regionX = random.nextInt(60) - 30, regionZ = random.nextInt(60) - 30;
+            if (placement.spacing() == 1) {
+                // Buried treasure: one chunk in a hundred, anywhere.
+                regionX = random.nextInt(2000) - 1000;
+                regionZ = random.nextInt(2000) - 1000;
+            }
             ChunkPos start = placement.getPotentialStructureChunk(worldSeed, regionX * placement.spacing(), regionZ * placement.spacing());
-            observations.add(new StructureObservation(kind, start.x(), start.z()));
+            if (placement.applyAdditionalChunkRestrictions(start.x(), start.z(), worldSeed)) {
+                observations.add(new StructureObservation(kind, start.x(), start.z()));
+            }
         }
         return observations;
     }
@@ -94,10 +94,21 @@ class CrackTest {
         return observations;
     }
 
-    /** {@code perKind} structures of each Feature Kind, as vanilla places them for {@code worldSeed}. */
+    /** {@code perKind} structures of each lifting Feature Kind, as vanilla places them for {@code worldSeed}. */
     private void observeStructuresOf(long worldSeed, int perKind) {
         for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
-            vanillaPlacements(worldSeed, kind, perKind).forEach(crack::observe);
+            if (kind.lifting()) {
+                vanillaPlacements(worldSeed, kind, perKind).forEach(crack::observe);
+            }
+        }
+    }
+
+    /** {@code perKind} structures of each filter Feature Kind, as vanilla places them for {@code worldSeed}. */
+    private void observeFiltersOf(long worldSeed, int perKind) {
+        for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
+            if (!kind.lifting()) {
+                vanillaPlacements(worldSeed, kind, perKind).forEach(crack::observe);
+            }
         }
     }
 
@@ -234,6 +245,73 @@ class CrackTest {
         assertEquals(40, CrackProgress.LIFTING_BITS_NEEDED);
         assertTrue(runningCrackThreads().isEmpty(), "computing: " + runningCrackThreads());
         assertTrue(proposed.isEmpty());
+    }
+
+    @Test
+    void filterStructuresCountTheirBitsApartAndNeverStartTheLifting() throws InterruptedException {
+        crack = Crack.start(proposed::add);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+
+        // Two of each filter: 2 * (6.64 + 9.51 + 8.92 + 6.34) = 62.8 bits, past 40, but none for the lifting.
+        observeFiltersOf(SEED, 2);
+        crack.observe(new StructureObservation(StructureObservation.Kind.DESERT_PYRAMID, 12, -40));
+        Thread.sleep(200);
+
+        CrackProgress progress = crack.progress();
+        assertEquals(CrackState.NEED_MORE_DATA, progress.state());
+        assertEquals(9, progress.observations());
+        assertEquals(9.17, progress.liftingBits(), 0.01);
+        assertEquals(62.82, progress.filterBits(), 0.01);
+        assertTrue(runningCrackThreads().isEmpty(), "computing: " + runningCrackThreads());
+    }
+
+    @Test
+    void filterStructuresNarrowDownTheStructureSeedsAndTheSeedStaysExact() throws InterruptedException {
+        // One structure of each lifting kind leaves thousands of Structure Seeds: too many for the Hashed Seed.
+        crack = Crack.start(proposed::add);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        observeStructuresOf(SEED, 1);
+        awaitResult();
+        int lifted = crack.progress().structureSeedCandidates();
+        assertTrue(lifted > Crack.MAX_STRUCTURE_SEEDS_FOR_HASH, "lifted " + lifted);
+
+        // The filters alone (buried treasures, monuments, trial chambers, end cities) bring them under the cap.
+        observeFiltersOf(SEED, 2);
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, CRACK_TIMEOUT);
+
+        int filtered = crack.progress().structureSeedCandidates();
+        System.out.println("[SeedAtlasCrack] filters: " + lifted + " Structure Seeds lifted, " + filtered + " after 8 filters");
+        assertTrue(filtered < lifted, lifted + " -> " + filtered);
+        assertEquals(CrackState.FOUND, crack.progress().state());
+        assertEquals(List.of(List.of(SEED)), proposed);
+    }
+
+    @Test
+    void filtersSeenBeforeTheLiftingKeepOnlyTheStructureSeedsTheyAgreeWith() throws InterruptedException {
+        // Same structures as above, the filters first: the lifting itself keeps only what they agree with.
+        crack = Crack.start(proposed::add);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        observeFiltersOf(SEED, 2);
+        observeStructuresOf(SEED, 1);
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, CRACK_TIMEOUT);
+
+        assertEquals(CrackState.FOUND, crack.progress().state());
+        assertTrue(crack.progress().structureSeedCandidates() <= Crack.MAX_STRUCTURE_SEEDS_FOR_HASH,
+            "candidates " + crack.progress().structureSeedCandidates());
+        assertEquals(List.of(List.of(SEED)), proposed);
+    }
+
+    @Test
+    void aWrongFilterLeavesNoStructureSeed() throws InterruptedException {
+        crack = Crack.start(proposed::add);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        StructureObservation monument = vanillaPlacements(SEED, StructureObservation.Kind.OCEAN_MONUMENT, 1).getFirst();
+        crack.observe(new StructureObservation(monument.kind(), monument.chunkX() + 1, monument.chunkZ()));
+        observeStructuresOf(SEED, 2);
+        await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, CRACK_TIMEOUT);
+
+        assertEquals(CrackState.FAILED, crack.progress().state());
+        assertEquals(0, crack.progress().structureSeedCandidates());
     }
 
     @Test

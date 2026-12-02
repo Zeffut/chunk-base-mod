@@ -17,7 +17,8 @@ import java.util.function.Consumer;
  * The built-in Crack (ADR-0003, ADR-0006): finds the World Seed of a played world from Observations, with the
  * lifting path of SeedcrackerX. Structure Observations (desert pyramids, jungle pyramids, swamp huts, igloos,
  * shipwrecks) give the 48-bit Structure Seed once they carry {@value CrackProgress#LIFTING_BITS_NEEDED} bits; the
- * Hashed Seed then gives the upper 16 bits. The Seed Candidates found go to the listener, which is meant to be the
+ * filters (buried treasures, monuments, trial chambers, end cities) narrow those Structure Seeds down; the Hashed Seed
+ * then gives the upper 16 bits. The Seed Candidates found go to the listener, which is meant to be the
  * Seed Sources' port of Seed Resolution:
  *
  * <pre>{@code Crack crack = Crack.start(seeds -> resolution.propose(SeedSource.CRACK, seeds));}</pre>
@@ -42,8 +43,11 @@ public final class Crack implements AutoCloseable {
     private final Set<StructureObservation> observations = new LinkedHashSet<>();
     private OptionalLong hashedSeed = OptionalLong.empty();
     private boolean scheduled;
-    /** Size of {@code observations}, read by a lifting in progress to start over with more structures. */
-    private volatile int observationCount;
+    /**
+     * Lifting structures in {@code observations}, read by a lifting in progress to start over with more of them (a
+     * filter does not change the lower bits to lift: it is applied once the lifting is done).
+     */
+    private volatile int liftingCount;
 
     // Results, written by the coordinator only.
     private volatile CrackState state = CrackState.NEED_MORE_DATA;
@@ -78,7 +82,9 @@ public final class Crack implements AutoCloseable {
     /** A structure seen in the world. Repeated Observations are ignored. */
     public synchronized void observe(StructureObservation observation) {
         if (observations.add(observation)) {
-            observationCount = observations.size();
+            if (observation.kind().lifting()) {
+                liftingCount++;
+            }
             changed();
         }
     }
@@ -93,11 +99,8 @@ public final class Crack implements AutoCloseable {
 
     /** Where the Crack stands (never blocks on the computation). */
     public synchronized CrackProgress progress() {
-        double bits = 0;
-        for (StructureObservation observation : observations) {
-            bits += Lifting.bits(observation.kind());
-        }
-        return new CrackProgress(state, bits, observations.size(), structureSeedCount, worldSeedCount);
+        return new CrackProgress(state, CrackProgress.liftingBits(observations), CrackProgress.filterBits(observations),
+            observations.size(), structureSeedCount, worldSeedCount);
     }
 
     /**
@@ -167,17 +170,14 @@ public final class Crack implements AutoCloseable {
     /** The state this run reaches; {@code state} only says RUNNING meanwhile. */
     private CrackState step(Set<StructureObservation> seen, OptionalLong hashed, BooleanSupplier cancelled) {
         if (structureSeeds == null) {
-            double bits = 0;
-            for (StructureObservation observation : seen) {
-                bits += Lifting.bits(observation.kind());
-            }
-            if (bits < CrackProgress.LIFTING_BITS_NEEDED) {
+            if (CrackProgress.liftingBits(seen) < CrackProgress.LIFTING_BITS_NEEDED) {
                 return CrackState.NEED_MORE_DATA;
             }
             running(cancelled);
             // A lifting started with few structures may have hundreds of lower bits to lift (minutes); structures
             // seen meanwhile filter far more, and the lower bits take under 0.1 s: start over with them (next run).
-            BooleanSupplier superseded = () -> cancelled.getAsBoolean() || observationCount > seen.size();
+            long lifting = seen.stream().filter(o -> o.kind().lifting()).count();
+            BooleanSupplier superseded = () -> cancelled.getAsBoolean() || liftingCount > lifting;
             structureSeeds = Lifting.structureSeeds(seen, workers, superseded);
             liftedFrom = seen;
         } else if (!liftedFrom.containsAll(seen)) {

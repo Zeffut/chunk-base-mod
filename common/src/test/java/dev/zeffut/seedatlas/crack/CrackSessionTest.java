@@ -64,23 +64,12 @@ class CrackSessionTest {
         return session;
     }
 
+    /** {@code perKind} structures of each lifting Feature Kind, as vanilla places them for {@code worldSeed}. */
     private static List<StructureObservation> vanillaPlacements(long worldSeed, int perKind) {
-        Map<StructureObservation.Kind, net.minecraft.resources.ResourceKey<net.minecraft.world.level.levelgen.structure.StructureSet>> sets = Map.of(
-            StructureObservation.Kind.DESERT_PYRAMID, BuiltinStructureSets.DESERT_PYRAMIDS,
-            StructureObservation.Kind.JUNGLE_PYRAMID, BuiltinStructureSets.JUNGLE_TEMPLES,
-            StructureObservation.Kind.SWAMP_HUT, BuiltinStructureSets.SWAMP_HUTS,
-            StructureObservation.Kind.IGLOO, BuiltinStructureSets.IGLOOS,
-            StructureObservation.Kind.SHIPWRECK, BuiltinStructureSets.SHIPWRECKS);
         List<StructureObservation> observations = new ArrayList<>();
         for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
-            var placement = (RandomSpreadStructurePlacement) VanillaWorldgen.registries()
-                .lookupOrThrow(Registries.STRUCTURE_SET).getOrThrow(sets.get(kind)).value().placement();
-            java.util.Random random = new java.util.Random(worldSeed * 31 + kind.ordinal());
-            for (int region = 0; region < perKind; region++) {
-                int regionX = random.nextInt(60) - 30, regionZ = random.nextInt(60) - 30;
-                ChunkPos start = placement.getPotentialStructureChunk(worldSeed, regionX * placement.spacing(),
-                    regionZ * placement.spacing());
-                observations.add(new StructureObservation(kind, start.x(), start.z()));
+            if (kind.lifting()) {
+                observations.addAll(CrackTest.vanillaPlacements(worldSeed, kind, perKind));
             }
         }
         return observations;
@@ -213,6 +202,25 @@ class CrackSessionTest {
 
         CrackSession reconnected = open();
         assertEquals(List.of(), reconnected.takeMilestones(), "kept Observations are not announced again");
+    }
+
+    @Test
+    void filterStructuresAreRecordedAndCountedButNeverMakeEnoughBitsAlone() {
+        CrackSession session = open();
+        for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
+            if (!kind.lifting()) {
+                CrackTest.vanillaPlacements(SEED, kind, 2).forEach(session::observe);
+            }
+        }
+
+        CrackStatus status = session.status();
+        assertEquals(List.of(CrackSession.Milestone.FIRST_STRUCTURE), session.takeMilestones());
+        assertEquals(Map.of(StructureObservation.Kind.BURIED_TREASURE, 2, StructureObservation.Kind.OCEAN_MONUMENT, 2,
+            StructureObservation.Kind.TRIAL_CHAMBERS, 2, StructureObservation.Kind.END_CITY, 2), status.perKind());
+        assertEquals(0, status.progress().liftingBits());
+        assertTrue(status.progress().filterBits() > CrackProgress.LIFTING_BITS_NEEDED, "filter bits " + status.progress().filterBits());
+        assertEquals(CrackStatus.Hint.FIND_STRUCTURES, status.hint());
+        assertEquals(8, new SeedProfiles(dir).crack(SERVER).observations().size());
     }
 
     @Test

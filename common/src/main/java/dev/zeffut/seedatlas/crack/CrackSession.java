@@ -174,7 +174,7 @@ public final class CrackSession implements AutoCloseable {
     public synchronized CrackStatus status() {
         CrackProgress progress = crack != null ? crack.progress()
             : stopped != null && stopped.observations() == observations.size() ? stopped
-            : new CrackProgress(CrackState.NEED_MORE_DATA, bits(), observations.size(), 0, 0);
+            : new CrackProgress(CrackState.NEED_MORE_DATA, bits(), CrackProgress.filterBits(observations), observations.size(), 0, 0);
         Map<StructureObservation.Kind, Integer> perKind = new EnumMap<>(StructureObservation.Kind.class);
         observations.forEach(o -> perKind.merge(o.kind(), 1, Integer::sum));
         return new CrackStatus(progress, Collections.unmodifiableMap(perKind), paused, hint(progress));
@@ -236,17 +236,13 @@ public final class CrackSession implements AutoCloseable {
             crack.close();
             crack = null;
             stopped = progress.state() == CrackState.RUNNING ? new CrackProgress(CrackState.CANCELLED,
-                progress.liftingBits(), progress.observations(), progress.structureSeedCandidates(),
+                progress.liftingBits(), progress.filterBits(), progress.observations(), progress.structureSeedCandidates(),
                 progress.worldSeedCandidates()) : progress;
         }
     }
 
     private double bits() {
-        double bits = 0;
-        for (StructureObservation observation : observations) {
-            bits += Lifting.bits(observation.kind());
-        }
-        return bits;
+        return CrackProgress.liftingBits(observations);
     }
 
     private void save() {
