@@ -88,6 +88,8 @@ public final class SeedMap {
     private final TileCache<FeatureKey, List<Feature>> estimates;
     private final TileCache<FeatureKey, List<Feature>> checks;
     private final TileCache<FeatureRegion, SlimeChunks.Region> slimeChunks;
+    /** The stronghold ring positions, started the first time strongholds are asked for. */
+    private volatile @Nullable CompletableFuture<?> strongholdRings;
 
     private SeedMap(long worldSeed, ResourceKey<Level> dimension, @Nullable FeatureSource featureSource) {
         this.worldSeed = worldSeed;
@@ -178,7 +180,13 @@ public final class SeedMap {
         }
         List<Feature> features = new ArrayList<>();
         int waiting = 0, unchecked = 0;
+        boolean ringsReady = !shown.contains(FeatureKind.STRONGHOLD) || strongholdRingsReady();
         for (FeatureKey key : wanted) {
+            if (key.kind() == FeatureKind.STRONGHOLD && !ringsReady) {
+                // The 128 ring positions come first (once per seed): until then, no stronghold work holds a worker.
+                waiting++;
+                continue;
+            }
             Optional<List<Feature>> checked = checks.peek(key);
             if (checked.isPresent()) {
                 features.addAll(checked.get());
@@ -199,6 +207,19 @@ public final class SeedMap {
             }
         }
         return new FeatureView(features, waiting, unchecked);
+    }
+
+    private boolean strongholdRingsReady() {
+        CompletableFuture<?> rings = strongholdRings;
+        if (rings == null) {
+            synchronized (this) {
+                if (strongholdRings == null) {
+                    strongholdRings = model.thenAcceptAsync(WorldModel::strongholdChunks, WORKERS);
+                }
+                rings = strongholdRings;
+            }
+        }
+        return rings.isDone();
     }
 
     /**
