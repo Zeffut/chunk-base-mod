@@ -127,6 +127,22 @@ class SeedProfilesTest {
     }
 
     @Test
+    void filterObservationsAreStoredUnderTheirOwnKindsAndReadBack() throws IOException {
+        SeedProfiles.StoredCrack filters = new SeedProfiles.StoredCrack(List.of(
+            new StructureObservation(StructureObservation.Kind.BURIED_TREASURE, 5, -6),
+            new StructureObservation(StructureObservation.Kind.OCEAN_MONUMENT, 30, 2),
+            new StructureObservation(StructureObservation.Kind.TRIAL_CHAMBERS, -70, 41),
+            new StructureObservation(StructureObservation.Kind.END_CITY, 100, -200)), false);
+        new SeedProfiles(dir).saveCrack(SERVER, filters);
+
+        JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
+        List<String> kinds = new java.util.ArrayList<>();
+        json.getAsJsonObject("crack").getAsJsonArray("observations").forEach(o -> kinds.add(o.getAsJsonObject().get("kind").getAsString()));
+        assertEquals(List.of("buried_treasure", "ocean_monument", "trial_chambers", "end_city"), kinds);
+        assertEquals(filters, new SeedProfiles(dir).crack(SERVER));
+    }
+
+    @Test
     void aFormat1ProfileHasNoCrackAndObservationsOfUnknownKindsAreSkipped() throws IOException {
         Files.createDirectories(dir);
         SeedProfiles profiles = new SeedProfiles(dir);
@@ -137,7 +153,7 @@ class SeedProfilesTest {
         Files.writeString(file, v1.toString());
         assertEquals(SeedProfiles.StoredCrack.NONE, profiles.crack(SERVER));
 
-        v1.add("crack", JsonParser.parseString("{\"observations\": [{\"kind\": \"end_city\", \"chunkX\": 1, \"chunkZ\": 2},"
+        v1.add("crack", JsonParser.parseString("{\"observations\": [{\"kind\": \"woodland_mansion\", \"chunkX\": 1, \"chunkZ\": 2},"
             + "{\"kind\": \"igloo\", \"chunkX\": 3, \"chunkZ\": 4}], \"future\": 1}"));
         Files.writeString(file, v1.toString());
         assertEquals(new SeedProfiles.StoredCrack(List.of(new StructureObservation(StructureObservation.Kind.IGLOO, 3, 4)), false),
