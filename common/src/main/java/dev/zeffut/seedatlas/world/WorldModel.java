@@ -1,38 +1,79 @@
 package dev.zeffut.seedatlas.world;
 
+import java.util.ArrayList;
+import java.util.EnumMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
+import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
+import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.densityfunction.DensityBuffer;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.placement.RandomSpreadStructurePlacement;
+import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
 
 /**
  * What a World Seed generates in one dimension, computed with the game's own worldgen classes and no chunk
- * (ADR-0002). Stateless towards callers and safe to share between threads (tile workers, tooltip).
- *
- * <p>This first version answers biomes only; Features come with later tickets.
+ * (ADR-0002): biomes, and the Features of each Feature Kind. Stateless towards callers and safe to share between
+ * threads (tile and Feature workers, tooltip).
  */
 public final class WorldModel {
 
     private final long worldSeed;
     private final ResourceKey<Level> dimension;
+    private final RegistryAccess registries;
     private final MultiNoiseBiomeSource biomeSource;
     private final RandomState randomState;
+    private final NoiseBasedChunkGenerator generator;
+    private final ChunkGeneratorStructureState structureState;
+    private final LevelHeightAccessor height;
+    /** The structure set of each Feature Kind that can generate in this dimension. */
+    private final Map<FeatureKind, Holder<StructureSet>> featureSets = new EnumMap<>(FeatureKind.class);
 
-    private WorldModel(long worldSeed, ResourceKey<Level> dimension, MultiNoiseBiomeSource biomeSource, RandomState randomState) {
+    private WorldModel(long worldSeed, ResourceKey<Level> dimension, RegistryAccess registries, MultiNoiseBiomeSource biomeSource,
+                       NoiseBasedChunkGenerator generator, RandomState randomState, LevelHeightAccessor height) {
         this.worldSeed = worldSeed;
         this.dimension = dimension;
+        this.registries = registries;
         this.biomeSource = biomeSource;
+        this.generator = generator;
         this.randomState = randomState;
+        this.height = height;
+        // Same call as ChunkMap's constructor: keeps the sets whose structures have a biome in this dimension.
+        this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, worldSeed);
+        for (FeatureKind kind : FeatureKind.values()) {
+            structureState.possibleStructureSets().stream()
+                .filter(set -> set.is(kind.structureSet()))
+                .findFirst()
+                .ifPresent(set -> featureSets.put(kind, set));
+        }
     }
 
     /**
@@ -50,9 +91,12 @@ public final class WorldModel {
             registries.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.OVERWORLD);
         MultiNoiseBiomeSource biomeSource = MultiNoiseBiomeSource.createFromPreset(
             registries.lookupOrThrow(Registries.MULTI_NOISE_BIOME_SOURCE_PARAMETER_LIST).getOrThrow(MultiNoiseBiomeSourceParameterLists.OVERWORLD));
+        NoiseBasedChunkGenerator generator = new NoiseBasedChunkGenerator(biomeSource, settings);
         // Same call as ChunkMap's constructor.
         RandomState randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), worldSeed, settings.value());
-        return new WorldModel(worldSeed, dimension, biomeSource, randomState);
+        DimensionType type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD).value();
+        return new WorldModel(worldSeed, dimension, registries, biomeSource, generator, randomState,
+            LevelHeightAccessor.create(type.minY(), type.height()));
     }
 
     public long worldSeed() {
@@ -108,9 +152,132 @@ public final class WorldModel {
         return new BiomeGrid(minBlockX, minBlockZ, size, sampleStep, biomes);
     }
 
+    /**
+     * Fast estimate of the Features of {@code kind} starting in {@code region}: the structure set's placement, then
+     * the biome where the structure usually starts, trying the set's structures in the game's order. A few
+     * milliseconds per region and kind; a few percent of the answers differ from {@link #features} (structures
+     * whose terrain or surroundings decide). Every Feature returned is unchecked.
+     */
+    public List<Feature> predictFeatures(FeatureKind kind, FeatureRegion region) {
+        Holder<StructureSet> set = featureSets.get(kind);
+        if (set == null) {
+            return List.of();
+        }
+        BiomeResolver resolver = biomeSource.createResolver(newSampler());
+        List<Feature> features = new ArrayList<>();
+        for (ChunkPos chunk : placementCandidates(set.value().placement(), region)) {
+            int x = chunk.getMiddleBlockX(), z = chunk.getMiddleBlockZ();
+            Holder<Biome> biome = resolver.getNoiseBiome(x >> 2, kind.probeY() >> 2, z >> 2);
+            select(set.value(), chunk, structure -> structure.value().biomes().contains(biome)).ifPresent(structure -> {
+                BlockPos locate = set.value().placement().getLocatePos(chunk);
+                boolean offset = !set.value().placement().locateOffset().equals(Vec3i.ZERO);
+                features.add(new Feature(kind, id(structure), chunk.x(), chunk.z(),
+                    offset ? locate.getX() : x, offset ? locate.getZ() : z, false));
+            });
+        }
+        return features;
+    }
+
+    /**
+     * The Features of {@code kind} starting in {@code region}, exactly as the game generates them: the structure
+     * set's placement, then the game's own {@link Structure#generate} (terrain heights, jigsaw assembly with the
+     * vanilla templates, biome checks), as the server's STRUCTURE_STARTS step does. Every Feature returned is
+     * checked and placed at the centre of the generated structure. Costs up to tens of milliseconds per region and
+     * kind (villages and trial chambers the most): call it on a background thread.
+     */
+    public List<Feature> features(FeatureKind kind, FeatureRegion region) {
+        Holder<StructureSet> set = featureSets.get(kind);
+        if (set == null) {
+            return List.of();
+        }
+        Climate.Sampler sampler = newSampler();
+        List<Feature> features = new ArrayList<>();
+        for (ChunkPos chunk : placementCandidates(set.value().placement(), region)) {
+            StructureStart[] generated = new StructureStart[1];
+            select(set.value(), chunk, structure -> {
+                StructureStart start = structure.value().generate(structure, dimension, registries, generator, biomeSource, sampler,
+                    randomState, VanillaWorldgen.templates(), worldSeed, chunk, 0, height, structure.value().biomes()::contains);
+                generated[0] = start;
+                return start.isValid();
+            }).ifPresent(structure -> {
+                BoundingBox box = generated[0].getBoundingBox();
+                features.add(new Feature(kind, id(structure), chunk.x(), chunk.z(),
+                    (box.minX() + box.maxX()) / 2, (box.minZ() + box.maxZ()) / 2, true));
+            });
+        }
+        return features;
+    }
+
+    /** Chunks of {@code region} where the placement lets a structure of the set start. Pure seed arithmetic. */
+    private List<ChunkPos> placementCandidates(StructurePlacement placement, FeatureRegion region) {
+        List<ChunkPos> chunks = new ArrayList<>();
+        int minX = region.minChunkX(), minZ = region.minChunkZ();
+        int maxX = minX + FeatureRegion.SIZE_CHUNKS, maxZ = minZ + FeatureRegion.SIZE_CHUNKS;
+        if (placement instanceof RandomSpreadStructurePlacement spread) {
+            // One potential chunk per spacing cell: only the cells overlapping the region are asked.
+            int spacing = spread.spacing();
+            for (int cellZ = Math.floorDiv(minZ, spacing); cellZ <= Math.floorDiv(maxZ - 1, spacing); cellZ++) {
+                for (int cellX = Math.floorDiv(minX, spacing); cellX <= Math.floorDiv(maxX - 1, spacing); cellX++) {
+                    ChunkPos chunk = spread.getPotentialStructureChunk(worldSeed, cellX * spacing, cellZ * spacing);
+                    if (region.containsChunk(chunk.x(), chunk.z()) && placement.isStructureChunk(structureState, chunk.x(), chunk.z())) {
+                        chunks.add(chunk);
+                    }
+                }
+            }
+        } else {
+            for (int z = minZ; z < maxZ; z++) {
+                for (int x = minX; x < maxX; x++) {
+                    if (placement.isStructureChunk(structureState, x, z)) {
+                        chunks.add(new ChunkPos(x, z));
+                    }
+                }
+            }
+        }
+        return chunks;
+    }
+
+    /**
+     * The structure of {@code set} that starts in {@code chunk}, as ChunkGenerator#createStructures picks it: the
+     * only structure, or the set's structures drawn by weight with the chunk's large-feature seed until one is
+     * {@code valid}.
+     */
+    private Optional<Holder<Structure>> select(StructureSet set, ChunkPos chunk, Predicate<Holder<Structure>> valid) {
+        List<StructureSet.StructureSelectionEntry> structures = set.structures();
+        if (structures.size() == 1) {
+            Holder<Structure> only = structures.getFirst().structure();
+            return valid.test(only) ? Optional.of(only) : Optional.empty();
+        }
+        List<StructureSet.StructureSelectionEntry> options = new ArrayList<>(structures);
+        WorldgenRandom random = new WorldgenRandom(new LegacyRandomSource(0L));
+        random.setLargeFeatureSeed(worldSeed, chunk.x(), chunk.z());
+        int total = options.stream().mapToInt(StructureSet.StructureSelectionEntry::weight).sum();
+        while (!options.isEmpty()) {
+            int choice = random.nextInt(total);
+            int index = 0;
+            for (StructureSet.StructureSelectionEntry option : options) {
+                choice -= option.weight();
+                if (choice < 0) {
+                    break;
+                }
+                index++;
+            }
+            StructureSet.StructureSelectionEntry selected = options.get(index);
+            if (valid.test(selected.structure())) {
+                return Optional.of(selected.structure());
+            }
+            options.remove(index);
+            total -= selected.weight();
+        }
+        return Optional.empty();
+    }
+
     /** A fresh sampler per query: samplers carry per-call caches and are not shared between threads. */
     private Climate.Sampler newSampler() {
         return randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
+    }
+
+    private static Identifier id(Holder<Structure> structure) {
+        return structure.unwrapKey().orElseThrow(() -> new IllegalStateException("Unregistered structure " + structure)).identifier();
     }
 
     private static ResourceKey<Biome> key(Holder<Biome> biome) {
