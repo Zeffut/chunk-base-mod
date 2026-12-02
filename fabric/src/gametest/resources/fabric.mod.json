@@ -21,6 +21,7 @@
         ],
         "fabric-client-gametest": [
             "dev.zeffut.chunkbasemod.fabric.gametest.SeedMapScreenClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.ZoomedOutSeedMapClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.StrongholdsSpawnSlimeClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.NetherEndClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.MapToolsClientGameTest",
