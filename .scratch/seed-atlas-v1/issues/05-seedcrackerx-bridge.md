@@ -8,7 +8,11 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** wontfix
 
 - [ ] Le mod démarre sans SeedcrackerX
 - [ ] Avec SeedcrackerX, une seed poussée aboutit à `Confirmed` si la Hashed Seed correspond (test unitaire du port, plus vérification manuelle)
+
+## Comments
+
+2026-12-02 : abandonné. L'utilisateur veut un Crack intégré reprenant la logique de SeedcrackerX, plutôt qu'un pont vers le mod installé à côté (ADR-0003, ADR-0006). Remplacé par les tickets 15 à 19.

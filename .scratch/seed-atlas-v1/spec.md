@@ -12,7 +12,7 @@ Seed Atlas est un mod client qui :
 
 1. **Connaît la World Seed du monde joué**, sans effort :
    - lue directement en solo ;
-   - sur un serveur, reçue d'un cracker (SeedcrackerX aujourd'hui, Crack intégré au jalon 2) ou saisie à la main ;
+   - sur un serveur, trouvée par le Crack intégré (logique de SeedcrackerX) en explorant, ou saisie à la main ;
    - toujours vérifiée, puis mémorisée dans un Seed Profile pour les sessions suivantes.
 2. **Ouvre une Seed Map en jeu** (touche dédiée), dans l'esprit d'une carte de type Xaero's World Map :
    - biomes et Features de la dimension courante calculés depuis la seed ;
@@ -24,7 +24,7 @@ Seed Atlas est un mod client qui :
 ### Seed
 
 1. As a solo player, I want the mod to know my world's seed instantly, so that I can open the map without any setup.
-2. As a multiplayer player, I want the mod to pick up the seed found by SeedcrackerX automatically, so that I don't have to copy it by hand.
+2. As a multiplayer player, I want the mod to record the structures I walk past and crack the seed automatically, so that I don't have to install or drive a separate tool.
 3. As a multiplayer player, I want to type a known seed with a command or in the map screen, so that I can use a seed shared by the server or friends.
 4. As a multiplayer player, I want the mod to remember each server's seed, so that I only crack or type it once.
 5. As a player, I want a seed to be checked against the world before it is trusted, so that I'm never shown a wrong map presented as right.
@@ -33,8 +33,10 @@ Seed Atlas est un mod client qui :
 8. As a player, I want to forget or replace a server's stored seed, so that I can recover from a server reset.
 9. As a player, I want per-dimension handling (Overworld, Nether, End share the World Seed), so that the map works in every dimension once the seed is known.
 10. As a player who cares about privacy, I want no seed ever sent to any online service by this mod, so that server seeds stay private.
-11. As a player (milestone 2), I want the mod to crack the seed itself just from my exploration, so that I don't need a second mod.
-12. As a player (milestone 2), I want progress feedback while cracking (which structures were recorded, what's still needed), so that I know where to explore.
+11. As a player, I want the crack to work without visiting the End (desert/jungle pyramids, swamp huts, igloos, shipwrecks), and faster if I have seen the End pillars, so that it fits normal early-game play.
+12. As a player, I want progress feedback while cracking (structures recorded, bits collected, what kind of structure to look for next), so that I know where to explore.
+12b. As a player, I want the recorded structures kept between sessions on the same server, so that a crack can span several play sessions.
+12c. As a player, I want to pause, resume or reset the crack, so that I stay in control on servers where it may be unwelcome.
 
 ### Seed Map
 
@@ -105,7 +107,7 @@ Seed Atlas est un mod client qui :
     - Chaque adaptateur garde la correspondance entre un Pin et le Waypoint créé.
 - **Modules dans `fabric`** :
   - hooks : keybind, tick client, connexion et déconnexion, lecture de la Hashed Seed dans les paquets Login et Respawn, serveur intégré ;
-  - pont SeedcrackerX (entrypoint `seedcrackerx`, dépendance optionnelle) ;
+  - relevé des structures dans les chunks reçus (finders portés de SeedcrackerX), qui produit des Observations pour le Crack ;
   - adaptateurs JourneyMap et Xaero's (en `compileOnly`) ;
   - intégration Mod Menu.
 - **Interface** :
@@ -115,7 +117,11 @@ Seed Atlas est un mod client qui :
   - liste des Pins ;
   - l'écran de réglages est fait maison, YACL n'est pas requis en v1.
 - **Commandes client** : `/seedatlas seed <seed>`, `/seedatlas seed forget`, `/seedatlas status`.
-- **Observations en v1** : la Hashed Seed et les biomes échantillonnés autour du joueur, à partir des chunks chargés côté client. Le relevé des structures observées (pour le Crack intégré et le marquage Observed) arrive au jalon 2.
+- **Observations en v1** :
+  - la Hashed Seed ;
+  - les biomes échantillonnés autour du joueur, à partir des chunks chargés côté client ;
+  - les structures relevées pour le Crack intégré.
+- **Crack intégré** (ADR-0006) : un module `common` porté de SeedcrackerX. Il prend en entrée les Observations de structures et la Hashed Seed, et renvoie des Seed Candidates avec la progression en bits. Le calcul se fait sur un pool de fond et alimente Seed Resolution par le port générique des Seed Sources. Commandes `/seedatlas crack status|pause|resume|reset`.
 - **Confidentialité** : aucune requête réseau sortante.
 
 ## Testing Decisions
@@ -136,7 +142,7 @@ Seed Atlas est un mod client qui :
 ## Out of Scope
 
 - Bedrock Edition, versions antérieures à 26.3, multi-version (Stonecutter) en v1.
-- Crack intégré (jalon 2), Crack du Nether.
+- Crack du Nether ; finders décorateurs (dungeons…) pour les serveurs qui masquent la Hashed Seed (ticket optionnel 19).
 - Vues élévation, climat et cavernes ; minerais, ore veins, géodes, caves et ravines ; loot des coffres.
 - Serveurs à worldgen moddée ou à datapacks : non supportés, seulement détectés et signalés si possible.
 - Rendu des Pins dans le monde 3D (faisceau, HUD) : on délègue aux Map Mods.
