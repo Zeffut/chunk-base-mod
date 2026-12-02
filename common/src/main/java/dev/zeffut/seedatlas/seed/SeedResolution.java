@@ -52,6 +52,8 @@ public final class SeedResolution {
     private volatile SeedStatus status = SeedStatus.UNKNOWN;
     /** Bumped at every input change; an evaluation only publishes its result if no newer one was requested. */
     private long version;
+    /** The {@code version} whose evaluation was last published. */
+    private long published;
 
     private OptionalLong hashedSeed = OptionalLong.empty();
     private List<Long> candidates = List.of();
@@ -150,6 +152,14 @@ public final class SeedResolution {
         });
     }
 
+    /**
+     * True once no verification is pending: {@link #status()} reflects every input so far (a remembered seed, in
+     * particular, has been verified again). Lets the game wait before starting work a Confirmed seed makes useless.
+     */
+    public synchronized boolean settled() {
+        return published == version;
+    }
+
     /** The latest verified status (never blocks). */
     public SeedStatus status() {
         return status;
@@ -183,6 +193,7 @@ public final class SeedResolution {
             return false;
         }
         status = result;
+        published = requested;
         return true;
     }
 

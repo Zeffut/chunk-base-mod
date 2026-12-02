@@ -18,6 +18,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SeedResolutionTest {
@@ -206,6 +207,20 @@ class SeedResolutionTest {
         assertEquals(SeedState.CONFIRMED, reconnected.status().state());
         assertEquals(Optional.of(SeedSource.MANUAL), reconnected.status().source());
         assertEquals(SeedStatus.UNKNOWN, start(PlayedWorld.server("other.example.net")).status());
+    }
+
+    @Test
+    void theStatusIsSettledOnlyOnceEveryPendingVerificationHasRun() {
+        start(SERVER).manualSeed(SEED);
+        java.util.Queue<Runnable> pending = new java.util.ArrayDeque<>();
+
+        SeedResolution reconnected = SeedResolution.start(SERVER, new SeedProfiles(configDir), pending::add);
+        assertFalse(reconnected.settled(), "the remembered seed is still being verified");
+        while (!pending.isEmpty()) {
+            pending.poll().run();
+        }
+        assertTrue(reconnected.settled());
+        assertTrue(SeedResolution.start(PlayedWorld.server("other.example.net"), new SeedProfiles(configDir), pending::add).settled());
     }
 
     @Test
