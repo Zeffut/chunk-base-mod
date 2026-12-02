@@ -8,6 +8,11 @@
         "${mod_author}"
     ],
     "license": "${license}",
+    "icon": "assets/${mod_id}/icon.png",
+    "contact": {
+        "sources": "https://github.com/Zeffut/chunk-base-mod",
+        "issues": "https://github.com/Zeffut/chunk-base-mod/issues"
+    },
     "environment": "client",
     "entrypoints": {
         "client": [

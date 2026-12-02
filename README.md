@@ -26,6 +26,10 @@ Settings tab). None is required, none is shipped with Chunk Base Mod.
 | JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3) | Its official client API: one persistent waypoint per pin, in a "Chunk Base Mod" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint deleted inside JourneyMap is not made again. |
 | Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3) | Third-party waypoints of origin `chunkbasemod:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
 
+## Icon
+
+The icon is pixel art drawn by `tools/icon/draw_icon.py` from plain shapes (no image model, no third-party art). Run `python tools/icon/draw_icon.py` (needs Pillow) to redraw `fabric/src/main/resources/assets/chunkbasemod/icon.png`.
+
 ## Disclaimer
 
 - Chunk Base Mod is an independent project, **not affiliated with, endorsed by, or connected to ChunkBase (chunkbase.com)** in any way. It does not use ChunkBase's logo, visuals or code.
