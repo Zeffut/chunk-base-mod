@@ -19,6 +19,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -45,7 +46,9 @@ import org.jspecify.annotations.Nullable;
  *   shown.</li>
  *   <li><b>Nearest</b>: a Feature Kind of the dimension and "Find": the nearest checked Feature from the player (or
  *   from the map centre when the player is in another dimension), searched in the background; the map centres on it,
- *   which pulses, and the status panel gives its distance, or that there is none within {@link #NEAREST_RADIUS}.</li>
+ *   which pulses, and the status panel gives its distance, or that there is none within {@link #NEAREST_RADIUS}. Once
+ *   found, a button marks it Completed or unmarks it (the keyboard's way to the Shift + right-click on the map). While
+ *   Completed Features are hidden, searches skip them.</li>
  *   <li><b>Biome</b>: a biome of the dimension, which keeps its colour while the others are dimmed (the tiles are
  *   recoloured, not sampled again). Stays on when the panel closes.</li>
  *   <li><b>Pins</b>: the {@link PinsPanel}, to rename, delete or show the Pins (made by right-clicking the map).</li>
@@ -101,6 +104,15 @@ final class MapToolbar {
 
         /** Centres the map on {@code pin}, switching to its dimension if needed. */
         void show(Pin pin);
+
+        /** True if the player marked {@code feature} Completed. */
+        boolean isCompleted(Feature feature);
+
+        /** Marks {@code feature} Completed, or unmarks it. */
+        void toggleCompleted(Feature feature);
+
+        /** The Features a nearest search leaves out now: the Completed ones while they are hidden. */
+        Predicate<Feature> skippedInSearches();
     }
 
     /** A biome of the picker, or none (no highlight). */
@@ -247,9 +259,19 @@ final class MapToolbar {
             .withTooltip(value -> Tooltip.create(Component.translatable("seedatlas.tool.nearest.kind.tooltip")))
             .create(GAP, y, width, ROW_HEIGHT, Component.translatable("seedatlas.tool.nearest.kind"), (button, value) -> nearestKind = value));
         Component find = Component.translatable("seedatlas.tool.nearest.find");
+        int findWidth = font.width(find) + 12;
         add.accept(Button.builder(find, pressed -> findNearest())
             .tooltip(Tooltip.create(Component.translatable("seedatlas.tool.nearest.find.tooltip", NEAREST_RADIUS)))
-            .bounds(GAP + width + GAP, y, font.width(find) + 12, ROW_HEIGHT).build());
+            .bounds(GAP + width + GAP, y, findWidth, ROW_HEIGHT).build());
+        Optional<Feature> found = nearest == null ? Optional.empty() : nearest.nearest().feature();
+        if (found.isPresent()) {
+            Feature feature = found.get();
+            String key = host.isCompleted(feature) ? "seedatlas.tool.nearest.unmark" : "seedatlas.tool.nearest.mark";
+            Component label = Component.translatable(key);
+            add.accept(Button.builder(label, pressed -> host.toggleCompleted(feature))
+                .tooltip(Tooltip.create(Component.translatable(key + ".tooltip")))
+                .bounds(GAP + width + GAP + findWidth + GAP, y, font.width(label) + 12, ROW_HEIGHT).build());
+        }
     }
 
     private void biomePanel(Font font, int y, Consumer<AbstractWidget> add) {
@@ -381,7 +403,7 @@ final class MapToolbar {
         searchFromPlayer = player.isPresent();
         searchFailed = false;
         nearest = null;
-        search = map.nearest(nearestKind, from[0], from[1], NEAREST_RADIUS);
+        search = map.nearest(nearestKind, from[0], from[1], NEAREST_RADIUS, host.skippedInSearches());
     }
 
     /** Each frame: takes a finished search, centring the map on its Feature. */
@@ -394,6 +416,10 @@ final class MapToolbar {
         try {
             NearestFeature found = running.join();
             nearest = new NearestResult(searchKind, found, searchFromPlayer);
+            if (open == Tool.NEAREST) {
+                // Shows the Completed button for what was found.
+                host.relayout();
+            }
             found.feature().ifPresent(feature -> {
                 host.centreOn(feature.blockX() + 0.5, feature.blockZ() + 0.5);
                 // Close enough for the Feature icons to be drawn.

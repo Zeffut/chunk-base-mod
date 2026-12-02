@@ -8,6 +8,7 @@ import dev.zeffut.seedatlas.fabric.seed.SeedSession;
 import dev.zeffut.seedatlas.fabric.seed.SeedStatusText;
 import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.map.BiomeTile;
+import dev.zeffut.seedatlas.map.CompletedFeatures;
 import dev.zeffut.seedatlas.map.Layer;
 import dev.zeffut.seedatlas.map.MapCamera;
 import dev.zeffut.seedatlas.map.MeasureTool;
@@ -31,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -76,6 +78,10 @@ import org.jspecify.annotations.Nullable;
  * the block, named after its coordinates; it is told in chat with coordinates to copy. Pins are drawn as coloured
  * markers (hover for their name and place) and managed in the Pins tool of the {@link MapToolbar} (rename, delete,
  * show); a right-click on a Pin opens that panel.
+ * Shift + right-click on a Feature's icon marks it Completed (visited or looted), or unmarks it; the Nearest panel has
+ * the same toggle, reachable with the keyboard, for the Feature it found. Completed Features are drawn dimmed with a
+ * green tick, or left off the map (and out of Nearest searches) when the setting says to hide them; the mark is kept in
+ * the Seed Profile.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
@@ -101,6 +107,10 @@ public final class SeedMapScreen extends Screen {
     private static final int MAX_FEATURE_ICONS = 1500;
     /** Estimated Features are drawn faded until the exact check confirms them. */
     private static final int ESTIMATED_TINT = 0x99FFFFFF;
+    /** Features marked Completed are drawn dimmed, with a tick in a green badge. */
+    private static final int COMPLETED_TINT = 0x55FFFFFF;
+    /** The badge's green, Seed Atlas's own (screenshots of the tests count it). */
+    public static final int COMPLETED_BADGE = 0xFF3CC85A;
     /** No slime chunk beyond this zoom: a chunk would be under 4 GUI pixels wide. */
     static final double MAX_SLIME_BLOCKS_PER_PIXEL = 4;
     private static final int SLIME_FILL = 0x6048E048;
@@ -220,21 +230,45 @@ public final class SeedMapScreen extends Screen {
         public void show(Pin pin) {
             showPin(pin);
         }
+
+        @Override
+        public boolean isCompleted(Feature feature) {
+            return SeedMapScreen.isCompleted(feature);
+        }
+
+        @Override
+        public void toggleCompleted(Feature feature) {
+            SeedMapScreen.this.toggleCompleted(feature);
+        }
+
+        @Override
+        public Predicate<Feature> skippedInSearches() {
+            Optional<CompletedFeatures> completed = SeedSession.completed();
+            return completed.isPresent() && settings().get().hideCompleted() ? completed.get()::isCompleted : feature -> false;
+        }
     });
 
     /**
      * An icon drawn last frame, with its screen position, for hovering; {@code target} is what a right-click on it pins
      * (a Feature, the world spawn), none for a Pin.
      */
-    private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, @Nullable PinTarget target) {
+    private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, @Nullable PinTarget target, @Nullable Feature feature) {
         DrawnIcon(int x, int y, Supplier<List<Component>> tooltip) {
-            this(x, y, tooltip, null);
+            this(x, y, tooltip, null, null);
+        }
+
+        DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, PinTarget target) {
+            this(x, y, tooltip, target, null);
         }
     }
 
     /** What a right-click on an icon makes a Pin of: its name and the Feature it is. */
     private record PinTarget(Component name, Pin.FeatureRef feature) {
     }
+
+    /** The Features drawn last frame, and those of them marked Completed (tests and tooling). */
+    private final List<Feature> drawnFeatures = new ArrayList<>();
+    private final List<Feature> drawnCompleted = new ArrayList<>();
 
     /** The Pins drawn last frame, hovered before the other icons. */
     private final List<DrawnIcon> drawnPins = new ArrayList<>();
@@ -430,6 +464,16 @@ public final class SeedMapScreen extends Screen {
         return List.copyOf(drawnPinIds);
     }
 
+    /** The Features whose icons were drawn last frame (tests and tooling). */
+    public List<Feature> drawnFeatures() {
+        return List.copyOf(drawnFeatures);
+    }
+
+    /** The Features drawn last frame as Completed, dimmed with a tick (tests and tooling). */
+    public List<Feature> drawnCompletedFeatures() {
+        return List.copyOf(drawnCompleted);
+    }
+
     /** Opens the Pins panel, or closes the open tool with false (tests and tooling). */
     public void showPinsPanel(boolean shown) {
         toolbar.open(shown ? MapToolbar.Tool.PINS : null);
@@ -612,6 +656,8 @@ public final class SeedMapScreen extends Screen {
      */
     private void drawFeatures(GuiGraphicsExtractor graphics) {
         drawnIcons.clear();
+        drawnFeatures.clear();
+        drawnCompleted.clear();
         double blocksPerPixel = camera.blocksPerPixel();
         Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
         for (Layer layer : shownLayers) {
@@ -632,19 +678,67 @@ public final class SeedMapScreen extends Screen {
             regions = regions.subList(0, MAX_FEATURE_REGIONS);
         }
         featureView = map.features(regions, kinds);
+        boolean hideCompleted = settings().get().hideCompleted();
         int half = FEATURE_ICON / 2;
         for (Feature feature : featureView.features()) {
+            boolean completed = isCompleted(feature);
+            if (completed && hideCompleted) {
+                continue;
+            }
             int x = (int) Math.round(camera.screenX(feature.blockX() + 0.5, width));
             int y = (int) Math.round(camera.screenY(feature.blockZ() + 0.5, height));
             if (x < -half || y < -half || x > width + half || y > height + half || tab == Tab.MAP && sidebar.contains(x, y)) {
                 continue;
             }
-            FeatureIcons.draw(graphics, feature.kind(), x - half, y - half, FEATURE_ICON, feature.checked() ? 0xFFFFFFFF : ESTIMATED_TINT);
+            int tint = completed ? COMPLETED_TINT : feature.checked() ? 0xFFFFFFFF : ESTIMATED_TINT;
+            FeatureIcons.draw(graphics, feature.kind(), x - half, y - half, FEATURE_ICON, tint);
+            if (completed) {
+                drawCompletedBadge(graphics, x + half - 6, y + half - 6);
+                drawnCompleted.add(feature);
+            }
+            drawnFeatures.add(feature);
             drawnIcons.add(new DrawnIcon(x, y, () -> featureTooltip(feature),
-                new PinTarget(kindName(feature.kind()), new Pin.FeatureRef(feature.kind().id(), feature.blockX(), feature.blockZ()))));
+                new PinTarget(kindName(feature.kind()), new Pin.FeatureRef(feature.kind().id(), feature.blockX(), feature.blockZ())), feature));
             if (drawnIcons.size() >= MAX_FEATURE_ICONS) {
                 break;
             }
+        }
+    }
+
+    /** An 8 × 8 green badge with a white tick, top left at ({@code x}, {@code y}): the Feature is Completed. */
+    private static void drawCompletedBadge(GuiGraphicsExtractor graphics, int x, int y) {
+        graphics.fill(x, y, x + 8, y + 8, 0xFF000000);
+        graphics.fill(x + 1, y + 1, x + 7, y + 7, COMPLETED_BADGE);
+        graphics.fill(x + 2, y + 4, x + 3, y + 5, 0xFFFFFFFF);
+        graphics.fill(x + 3, y + 5, x + 4, y + 6, 0xFFFFFFFF);
+        graphics.fill(x + 4, y + 4, x + 5, y + 5, 0xFFFFFFFF);
+        graphics.fill(x + 5, y + 3, x + 6, y + 4, 0xFFFFFFFF);
+        graphics.fill(x + 6, y + 2, x + 7, y + 3, 0xFFFFFFFF);
+    }
+
+    /** True if the player marked {@code feature} Completed in the world being played. */
+    private static boolean isCompleted(Feature feature) {
+        return SeedSession.completed().map(completed -> completed.isCompleted(feature)).orElse(false);
+    }
+
+    /**
+     * Marks {@code feature} Completed, or unmarks it if it is, saved in the Seed Profile at once, and tells it in chat
+     * (Shift + right-click on its icon, the Nearest panel's button, tests and tooling).
+     */
+    public void toggleCompleted(Feature feature) {
+        Optional<CompletedFeatures> completed = SeedSession.completed();
+        if (completed.isEmpty()) {
+            return;
+        }
+        boolean done = !completed.get().isCompleted(feature);
+        completed.get().setCompleted(feature, done);
+        LocalPlayer player = minecraft.player;
+        if (player != null) {
+            player.sendSystemMessage(Component.translatable("seedatlas.announce", Component.translatable(
+                done ? "seedatlas.completed.marked" : "seedatlas.completed.unmarked", kindName(feature.kind()), feature.blockX(), feature.blockZ())));
+        }
+        if (toolbar.openTool() == MapToolbar.Tool.NEAREST) {
+            rebuildWidgets();
         }
     }
 
@@ -1037,6 +1131,12 @@ public final class SeedMapScreen extends Screen {
         if (!feature.checked()) {
             lines.add(Component.translatable("seedatlas.feature.estimated").withStyle(ChatFormatting.GRAY));
         }
+        boolean completed = isCompleted(feature);
+        if (completed) {
+            lines.add(Component.translatable("seedatlas.feature.completed").withStyle(ChatFormatting.GREEN));
+        }
+        lines.add(Component.translatable(completed ? "seedatlas.feature.completed.unmark_hint" : "seedatlas.feature.completed.hint")
+            .withStyle(ChatFormatting.DARK_GRAY));
         return lines;
     }
 
@@ -1047,11 +1147,18 @@ public final class SeedMapScreen extends Screen {
             // A click on the map leaves the Go to fields, so typing no longer goes there.
             setFocused(null);
         }
-        // A right-click on the map pins the Feature under the mouse, or the block.
+        // A right-click on the map pins the Feature under the mouse, or the block; with Shift, on a Feature, it marks
+        // the Feature Completed or unmarks it instead.
         if (!handled && event.button() == InputConstants.MOUSE_BUTTON_RIGHT && tab == Tab.MAP && map != null && map.isReady()
             && camera != null && !sidebar.contains(event.x(), event.y())
             && children().stream().noneMatch(widget -> widget.isMouseOver(event.x(), event.y()))) {
-            pinAt(event.x(), event.y());
+            Optional<Feature> feature = event.hasShiftDown() || minecraft.hasShiftDown()
+                ? closest(drawnIcons, (int) event.x(), (int) event.y(), FEATURE_ICON / 2).map(DrawnIcon::feature) : Optional.empty();
+            if (feature.isPresent()) {
+                toggleCompleted(feature.get());
+            } else {
+                pinAt(event.x(), event.y());
+            }
             panning = false;
             return true;
         }

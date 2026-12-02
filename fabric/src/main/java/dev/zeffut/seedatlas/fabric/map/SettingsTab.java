@@ -89,6 +89,7 @@ final class SettingsTab {
         rows.add(toggle(Section.SEED, Settings.CRACK_ENABLED, "seedatlas.settings.crack"));
         rows.add(choice(Section.MAP, Settings.BIOME_PALETTE, List.of(BiomePalette.values()),
             palette -> Component.translatable("seedatlas.settings.palette." + palette.id()), "seedatlas.settings.palette"));
+        rows.add(toggle(Section.MAP, Settings.HIDE_COMPLETED, "seedatlas.settings.hide_completed"));
         rows.add(new Row(Section.CONTROLS,
             () -> Component.translatable("seedatlas.settings.key", SeedAtlasFabricClient.openSeedMapKey().getTranslatedKeyMessage()),
             context -> Button.builder(Component.translatable("seedatlas.settings.key.change"),

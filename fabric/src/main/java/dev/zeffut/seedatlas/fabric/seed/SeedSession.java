@@ -8,6 +8,7 @@ import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import dev.zeffut.seedatlas.fabric.crack.StructureObserver;
 import dev.zeffut.seedatlas.fabric.map.SingleplayerSeed;
+import dev.zeffut.seedatlas.map.CompletedFeatures;
 import dev.zeffut.seedatlas.pin.Pins;
 import dev.zeffut.seedatlas.pin.WaypointExport;
 import dev.zeffut.seedatlas.seed.PlayedWorld;
@@ -51,6 +52,8 @@ public final class SeedSession {
     private static @Nullable WaypointExport waypointExport;
     /** The Pins of the world being played, opened on join. */
     private static volatile @Nullable Pins pins;
+    /** The Features marked Completed in the world being played, opened on join. */
+    private static volatile @Nullable CompletedFeatures completed;
     private static final StructureObserver STRUCTURES = new StructureObserver();
     private static volatile @Nullable SeedResolution current;
     private static volatile @Nullable CrackSession crack;
@@ -73,6 +76,7 @@ public final class SeedSession {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, minecraft) -> {
             current = null;
             pins = null;
+            completed = null;
             closeCrack();
             lastHashedSeed = OptionalLong.empty();
         });
@@ -89,6 +93,11 @@ public final class SeedSession {
     /** The Pins of the world being played, if any (on the client thread). */
     public static Optional<Pins> pins() {
         return Optional.ofNullable(pins);
+    }
+
+    /** The Features marked Completed in the world being played, if any (on the client thread). */
+    public static Optional<CompletedFeatures> completed() {
+        return Optional.ofNullable(completed);
     }
 
     /** The player's settings: read and changed by the commands and the Settings tab of the Seed Map. */
@@ -219,6 +228,7 @@ public final class SeedSession {
         lastHashedSeed.ifPresent(resolution::hashedSeed);
         current = resolution;
         pins = Pins.open(world, profiles, waypointExport);
+        completed = CompletedFeatures.open(world, profiles);
         closeCrack();
         if (singleplayer.isEmpty() && settings.get().crackEnabled()) {
             openCrack(resolution);
