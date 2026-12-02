@@ -192,6 +192,9 @@ class CrackBiomeCheckTest {
         assertEquals(SeedState.CONFIRMED, resolution.status().state());
         assertEquals(OptionalLong.of(SEED), resolution.status().worldSeed());
         assertEquals(Optional.of(SeedSource.CRACK), resolution.status().source());
+        // Confirmed, so remembered (ticket 20); written on the Crack's thread just after the status is published.
+        await(() -> new SeedProfiles(configDir).seed(resolution.world()).isPresent());
+        assertEquals(SeedState.CONFIRMED, new SeedProfiles(configDir).seed(resolution.world()).orElseThrow().state());
     }
 
     /**
