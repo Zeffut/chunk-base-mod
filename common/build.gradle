@@ -13,7 +13,55 @@ neoForge {
     }
 }
 
+repositories {
+    // Fabric's Mixin, for the annotations of the packet mixin shared by both loaders (both load Mixin themselves).
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Fabric'
+                url = uri('https://maven.fabricmc.net')
+            }
+        }
+        filter {
+            includeModule('net.fabricmc', 'sponge-mixin')
+        }
+    }
+    // JourneyMap's client API (ADR-0004), published by TeamJM on BlameJared's Maven.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'BlameJared'
+                url = uri('https://maven.blamejared.com')
+            }
+        }
+        filter {
+            includeGroup('info.journeymap')
+        }
+    }
+    // Xaero's Minimap is published on Modrinth only, whose Maven serves the same files.
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = 'Modrinth'
+                url = uri('https://api.modrinth.com/maven')
+            }
+        }
+        filter {
+            includeGroup('maven.modrinth')
+        }
+    }
+}
+
 dependencies {
+    // The client code shared by the loaders (ticket 29) compiles against the Mixin annotations and the optional Map
+    // Mods' APIs; each loader brings its own at run time, and none is ever shipped (ADR-0004).
+    // https://maven.fabricmc.net/net/fabricmc/sponge-mixin/maven-metadata.xml
+    compileOnly("net.fabricmc:sponge-mixin:${sponge_mixin_version}") { transitive = false }
+    // Xaero's classes are the same in its Fabric and NeoForge builds (checked with javap for 26.6.2).
+    compileOnly("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
+    // https://maven.blamejared.com/info/journeymap/journeymap-api-common/maven-metadata.xml
+    compileOnly("info.journeymap:journeymap-api-common:${journeymap_api_version}") { transitive = false }
+
     // SeedFinding libraries for the Crack (ADR-0006), at SeedcrackerX's commits; shipped Jar-in-Jar by the loaders.
     ['mc_math', 'mc_seed', 'mc_core', 'mc_feature'].each { implementation(project(":seedfinding:${it}")) }
     // Only for the signature of Feature#isValidBiome, which the ported TrialChambers overrides; never shipped.
