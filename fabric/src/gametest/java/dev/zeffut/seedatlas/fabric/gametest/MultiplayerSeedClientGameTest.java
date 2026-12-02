@@ -1,0 +1,189 @@
+package dev.zeffut.seedatlas.fabric.gametest;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.logging.LogUtils;
+import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.fabric.map.SeedMapScreen;
+import dev.zeffut.seedatlas.fabric.seed.SeedSession;
+import dev.zeffut.seedatlas.map.BiomePalette;
+import dev.zeffut.seedatlas.seed.SeedSource;
+import dev.zeffut.seedatlas.seed.SeedState;
+import dev.zeffut.seedatlas.seed.SeedStatus;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Comparator;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import javax.imageio.ImageIO;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.core.registries.Registries;
+import org.slf4j.Logger;
+
+/**
+ * Seed Resolution in multiplayer, on a real dedicated server with a default (vanilla) Overworld of a known World
+ * Seed (ticket 04). Without a seed the Seed Map explains how to get one; a wrong typed seed is rejected by the
+ * Hashed Seed of the Login packet; the right one is confirmed, survives the biome Observations of the client-loaded
+ * chunks, draws the map, and is still known after a reconnect thanks to the Seed Profile; {@code forget} clears it.
+ * Opt-in, opens a game window: {@code ./gradlew :fabric:runClientGameTest}.
+ */
+public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
+
+    private static final Logger LOGGER = LogUtils.getLogger();
+    private static final long SEED = 8675309L;
+    private static final int TIMEOUT_TICKS = 20 * 60;
+
+    @Override
+    public void runTest(ClientGameTestContext context) {
+        clearSeedProfiles();
+        try (TestDedicatedServerContext server = context.worldBuilder()
+            .setUseConsistentSettings(false)
+            .adjustSettings(settings -> settings.setSeed(Long.toString(SEED)))
+            .createServer()) {
+
+            try (TestDedicatedServerConnection connection = server.connect()) {
+                connection.waitForChunksRender();
+                assertThat(SeedSession.status().state() == SeedState.UNKNOWN, "no seed on a new server");
+                openSeedMap(context);
+                assertThat(context.computeOnClient(mc -> ((SeedMapScreen) mc.gui.screen()).map() == null),
+                    "no map without a World Seed");
+                double coverage = biomeCoverage(read(context.takeScreenshot("multiplayer_seed_unknown")),
+                    Set.of(0x2C5FC8, 0x91BD59, 0x1D3F8A)); // ocean, plains, deep ocean: common map colours
+                assertThat(coverage < 0.01, "no biome drawn without a World Seed, got " + coverage);
+                closeScreen(context);
+
+                // A wrong seed: only the Hashed Seed read from the Login packet can reject it this early.
+                command(context, "seedatlas seed 1");
+                SeedStatus wrong = awaitStatus(context, s -> s.state() == SeedState.REJECTED, "seed 1 rejected");
+                assertThat(wrong.reason().equals(Optional.of(SeedStatus.Reason.HASHED_SEED_MISMATCH)), "rejected by the Hashed Seed: " + wrong);
+
+                // The right seed, typed as text-free number: confirmed, and the observed biomes agree.
+                command(context, "seedatlas seed " + SEED);
+                awaitStatus(context, s -> s.state() == SeedState.CONFIRMED && s.worldSeed().equals(OptionalLong.of(SEED)), "seed confirmed");
+                SeedStatus observed = awaitStatus(context, s -> s.biomesChecked() >= 16, "16 biome Observations");
+                assertThat(observed.state() == SeedState.CONFIRMED, "still confirmed after the biome check: " + observed);
+                LOGGER.info("[SeedAtlasClientTest] multiplayer seed {} after {} biomes, {} mismatches",
+                    observed.state(), observed.biomesChecked(), observed.biomeMismatches());
+
+                openSeedMap(context);
+                assertThat(context.computeOnClient(mc -> {
+                    SeedMapScreen screen = (SeedMapScreen) mc.gui.screen();
+                    return screen.map() != null && screen.map().worldSeed() == SEED;
+                }), "the Seed Map uses the resolved seed");
+                awaitMapDrawn(context, "multiplayer_seed_confirmed");
+                closeScreen(context);
+            }
+
+            // Reconnect: the Seed Profile brings the seed back, verified again against the new Login packet.
+            try (TestDedicatedServerConnection connection = server.connect()) {
+                connection.waitForChunksRender();
+                SeedStatus again = awaitStatus(context, s -> s.state() == SeedState.CONFIRMED, "seed confirmed after reconnect");
+                assertThat(again.worldSeed().equals(OptionalLong.of(SEED)), "same seed after reconnect: " + again);
+                assertThat(again.source().equals(Optional.of(SeedSource.MANUAL)), "source kept after reconnect: " + again);
+                openSeedMap(context);
+                awaitMapDrawn(context, "multiplayer_seed_after_reconnect");
+
+                // Forgetting while the map is open turns the screen into the explanation.
+                command(context, "seedatlas seed forget");
+                awaitStatus(context, s -> s.state() == SeedState.UNKNOWN, "seed forgotten");
+                context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() == null, TIMEOUT_TICKS);
+                closeScreen(context);
+            }
+        }
+    }
+
+    private static void command(ClientGameTestContext context, String command) {
+        context.runOnClient(mc -> mc.player.connection.sendCommand(command));
+    }
+
+    private static SeedStatus awaitStatus(ClientGameTestContext context, Predicate<SeedStatus> condition, String what) {
+        try {
+            context.waitFor(mc -> condition.test(SeedSession.status()), TIMEOUT_TICKS);
+        } catch (AssertionError | RuntimeException e) {
+            throw new AssertionError("expected: " + what + ", status " + SeedSession.status(), e);
+        }
+        return SeedSession.status();
+    }
+
+    private static void openSeedMap(ClientGameTestContext context) {
+        context.getInput().pressKey(KeyMapping.get("key.seedatlas.open_seed_map"));
+        context.waitForScreen(SeedMapScreen.class);
+        context.waitTicks(5);
+    }
+
+    private static void closeScreen(ClientGameTestContext context) {
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitFor(mc -> mc.gui.screen() == null);
+    }
+
+    private static void awaitMapDrawn(ClientGameTestContext context, String name) {
+        Set<Integer> colours = biomeColours(context);
+        double coverage = 0;
+        for (int attempt = 0; attempt < 30; attempt++) {
+            context.waitTicks(10);
+            coverage = biomeCoverage(read(context.takeScreenshot(name)), colours);
+            if (coverage >= 0.6) {
+                LOGGER.info("[SeedAtlasClientTest] {}: {}% biome pixels", name, Math.round(coverage * 100));
+                return;
+            }
+        }
+        throw new AssertionError(name + ": map never drawn, biome pixels " + Math.round(coverage * 100) + "%");
+    }
+
+    private static Set<Integer> biomeColours(ClientGameTestContext context) {
+        return context.computeOnClient(mc -> mc.level.registryAccess().lookupOrThrow(Registries.BIOME)
+            .listElementIds().map(key -> BiomePalette.argb(key.identifier().toString()) & 0xFFFFFF).collect(Collectors.toSet()));
+    }
+
+    private static double biomeCoverage(BufferedImage image, Set<Integer> colours) {
+        long hits = 0, total = 0;
+        for (int y = 0; y < image.getHeight(); y += 2) {
+            for (int x = 0; x < image.getWidth(); x += 2) {
+                total++;
+                if (colours.contains(image.getRGB(x, y) & 0xFFFFFF)) {
+                    hits++;
+                }
+            }
+        }
+        return (double) hits / total;
+    }
+
+    /** Seed Profiles of earlier runs live in this test run directory's config; start from none. */
+    private static void clearSeedProfiles() {
+        Path profiles = FabricLoader.getInstance().getConfigDir().resolve(Constants.MOD_ID).resolve("profiles");
+        if (!Files.isDirectory(profiles)) {
+            return;
+        }
+        try (Stream<Path> files = Files.walk(profiles)) {
+            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(file);
+            }
+        } catch (IOException e) {
+            throw new AssertionError("cannot clear " + profiles, e);
+        }
+    }
+
+    private static BufferedImage read(Path path) {
+        try {
+            return ImageIO.read(path.toFile());
+        } catch (IOException e) {
+            throw new AssertionError("cannot read screenshot " + path, e);
+        }
+    }
+
+    private static void assertThat(boolean condition, String expectation) {
+        if (!condition) {
+            throw new AssertionError("expected: " + expectation);
+        }
+    }
+}

@@ -13,8 +13,6 @@ import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.core.registries.Registries;
@@ -28,8 +26,8 @@ import org.slf4j.Logger;
 public class SeedMapScreenClientGameTest implements FabricClientGameTest {
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    /** Share of screenshot pixels that must be biome colours once the map is drawn (HUD text, marker, tooltip aside). */
-    private static final double MIN_MAP_COVERAGE = 0.8;
+    /** Share of screenshot pixels that must be biome colours once the map is drawn (status panel, marker, tooltip aside). */
+    private static final double MIN_MAP_COVERAGE = 0.7;
 
     @Override
     public void runTest(ClientGameTestContext context) {
@@ -69,19 +67,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
             input.pressKey(InputConstants.KEY_ESCAPE);
             context.waitFor(mc -> mc.gui.screen() == null);
         }
-
-        // Multiplayer: no Seed Source yet in this ticket, the screen says the World Seed is unknown and draws no map.
-        try (TestDedicatedServerContext server = context.worldBuilder().createServer();
-             TestDedicatedServerConnection connection = server.connect()) {
-            connection.waitForChunksRender();
-            context.getInput().pressKey(KeyMapping.get("key.seedatlas.open_seed_map"));
-            context.waitForScreen(SeedMapScreen.class);
-            context.waitTicks(20);
-            double coverage = biomeCoverage(read(context.takeScreenshot("seed_map_multiplayer")), Set.of(0x2C5FC8, 0x91BD59, 0x1D3F8A));
-            assertThat(coverage < 0.01, "no map is drawn without a World Seed");
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
-        }
+        // Multiplayer is covered by MultiplayerSeedClientGameTest.
     }
 
     /** Waits until the map covers the screen with biome colours, then returns that screenshot. */

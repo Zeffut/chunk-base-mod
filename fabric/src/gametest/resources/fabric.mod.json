@@ -11,7 +11,8 @@
             "dev.zeffut.seedatlas.fabric.gametest.prototype.WorldgenPrototypeGameTest"
         ],
         "fabric-client-gametest": [
-            "dev.zeffut.seedatlas.fabric.gametest.SeedMapScreenClientGameTest"
+            "dev.zeffut.seedatlas.fabric.gametest.SeedMapScreenClientGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.MultiplayerSeedClientGameTest"
         ]
     },
     "depends": {
