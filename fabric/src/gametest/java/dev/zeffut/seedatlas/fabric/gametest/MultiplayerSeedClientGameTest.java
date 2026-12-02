@@ -5,7 +5,6 @@ import com.mojang.logging.LogUtils;
 import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.fabric.map.SeedMapScreen;
 import dev.zeffut.seedatlas.fabric.seed.SeedSession;
-import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.seed.SeedSource;
 import dev.zeffut.seedatlas.seed.SeedState;
 import dev.zeffut.seedatlas.seed.SeedStatus;
@@ -46,6 +45,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
     @Override
     public void runTest(ClientGameTestContext context) {
         clearSeedProfiles();
+        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackEnabled(true)));
         try (TestDedicatedServerContext server = context.worldBuilder()
             .setUseConsistentSettings(false)
             .adjustSettings(settings -> settings.setSeed(Long.toString(SEED)))
@@ -60,6 +60,15 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
                 double coverage = biomeCoverage(read(context.takeScreenshot("multiplayer_seed_unknown")),
                     Set.of(0x2C5FC8, 0x91BD59, 0x1D3F8A)); // ocean, plains, deep ocean: common map colours
                 assertThat(coverage < 0.01, "no biome drawn without a World Seed, got " + coverage);
+
+                // The Settings tab stops and restarts the running Crack, like /seedatlas crack disable|enable.
+                assertThat(SeedSession.crack().isPresent(), "the Crack runs on a server without a World Seed");
+                SettingsClientGameTest.clickWidget(context, "screen.seedatlas.tab.settings");
+                SettingsClientGameTest.clickWidget(context, "seedatlas.settings.crack");
+                context.waitFor(mc -> SeedSession.crack().isEmpty(), 40);
+                SettingsClientGameTest.clickWidget(context, "seedatlas.settings.crack");
+                context.waitFor(mc -> SeedSession.crack().isPresent(), 40);
+                LOGGER.info("[SeedAtlasClientTest] Crack stopped and restarted from the Settings tab");
                 closeScreen(context);
 
                 // A wrong seed: only the Hashed Seed read from the Login packet can reject it this early.
@@ -142,7 +151,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
 
     private static Set<Integer> biomeColours(ClientGameTestContext context) {
         return context.computeOnClient(mc -> mc.level.registryAccess().lookupOrThrow(Registries.BIOME)
-            .listElementIds().map(key -> BiomePalette.argb(key.identifier().toString()) & 0xFFFFFF).collect(Collectors.toSet()));
+            .listElementIds().map(key -> SeedSession.settings().get().palette().argb(key.identifier().toString()) & 0xFFFFFF).collect(Collectors.toSet()));
     }
 
     private static double biomeCoverage(BufferedImage image, Set<Integer> colours) {

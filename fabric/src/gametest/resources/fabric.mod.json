@@ -14,6 +14,7 @@
         ],
         "fabric-client-gametest": [
             "dev.zeffut.seedatlas.fabric.gametest.SeedMapScreenClientGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.SettingsClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.MultiplayerSeedClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CrackClientGameTest"
         ]

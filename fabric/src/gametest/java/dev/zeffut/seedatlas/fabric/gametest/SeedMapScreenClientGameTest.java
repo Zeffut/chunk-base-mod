@@ -3,7 +3,7 @@ package dev.zeffut.seedatlas.fabric.gametest;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.seedatlas.fabric.map.SeedMapScreen;
-import dev.zeffut.seedatlas.map.BiomePalette;
+import dev.zeffut.seedatlas.fabric.seed.SeedSession;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -34,7 +34,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             context.waitTicks(20);
             Set<Integer> biomeColours = context.computeOnClient(mc -> mc.level.registryAccess().lookupOrThrow(Registries.BIOME)
-                .listElementIds().map(key -> BiomePalette.argb(key.identifier().toString()) & 0xFFFFFF).collect(Collectors.toSet()));
+                .listElementIds().map(key -> SeedSession.settings().get().palette().argb(key.identifier().toString()) & 0xFFFFFF).collect(Collectors.toSet()));
             TestInput input = context.getInput();
 
             KeyMapping openSeedMap = KeyMapping.get("key.seedatlas.open_seed_map");
