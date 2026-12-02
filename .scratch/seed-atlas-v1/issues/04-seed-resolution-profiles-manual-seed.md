@@ -11,7 +11,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Tests unitaires des scénarios de la spec (seed solo, seed valide, seed rejetée, Hashed Seed falsifiée mais biomes cohérents)
 - [x] Le calcul de la Hashed Seed est vérifié contre la fonction vanilla

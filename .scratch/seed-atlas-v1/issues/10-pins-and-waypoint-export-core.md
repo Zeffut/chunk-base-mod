@@ -12,7 +12,7 @@
 
 **Blocked by:** 04, 06
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Tests : créer et supprimer un Pin se propage à l'adaptateur factice ; un adaptateur qui lève une exception n'empêche ni les autres ni la création du Pin
 - [x] Les Pins survivent à une reconnexion

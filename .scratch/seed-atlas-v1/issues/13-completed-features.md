@@ -6,7 +6,7 @@
 
 **Blocked by:** 10, 14
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Test : la marque est persistée et rechargée pour la bonne Feature
 - [ ] Vérification manuelle

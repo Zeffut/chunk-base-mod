@@ -14,7 +14,7 @@
 
 **Blocked by:** 16
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Le mod n'enregistre qu'une seule keybind, dont la valeur par défaut est la touche à gauche du 1 (`InputConstants.KEY_GRAVE`)
 - [x] Chaque réglage est modifiable depuis l'interface, et les réglages modifiés survivent à un redémarrage

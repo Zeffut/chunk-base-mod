@@ -11,7 +11,7 @@
 
 **Blocked by:** 15
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] GameTest client sur serveur dédié : un monde à seed connue, le client parcourt (téléportations) des zones contenant les structures nécessaires ; la seed est retrouvée, vérifiée et passe `Confirmed`
 - [x] Les Observations survivent à une reconnexion et le Crack reprend

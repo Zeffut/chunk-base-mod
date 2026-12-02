@@ -7,7 +7,7 @@
 
 **Blocked by:** 10
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Le mod démarre sans JourneyMap
 - [x] Vérification manuelle avec JourneyMap : création, suppression, bonne dimension (vérifiée par un GameTest client avec le vrai JourneyMap, pas par une session à la main)

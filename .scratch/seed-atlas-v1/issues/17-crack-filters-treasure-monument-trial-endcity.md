@@ -6,7 +6,7 @@
 
 **Blocked by:** 16
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Test à réponse connue : ajouter ces Observations réduit le nombre de candidats, et la seed retrouvée reste exacte
 - [x] Vérification des salts contre vanilla 26.3 pour ces structures

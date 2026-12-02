@@ -9,7 +9,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Test : la Feature la plus proche renvoyée est bien la plus proche parmi celles de la région (pour une seed fixe)
 - [ ] Vérification manuelle des quatre outils

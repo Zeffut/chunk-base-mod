@@ -9,7 +9,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `./gradlew build` passe (Gradle wrapper 9.8.x, Java 25, Loom 1.19.x, Fabric Loader 0.20.x, Fabric API 0.168.x+26.3)
 - [x] `./gradlew test` exécute au moins un test JUnit dans `common`

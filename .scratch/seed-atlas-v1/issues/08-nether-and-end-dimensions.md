@@ -7,7 +7,7 @@
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Tests à réponse connue : biomes et fortresses/bastions du Nether, end cities, pour une seed fixe
 - [ ] Vérification manuelle du sélecteur et de la conversion

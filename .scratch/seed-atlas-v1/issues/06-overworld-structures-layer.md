@@ -8,7 +8,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Test à réponse connue : pour 2 seeds fixes, les villages, ancient cities, trial chambers et monuments prédits dans une région correspondent aux structures réellement générées
 - [x] Les Layers désactivés ne sont pas calculés

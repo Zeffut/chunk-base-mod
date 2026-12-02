@@ -8,7 +8,7 @@
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Test à réponse connue : pour 2 seeds fixes et ≥ 20 positions, le biome prédit égale le biome réellement généré (harnais GameTest)
 - [x] Aucun calcul de tuile sur le thread de rendu ; le cache est borné
