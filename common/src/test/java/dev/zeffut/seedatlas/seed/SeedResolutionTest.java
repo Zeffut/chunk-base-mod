@@ -1,0 +1,283 @@
+package dev.zeffut.seedatlas.seed;
+
+import dev.zeffut.seedatlas.world.WorldModel;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.BiomeManager;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class SeedResolutionTest {
+
+    private static final long SEED = 8675309L;
+    private static final PlayedWorld SERVER = PlayedWorld.server("play.example.net:25565");
+    private static final PlayedWorld SAVE = PlayedWorld.singleplayer("New World");
+
+    @TempDir
+    Path configDir;
+
+    @BeforeAll
+    static void bootstrapMinecraft() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+    }
+
+    /**
+     * Feeds {@code count} biome Observations around the origin, one per chunk, as the game generates them for
+     * {@code worldSeed} (the World Model matches the real server generation, see WorldModelKnownAnswerGameTest).
+     */
+    private static void observeBiomesOf(long worldSeed, SeedResolution resolution, int count) {
+        WorldModel truth = WorldModel.create(worldSeed, Level.OVERWORLD);
+        for (int i = 0; i < count; i++) {
+            int x = (i % 8) * 160 - 600 + 8, z = (i / 8) * 160 - 600 + 8, y = 64;
+            resolution.observeBiome(x, y, z, truth.biomeAt(x, y, z));
+        }
+    }
+
+    private SeedResolution start(PlayedWorld world) {
+        return SeedResolution.start(world, new SeedProfiles(configDir), Runnable::run);
+    }
+
+    @Test
+    void aSingleplayerSeedIsConfirmedImmediately() {
+        SeedResolution resolution = start(SAVE);
+
+        resolution.singleplayerSeed(SEED);
+
+        SeedStatus status = resolution.status();
+        assertEquals(SeedState.CONFIRMED, status.state());
+        assertEquals(OptionalLong.of(SEED), status.worldSeed());
+        assertEquals(Optional.of(SeedSource.SINGLEPLAYER), status.source());
+    }
+
+    @Test
+    void aManualSeedMatchingTheHashedSeedIsConfirmed() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+
+        resolution.manualSeed(SEED);
+
+        SeedStatus status = resolution.status();
+        assertEquals(SeedState.CONFIRMED, status.state());
+        assertEquals(OptionalLong.of(SEED), status.worldSeed());
+        assertEquals(Optional.of(SeedSource.MANUAL), status.source());
+    }
+
+    @Test
+    void aSeedWhoseHashDoesNotMatchTheHashedSeedIsRejected() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+
+        resolution.manualSeed(SEED + 1);
+
+        SeedStatus status = resolution.status();
+        assertEquals(SeedState.REJECTED, status.state());
+        assertEquals(OptionalLong.of(SEED + 1), status.worldSeed());
+        assertEquals(Optional.of(SeedStatus.Reason.HASHED_SEED_MISMATCH), status.reason());
+    }
+
+    @Test
+    void aSpoofedHashedSeedWithConsistentBiomesLeavesACandidateWithAWarning() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(0x5EEDL);
+        resolution.manualSeed(SEED);
+
+        observeBiomesOf(SEED, resolution, 32);
+
+        SeedStatus status = resolution.status();
+        assertEquals(SeedState.CANDIDATE, status.state());
+        assertEquals(OptionalLong.of(SEED), status.worldSeed());
+        assertEquals(Optional.of(SeedStatus.Reason.HASHED_SEED_SPOOFED), status.reason());
+        assertEquals(32, status.biomesChecked());
+    }
+
+    @Test
+    void withoutHashedSeedAManualSeedStaysACandidateUntilTheBiomesConfirmIt() {
+        SeedResolution resolution = start(SERVER);
+        resolution.manualSeed(SEED);
+
+        assertEquals(SeedState.CANDIDATE, resolution.status().state());
+        assertEquals(Optional.of(SeedStatus.Reason.AWAITING_OBSERVATIONS), resolution.status().reason());
+
+        observeBiomesOf(SEED, resolution, 32);
+
+        assertEquals(SeedState.CONFIRMED, resolution.status().state());
+        assertEquals(Optional.empty(), resolution.status().reason());
+    }
+
+    @Test
+    void withoutHashedSeedASeedTheBiomesContradictIsRejected() {
+        SeedResolution resolution = start(SERVER);
+        resolution.manualSeed(SEED + 1);
+
+        observeBiomesOf(SEED, resolution, 32);
+
+        SeedStatus status = resolution.status();
+        assertEquals(SeedState.REJECTED, status.state());
+        assertEquals(Optional.of(SeedStatus.Reason.BIOMES_MISMATCH), status.reason());
+        assertEquals(32, status.biomesChecked());
+        assertTrue(status.biomeMismatches() > 16, "most biomes differ: " + status.biomeMismatches());
+    }
+
+    @Test
+    void aMatchingHashedSeedWithBiomesThatDifferWarnsTheWorldgenIsNotVanilla() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED + 1));
+        resolution.manualSeed(SEED + 1);
+
+        observeBiomesOf(SEED, resolution, 32);
+
+        SeedStatus status = resolution.status();
+        assertEquals(SeedState.CANDIDATE, status.state());
+        assertEquals(Optional.of(SeedStatus.Reason.WORLDGEN_NOT_VANILLA), status.reason());
+    }
+
+    @Test
+    void aPushedSeedMatchingTheHashedSeedIsConfirmedWithItsSource() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+
+        resolution.propose(SeedSource.THIRD_PARTY, List.of(SEED));
+
+        SeedStatus status = resolution.status();
+        assertEquals(SeedState.CONFIRMED, status.state());
+        assertEquals(Optional.of(SeedSource.THIRD_PARTY), status.source());
+    }
+
+    @Test
+    void amongSeveralProposedCandidatesTheOneMatchingTheHashedSeedIsKept() {
+        SeedResolution resolution = start(SERVER);
+        resolution.propose(SeedSource.CRACK, List.of(SEED - 7, SEED, SEED + 7));
+
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+
+        assertEquals(SeedState.CONFIRMED, resolution.status().state());
+        assertEquals(OptionalLong.of(SEED), resolution.status().worldSeed());
+    }
+
+    @Test
+    void aPushedSeedDoesNotReplaceAConfirmedSeedButAManualOneDoes() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        resolution.manualSeed(SEED);
+
+        resolution.propose(SeedSource.THIRD_PARTY, List.of(SEED + 1));
+        assertEquals(OptionalLong.of(SEED), resolution.status().worldSeed());
+
+        resolution.manualSeed(SEED + 1);
+        assertEquals(OptionalLong.of(SEED + 1), resolution.status().worldSeed());
+        assertEquals(SeedState.REJECTED, resolution.status().state());
+    }
+
+    @Test
+    void theSingleplayerSeedIsNeverReplaced() {
+        SeedResolution resolution = start(SAVE);
+        resolution.singleplayerSeed(SEED);
+
+        resolution.manualSeed(SEED + 1);
+
+        assertEquals(OptionalLong.of(SEED), resolution.status().worldSeed());
+        assertEquals(SeedState.CONFIRMED, resolution.status().state());
+    }
+
+    @Test
+    void theSeedOfAServerSurvivesAReconnectAndIsVerifiedAgain() {
+        SeedResolution firstSession = start(SERVER);
+        firstSession.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        firstSession.manualSeed(SEED);
+
+        SeedResolution reconnected = start(SERVER);
+        assertEquals(OptionalLong.of(SEED), reconnected.status().worldSeed());
+        reconnected.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+
+        assertEquals(SeedState.CONFIRMED, reconnected.status().state());
+        assertEquals(Optional.of(SeedSource.MANUAL), reconnected.status().source());
+        assertEquals(SeedStatus.UNKNOWN, start(PlayedWorld.server("other.example.net")).status());
+    }
+
+    @Test
+    void aRememberedSeedIsRejectedWhenTheServerWasReset() {
+        start(SERVER).propose(SeedSource.THIRD_PARTY, List.of(SEED));
+
+        SeedResolution afterReset = start(SERVER);
+        afterReset.hashedSeed(BiomeManager.obfuscateSeed(SEED + 1));
+
+        assertEquals(SeedState.REJECTED, afterReset.status().state());
+        assertEquals(Optional.of(SeedSource.THIRD_PARTY), afterReset.status().source());
+    }
+
+    @Test
+    void aRejectedSeedIsNotRemembered() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        resolution.manualSeed(SEED + 1);
+
+        assertEquals(SeedStatus.UNKNOWN, start(SERVER).status());
+    }
+
+    @Test
+    void forgettingTheSeedMakesItUnknownNowAndOnTheNextConnection() {
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
+        resolution.manualSeed(SEED);
+
+        resolution.forget();
+
+        assertEquals(SeedState.UNKNOWN, resolution.status().state());
+        assertEquals(SeedStatus.UNKNOWN, start(SERVER).status());
+    }
+
+    @Test
+    void theSingleplayerSeedIsRememberedUnderTheSaveFolder() {
+        start(SAVE).singleplayerSeed(SEED);
+
+        SeedStatus remembered = start(SAVE).status();
+        assertEquals(OptionalLong.of(SEED), remembered.worldSeed());
+        assertEquals(Optional.of(SeedSource.SINGLEPLAYER), remembered.source());
+        assertEquals(SeedStatus.UNKNOWN, start(PlayedWorld.server("New World")).status());
+    }
+
+    @Test
+    void theHashedSeedIsTheFirstEightBytesOfTheSha256OfTheSeedLittleEndianAsVanillaComputesIt() {
+        // Independent reference: SHA-256 of 8675309 as 8 little-endian bytes, first 8 bytes read little-endian
+        // (computed outside the game), equal to the game's own BiomeManager.obfuscateSeed.
+        long reference = 8580917108473614843L;
+        assertEquals(reference, BiomeManager.obfuscateSeed(SEED));
+        SeedResolution resolution = start(SERVER);
+        resolution.hashedSeed(reference);
+
+        resolution.manualSeed(SEED);
+
+        assertEquals(SeedState.CONFIRMED, resolution.status().state());
+    }
+
+    @Test
+    void verificationRunsOnTheVerifierAndInputsNeverWaitForIt() throws InterruptedException {
+        ExecutorService verifier = Executors.newSingleThreadExecutor();
+        try {
+            SeedResolution resolution = SeedResolution.start(SERVER, new SeedProfiles(configDir), verifier);
+            resolution.manualSeed(SEED);
+            observeBiomesOf(SEED, resolution, 32);
+
+            verifier.shutdown();
+            assertTrue(verifier.awaitTermination(30, TimeUnit.SECONDS));
+            assertEquals(SeedState.CONFIRMED, resolution.status().state());
+            assertEquals(32, resolution.status().biomesChecked());
+        } finally {
+            verifier.shutdownNow();
+        }
+    }
+}
