@@ -159,9 +159,11 @@ final class Lifting {
      * then the {@value #UPPER_BITS} upper bits for each lower bits left. Only the lifting structures choose the lower
      * bits; every Observation, filters included, must agree with the Structure Seeds kept.
      *
+     * @param tried counts the upper-bits seeds tried, for progress; its total is set once the lower bits are known
      * @throws CancellationException as soon as {@code cancelled} says so
      */
-    static Set<Long> structureSeeds(Collection<StructureObservation> observations, ExecutorService pool, BooleanSupplier cancelled) {
+    static Set<Long> structureSeeds(Collection<StructureObservation> observations, ExecutorService pool, BooleanSupplier cancelled,
+                                    SearchMeter tried) {
         List<Datum> data = data(observations);
         List<Datum> lifting = data.stream().filter(d -> d.kind.lifting()).toList();
 
@@ -177,14 +179,15 @@ final class Lifting {
                 }
                 return true;
             };
-        }, x -> x);
+        }, x -> x, null);
 
+        tried.total((long) lowerBits.size() << UPPER_BITS);
         Set<Long> structureSeeds = new HashSet<>();
         for (long lower : lowerBits) {
             structureSeeds.addAll(search(pool, cancelled, 0, 1L << UPPER_BITS, UPPER_TASK, () -> {
                 ChunkRand rand = new ChunkRand();
                 return seed -> matchesAll(data, seed, rand);
-            }, upper -> (upper << LOWER_BITS) | lower));
+            }, upper -> (upper << LOWER_BITS) | lower, tried));
         }
         return structureSeeds;
     }
@@ -232,9 +235,12 @@ final class Lifting {
         long seed(long index);
     }
 
-    /** The seeds {@code seed(i)} for i in [from, to) that match, searched in tasks of {@code taskSize} on the pool. */
+    /**
+     * The seeds {@code seed(i)} for i in [from, to) that match, searched in tasks of {@code taskSize} on the pool; each
+     * task done adds its size to {@code tried}, if given.
+     */
     static Set<Long> search(ExecutorService pool, BooleanSupplier cancelled, long from, long to, long taskSize,
-                                    MatcherFactory matchers, SeedMapping seeds) {
+                            MatcherFactory matchers, SeedMapping seeds, SearchMeter tried) {
         Set<Long> found = ConcurrentHashMap.newKeySet();
         List<Future<?>> tasks = new ArrayList<>();
         for (long start = from; start < to; start += taskSize) {
@@ -249,6 +255,9 @@ final class Lifting {
                     if (matcher.test(seed)) {
                         found.add(seed);
                     }
+                }
+                if (tried != null) {
+                    tried.add(end - first);
                 }
             }));
         }

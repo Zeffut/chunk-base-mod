@@ -41,7 +41,7 @@ import net.minecraft.world.level.Level;
  *
  * <p>Format (versioned by {@code "format"}): {@code {"format": 5, "world": {"kind": "server", "id": "host:port"},
  * "seed": {"worldSeed": "-123", "source": "manual", "state": "confirmed"},
- * "crack": {"paused": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}],
+ * "crack": {"collecting": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}],
  * "pillars": [85, 76, 103, 97, 79, 88, 100, 82, 91, 94]}}}. The World
  * Seed is a string so that tools reading the file with doubles do not round it. Format 2 added the optional
  * {@code "crack"} object (the Crack's structure Observations, so a Crack spans sessions); a format 1 file simply has
@@ -108,7 +108,10 @@ public final class SeedProfiles {
         }
     }
 
-    /** The Crack remembered for {@code world}: its structure Observations and whether the player paused it. */
+    /**
+     * The Crack remembered for {@code world}: its structure Observations and whether the player has it collecting them.
+     * A Crack saved before ticket 25 has a {@code "paused"} flag instead, ignored: it does not collect.
+     */
     public synchronized StoredCrack crack(PlayedWorld world) {
         return read(world).map(profile -> {
             JsonElement crack = profile.get("crack");
@@ -116,14 +119,14 @@ public final class SeedProfiles {
                 return StoredCrack.NONE;
             }
             JsonObject json = crack.getAsJsonObject();
-            boolean paused = json.has("paused") && json.get("paused").isJsonPrimitive() && json.get("paused").getAsBoolean();
+            boolean collecting = json.has("collecting") && json.get("collecting").isJsonPrimitive() && json.get("collecting").getAsBoolean();
             List<StructureObservation> observations = new ArrayList<>();
             if (json.get("observations") instanceof JsonArray array) {
                 for (JsonElement element : array) {
                     observation(element).ifPresent(observations::add);
                 }
             }
-            return new StoredCrack(List.copyOf(observations), paused, pillars(json.get("pillars")));
+            return new StoredCrack(List.copyOf(observations), collecting, pillars(json.get("pillars")));
         }).orElse(StoredCrack.NONE);
     }
 
@@ -131,7 +134,8 @@ public final class SeedProfiles {
     public synchronized void saveCrack(PlayedWorld world, StoredCrack crack) {
         JsonObject profile = read(world).orElseGet(JsonObject::new);
         JsonObject json = profile.get("crack") instanceof JsonObject existing ? existing : new JsonObject();
-        json.addProperty("paused", crack.paused());
+        json.remove("paused");
+        json.addProperty("collecting", crack.collecting());
         JsonArray observations = new JsonArray();
         for (StructureObservation observation : crack.observations()) {
             JsonObject entry = new JsonObject();
@@ -422,9 +426,9 @@ public final class SeedProfiles {
 
     /**
      * A Crack as remembered in a Seed Profile: its structure Observations, in the order they were made, and the End's
-     * pillars if they were seen.
+     * pillars if they were seen, and whether the player has it collecting (ticket 25: off until started).
      */
-    public record StoredCrack(List<StructureObservation> observations, boolean paused, Optional<PillarObservation> pillars) {
+    public record StoredCrack(List<StructureObservation> observations, boolean collecting, Optional<PillarObservation> pillars) {
         public static final StoredCrack NONE = new StoredCrack(List.of(), false);
 
         public StoredCrack {
@@ -432,8 +436,8 @@ public final class SeedProfiles {
         }
 
         /** Without the End's pillars. */
-        public StoredCrack(List<StructureObservation> observations, boolean paused) {
-            this(observations, paused, Optional.empty());
+        public StoredCrack(List<StructureObservation> observations, boolean collecting) {
+            this(observations, collecting, Optional.empty());
         }
     }
 

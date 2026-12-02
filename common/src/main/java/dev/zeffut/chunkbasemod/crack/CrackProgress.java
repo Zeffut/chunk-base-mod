@@ -1,7 +1,9 @@
 package dev.zeffut.chunkbasemod.crack;
 
+import java.time.Duration;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * A snapshot of a {@link Crack}.
@@ -19,10 +21,43 @@ import java.util.List;
  *                                gives none (ticket 19)
  * @param biomeToCheck            World Seeds the biome check has to try: 2^16 per Structure Seed (0 when it never ran)
  * @param path                    the path that found the Structure Seeds ({@link Path#NONE} before)
+ * @param search                  the search running now, for a progress bar ({@link Search#NONE} between searches)
  */
 public record CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
                             int structureSeedCandidates, int worldSeedCandidates, boolean pillarsSeen,
-                            List<Integer> pillarSeeds, long biomeChecked, long biomeToCheck, Path path) {
+                            List<Integer> pillarSeeds, long biomeChecked, long biomeToCheck, Path path, Search search) {
+
+    /**
+     * How far a brute-force search of the Crack is (ticket 25): the lifting's upper bits (2^29 per lower bits left),
+     * the pillars path (2^32 per pillar seed) or the biome check (2^16 per Structure Seed). When the lifting and the
+     * pillars race, the one further along.
+     *
+     * @param done    seeds tried
+     * @param total   seeds to try (0: no search runs, or its size is not known yet)
+     * @param elapsed time since the search started
+     */
+    public record Search(long done, long total, Duration elapsed) {
+        public static final Search NONE = new Search(0, 0, Duration.ZERO);
+
+        /** Whether a search of known size runs. */
+        public boolean known() {
+            return total > 0;
+        }
+
+        /** The part done, from 0 to 1. */
+        public double fraction() {
+            return total <= 0 ? 0 : Math.min(1, (double) done / total);
+        }
+
+        /** The time left at the pace so far, once some of the search is done. */
+        public Optional<Duration> eta() {
+            if (total <= 0 || done <= 0) {
+                return Optional.empty();
+            }
+            long left = Math.max(0, total - done);
+            return Optional.of(Duration.ofNanos((long) (elapsed.toNanos() * ((double) left / done))));
+        }
+    }
 
     /** How the Structure Seeds were found: the lifting, or the End's pillars (ticket 18) when they won the race. */
     public enum Path {
@@ -45,7 +80,7 @@ public record CrackProgress(CrackState state, double liftingBits, double filterB
     public CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
                          int structureSeedCandidates, int worldSeedCandidates, boolean pillarsSeen, List<Integer> pillarSeeds) {
         this(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates, pillarsSeen, pillarSeeds, 0, 0,
-            Path.NONE);
+            Path.NONE, Search.NONE);
     }
 
     /** Without the End's pillars. */
@@ -67,7 +102,7 @@ public record CrackProgress(CrackState state, double liftingBits, double filterB
     /** The same progress in another state. */
     public CrackProgress withState(CrackState state) {
         return new CrackProgress(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates,
-            pillarsSeen, pillarSeeds, biomeChecked, biomeToCheck, path);
+            pillarsSeen, pillarSeeds, biomeChecked, biomeToCheck, path, state == CrackState.RUNNING ? search : Search.NONE);
     }
 
     /** Whether the biome check is trying World Seeds right now. */

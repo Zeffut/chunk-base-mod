@@ -19,6 +19,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SeedProfilesTest {
@@ -107,7 +108,7 @@ class SeedProfilesTest {
         new StructureObservation(StructureObservation.Kind.SHIPWRECK, -103, 7)), true);
 
     @Test
-    void theCrackObservationsAndPauseAreReadBackByAnotherInstanceAlongTheSeed() {
+    void theCrackObservationsAndWhetherItCollectsAreReadBackByAnotherInstanceAlongTheSeed() {
         SeedProfiles profiles = new SeedProfiles(dir);
         profiles.saveSeed(SERVER, STORED);
         profiles.saveCrack(SERVER, CRACK);
@@ -124,11 +125,32 @@ class SeedProfilesTest {
         JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
         assertEquals(SeedProfiles.FORMAT, json.get("format").getAsInt());
         JsonObject crack = json.getAsJsonObject("crack");
-        assertTrue(crack.get("paused").getAsBoolean());
+        assertTrue(crack.get("collecting").getAsBoolean());
         JsonObject first = crack.getAsJsonArray("observations").get(0).getAsJsonObject();
         assertEquals("desert_pyramid", first.get("kind").getAsString());
         assertEquals(12, first.get("chunkX").getAsInt());
         assertEquals(-40, first.get("chunkZ").getAsInt());
+    }
+
+    @Test
+    void aCrackSavedBeforeTicket25DoesNotCollectAndItsPauseIsDropped() throws IOException {
+        // Before ticket 25 a Crack collected unless "paused": an unpaused one says nothing of the player's wish to
+        // collect on that server, and the Crack is off by default now.
+        new SeedProfiles(dir).saveSeed(SERVER, STORED);
+        Path file = onlyFile();
+        JsonObject old = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        old.add("crack", JsonParser.parseString("{\"paused\": false, \"observations\": [{\"kind\": \"igloo\", \"chunkX\": 3, \"chunkZ\": 4}]}"));
+        Files.writeString(file, old.toString());
+        SeedProfiles profiles = new SeedProfiles(dir);
+
+        SeedProfiles.StoredCrack read = profiles.crack(SERVER);
+        assertFalse(read.collecting());
+        assertEquals(List.of(new StructureObservation(StructureObservation.Kind.IGLOO, 3, 4)), read.observations());
+
+        profiles.saveCrack(SERVER, read);
+        JsonObject crack = JsonParser.parseString(Files.readString(file)).getAsJsonObject().getAsJsonObject("crack");
+        assertFalse(crack.has("paused"), crack.toString());
+        assertFalse(crack.get("collecting").getAsBoolean());
     }
 
     @Test

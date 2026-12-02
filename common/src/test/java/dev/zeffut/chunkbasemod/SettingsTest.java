@@ -22,12 +22,13 @@ class SettingsTest {
     Path dir;
 
     @Test
-    void withoutAFileTheCrackIsEnabledAndADefaultFileIsWrittenForThePlayerToEdit() throws IOException {
+    void withoutAFileTheCrackCollectsNothingByItselfAndADefaultFileIsWrittenForThePlayerToEdit() throws IOException {
         Path file = dir.resolve("chunkbasemod.properties");
 
-        assertTrue(Settings.load(file).crackEnabled());
+        assertFalse(Settings.load(file).crackAutoCollect());
         String written = Files.readString(file);
-        assertTrue(written.contains("crack.enabled=true"), written);
+        assertTrue(written.contains("crack.auto_collect=false"), written);
+        assertFalse(written.contains("crack.enabled"), written);
         assertTrue(written.contains("map.palette=in_game"), written);
         assertTrue(written.contains("layer.biomes.default=true"), written);
     }
@@ -76,11 +77,27 @@ class SettingsTest {
     }
 
     @Test
-    void thePlayerCanDisableTheCrackInThePlainFile() throws IOException {
+    void thePlayerCanTurnTheAutomaticCollectionOnInThePlainFile() throws IOException {
         Path file = dir.resolve("chunkbasemod.properties");
-        Files.writeString(file, "# edited\ncrack.enabled = false\n");
+        Files.writeString(file, "# edited\ncrack.auto_collect = true\n");
 
-        assertFalse(Settings.load(file).crackEnabled());
+        assertTrue(Settings.load(file).crackAutoCollect());
+    }
+
+    @Test
+    void theOldCrackSwitchWrittenAsADefaultLeavesTheCrackOffAndIsDroppedFromTheFile() throws IOException {
+        // Before ticket 25 every file got crack.enabled=true, the default of the always-on Crack: it says nothing of
+        // the player's wish, so it neither turns the automatic collection on nor stays in the file.
+        Path file = dir.resolve("chunkbasemod.properties");
+        Files.writeString(file, "crack.enabled=true\nmap.palette=classic\n");
+        SettingsStore store = new SettingsStore(file);
+
+        assertFalse(store.get().crackAutoCollect());
+        store.update(settings -> settings.withPalette(BiomePalette.IN_GAME));
+
+        String written = Files.readString(file);
+        assertFalse(written.contains("crack.enabled"), written);
+        assertTrue(written.contains("crack.auto_collect=false"), written);
     }
 
     @Test
@@ -97,11 +114,11 @@ class SettingsTest {
     @Test
     void anUnreadableValueKeepsTheDefault() throws IOException {
         Path file = dir.resolve("chunkbasemod.properties");
-        Files.writeString(file, "crack.enabled=maybe\nmap.palette=rainbow\n");
+        Files.writeString(file, "crack.auto_collect=maybe\nmap.palette=rainbow\n");
 
         Settings settings = Settings.load(file);
 
-        assertTrue(settings.crackEnabled());
+        assertFalse(settings.crackAutoCollect());
         assertEquals(BiomePalette.IN_GAME, settings.palette());
     }
 
@@ -109,7 +126,7 @@ class SettingsTest {
     void everySettingSurvivesASaveAndALoad() {
         Path file = dir.resolve("chunkbasemod.properties");
         Settings changed = Settings.load(file)
-            .withCrackEnabled(false)
+            .withCrackAutoCollect(true)
             .withPalette(BiomePalette.CLASSIC)
             .withShownByDefault(Layer.BIOMES, false);
 
@@ -117,7 +134,7 @@ class SettingsTest {
         Settings loaded = Settings.load(file);
 
         assertEquals(changed, loaded);
-        assertFalse(loaded.crackEnabled());
+        assertTrue(loaded.crackAutoCollect());
         assertEquals(BiomePalette.CLASSIC, loaded.palette());
         assertFalse(loaded.shownByDefault(Layer.BIOMES));
     }
@@ -125,15 +142,15 @@ class SettingsTest {
     @Test
     void keysThisVersionDoesNotKnowAreKeptWhenTheSettingsAreSaved() throws IOException {
         Path file = dir.resolve("chunkbasemod.properties");
-        Files.writeString(file, "crack.enabled=true\nexport.journeymap=false\nfuture.option=some value\n");
+        Files.writeString(file, "crack.auto_collect=false\nexport.journeymap=false\nfuture.option=some value\n");
         SettingsStore store = new SettingsStore(file);
 
-        store.update(settings -> settings.withCrackEnabled(false));
+        store.update(settings -> settings.withCrackAutoCollect(true));
 
         String written = Files.readString(file);
         assertTrue(written.contains("export.journeymap=false"), written);
         assertTrue(written.contains("future.option=some value"), written);
-        assertTrue(written.contains("crack.enabled=false"), written);
+        assertTrue(written.contains("crack.auto_collect=true"), written);
     }
 
     @Test

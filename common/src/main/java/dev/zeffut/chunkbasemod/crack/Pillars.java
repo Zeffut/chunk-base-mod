@@ -48,7 +48,7 @@ import java.util.function.BooleanSupplier;
  * (TimeMachine#timeMachine), kept if every structure Observation starts where it was seen (TimeMachine
  * #pokeStructures), once the structures carry {@value CrackProgress#PILLAR_BITS_NEEDED} bits of any kind
  * (DataStorage#getBaseBits, #getWantedBits). Changed: SeedcrackerX's four fixed threads become range tasks on the
- * Crack's bounded pool that check a cancellation flag; no chat or progress listener.
+ * Crack's bounded pool that check a cancellation flag and count the seeds tried; no chat.
  */
 final class Pillars {
 
@@ -114,18 +114,20 @@ final class Pillars {
      * TimeMachine#pokeStructures: for each pillar seed, the 2^32 Structure Seeds it allows that place every
      * Observation where it was seen.
      *
+     * @param tried counts the seeds tried, for progress (2^32 per pillar seed)
      * @throws CancellationException as soon as {@code cancelled} says so
      */
     static Set<Long> structureSeeds(Collection<Integer> pillarSeeds, Collection<StructureObservation> observations,
-                                    ExecutorService pool, BooleanSupplier cancelled) {
+                                    ExecutorService pool, BooleanSupplier cancelled, SearchMeter tried) {
         List<Lifting.Datum> data = Lifting.data(observations);
+        tried.total(pillarSeeds.size() * PARTIAL_SEEDS);
         Set<Long> structureSeeds = new HashSet<>();
         for (int pillarSeed : pillarSeeds) {
             for (long from = 0; from < PARTIAL_SEEDS; from += BATCH) {
                 structureSeeds.addAll(Lifting.search(pool, cancelled, from, from + BATCH, TASK, () -> {
                     ChunkRand rand = new ChunkRand();
                     return seed -> Lifting.matchesAll(data, seed, rand);
-                }, partial -> structureSeed(partial, pillarSeed)));
+                }, partial -> structureSeed(partial, pillarSeed), tried));
             }
         }
         return structureSeeds;

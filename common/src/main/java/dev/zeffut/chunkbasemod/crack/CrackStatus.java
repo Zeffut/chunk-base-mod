@@ -5,14 +5,19 @@ import java.util.Map;
 /**
  * What the player is shown of a {@link CrackSession}.
  *
- * @param perKind structure Observations recorded per Feature Kind
- * @param paused  the player paused the Crack
- * @param hint    what the player can do next
+ * @param perKind      structure Observations recorded per Feature Kind
+ * @param collecting   the Crack records the structures met (started by the player, or by the automatic collection)
+ * @param computing    the player asked the Crack to compute and it runs
+ * @param requirements what each path has, and whether one can compute
+ * @param hint         what the player can do next
  */
-public record CrackStatus(CrackProgress progress, Map<StructureObservation.Kind, Integer> perKind, boolean paused, Hint hint) {
+public record CrackStatus(CrackProgress progress, Map<StructureObservation.Kind, Integer> perKind, boolean collecting,
+                          boolean computing, CrackRequirements requirements, Hint hint) {
 
     /** What the player can do next for the Crack to progress. */
     public enum Hint {
+        /** The Crack is off (the default): start it from the Seed Map or with {@code /chunkbasemod crack start}. */
+        NOT_STARTED,
         /**
          * Fewer than 40 lifting bits and no pillars: find desert or jungle pyramids, swamp huts, igloos or shipwrecks,
          * or visit the End's central island, whose pillars then need only 32 bits of any structures.
@@ -20,6 +25,8 @@ public record CrackStatus(CrackProgress progress, Map<StructureObservation.Kind,
         FIND_STRUCTURES,
         /** The End's pillars are recorded: structures of any kind, up to 32 bits, are enough. */
         FIND_ANY_STRUCTURES,
+        /** A path has what it needs: press "Crack the seed" ({@code /chunkbasemod crack compute}). */
+        READY,
         /**
          * Lifted, but more than 1000 Structure Seeds are left (SeedcrackerX's cap before trying the Hashed Seed):
          * every further structure narrows them down cheaply.
@@ -36,8 +43,6 @@ public record CrackStatus(CrackProgress progress, Map<StructureObservation.Kind,
         BIOME_CHECK,
         /** The Crack is computing in the background. */
         COMPUTING,
-        /** Paused by the player ({@code /chunkbasemod crack resume}). */
-        PAUSED,
         /** No World Seed fits: likely a wrong Observation ({@code /chunkbasemod crack reset}). */
         RESET,
         /** The World Seed was found. */

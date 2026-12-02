@@ -10,7 +10,7 @@ import java.util.function.UnaryOperator;
 /**
  * The player's {@link Settings}, read and changed in one place: by the commands and by the Settings tab of the Seed Map
  * screen. Every change is saved to the plain file at once and announced to the listeners (the
- * game applies it, e.g. stops the Crack when it is disabled). No GUI library involved.
+ * game applies it, e.g. recolours the open map). No GUI library involved.
  */
 public final class SettingsStore {
 
@@ -29,7 +29,7 @@ public final class SettingsStore {
         return settings;
     }
 
-    /** Changes the settings, e.g. {@code update(s -> s.withCrackEnabled(false))}: saved, then announced if changed. */
+    /** Changes the settings, e.g. {@code update(s -> s.withPalette(BiomePalette.CLASSIC))}: saved, then announced if changed. */
     public void update(UnaryOperator<Settings> change) {
         Settings changed;
         synchronized (this) {

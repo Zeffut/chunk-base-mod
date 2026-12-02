@@ -15,10 +15,14 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 /**
- * The Crack of one played world, from join to disconnect (ticket 16). It records the structure Observations made in
- * play once each, and the End's pillars (ticket 18), keeps them in the world's Seed Profile so that a Crack spans sessions, and runs a {@link Crack} on
- * them while it is wanted: the player has not paused it and the World Seed is not confirmed yet. The Seed Candidates
- * found go to {@code seedCandidates}, meant to be Seed Resolution's port:
+ * The Crack of one played world, from join to disconnect (ticket 16), driven by the player (ticket 25). It is off by
+ * default. Once the player starts it ({@link #start()}, or the automatic collection of the settings,
+ * {@link #autoCollect(boolean)}), it records the structure Observations made in play once each, and the End's pillars
+ * (ticket 18), and keeps them in the world's Seed Profile so that a Crack spans sessions (whether it collects is kept
+ * there too). It never computes by itself: once the {@link CrackRequirements} of a path are met the player asks for it
+ * ({@link #compute()}), and a {@link Crack} then runs on the Observations, those recorded meanwhile included, until it
+ * is cancelled, stopped, reset, or the World Seed is confirmed. The Seed Candidates found go to {@code seedCandidates},
+ * meant to be Seed Resolution's port:
  *
  * <pre>{@code CrackSession.open(world, profiles, seeds -> resolution.propose(SeedSource.CRACK, seeds), io)}</pre>
  *
@@ -35,13 +39,25 @@ public final class CrackSession implements AutoCloseable {
         PILLARS,
         /**
          * The Observations are now enough to search: {@value CrackProgress#LIFTING_BITS_NEEDED} lifting bits, or the
-         * pillars and {@value CrackProgress#PILLAR_BITS_NEEDED} bits of any structures.
+         * pillars and {@value CrackProgress#PILLAR_BITS_NEEDED} bits of any structures. The player may crack the seed.
          */
         ENOUGH_BITS,
         /** The Crack found the World Seed (handed to Seed Resolution for verification). */
         SEED_FOUND,
         /** The Observations admit no World Seed. */
         FAILED
+    }
+
+    /** What {@link #compute()} did. */
+    public enum Compute {
+        /** The Crack computes now. */
+        STARTED,
+        /** It already did. */
+        ALREADY_COMPUTING,
+        /** No path has its requirements yet ({@link CrackStatus#requirements()} says what is missing). */
+        NEED_MORE_DATA,
+        /** The World Seed is confirmed, or a remembered one is still being checked: nothing to crack now. */
+        SEED_KNOWN
     }
 
     private final PlayedWorld world;
@@ -59,7 +75,14 @@ public final class CrackSession implements AutoCloseable {
     /** The pillar seeds of {@code pillars} (2^16 tries: found once). */
     private List<Integer> pillarSeeds = List.of();
     private boolean active;
-    private boolean paused;
+    /** The player started the Crack on this world (kept in the Seed Profile). */
+    private boolean collecting;
+    /** The settings collect on every server whose World Seed is unknown. */
+    private boolean autoCollect;
+    /** The player stopped the Crack in this session: the automatic collection waits for the next one. */
+    private boolean stoppedThisSession;
+    /** The player asked the Crack to compute. */
+    private boolean computeWanted;
     private boolean closed;
     private Crack crack;
     /** What the last Crack reached, shown while none runs. */
@@ -80,7 +103,7 @@ public final class CrackSession implements AutoCloseable {
     /**
      * The Crack of {@code world}, with the Observations its Seed Profile kept (read synchronously: one small local
      * file). Inactive until {@link #activate(boolean)}: nothing is computed before the game knows whether the World
-     * Seed is already confirmed.
+     * Seed is already confirmed, nor before the player asks.
      */
     public static CrackSession open(PlayedWorld world, SeedProfiles profiles, Consumer<List<Long>> seedCandidates, Executor io) {
         return open(world, profiles, seedCandidates, io, Math.max(1, Runtime.getRuntime().availableProcessors() / 2));
@@ -102,7 +125,7 @@ public final class CrackSession implements AutoCloseable {
         SeedProfiles.StoredCrack stored = profiles.crack(world);
         synchronized (session) {
             session.observations.addAll(stored.observations());
-            session.paused = stored.paused();
+            session.collecting = stored.collecting();
             stored.pillars().ifPresent(session::setPillars);
         }
         return session;
@@ -118,12 +141,12 @@ public final class CrackSession implements AutoCloseable {
     }
 
     /**
-     * A structure seen in the world. Returns whether it is new and was recorded (a known one, or any while the
-     * Crack is paused, is ignored).
+     * A structure seen in the world. Returns whether it is new and was recorded (a known one, or any while the Crack
+     * does not collect, is ignored).
      */
     public synchronized boolean observe(StructureObservation observation) {
         boolean before = enoughBits();
-        if (closed || paused || !observations.add(observation)) {
+        if (!collects() || !observations.add(observation)) {
             return false;
         }
         if (observations.size() == 1) {
@@ -141,11 +164,11 @@ public final class CrackSession implements AutoCloseable {
 
     /**
      * The End's pillars seen in the world. Returns whether they were recorded: only the first are (a world has one set
-     * of pillars), and none while the Crack is paused.
+     * of pillars), and none while the Crack does not collect.
      */
     public synchronized boolean observe(PillarObservation pillars) {
         boolean before = enoughBits();
-        if (closed || paused || this.pillars != null) {
+        if (!collects() || this.pillars != null) {
             return false;
         }
         setPillars(pillars);
@@ -181,43 +204,94 @@ public final class CrackSession implements AutoCloseable {
     }
 
     /**
-     * Whether the Crack should compute: true while the World Seed is not confirmed. Observations are recorded either
-     * way.
+     * Whether the Crack may compute: true while the World Seed is not confirmed (and no remembered one is being
+     * checked). Turned off, it also ends a computation the player asked for. Observations are recorded either way.
      */
     public synchronized void activate(boolean wanted) {
         if (active == wanted || closed) {
             return;
         }
         active = wanted;
+        if (!wanted) {
+            computeWanted = false;
+        }
         update();
     }
 
-    /** The player stops the Crack: nothing is computed or recorded until {@link #resume()}, in later sessions too. */
-    public synchronized void pause() {
-        if (!paused && !closed) {
-            paused = true;
-            update();
-            save();
+    /**
+     * The player starts the Crack: it records the structures and pillars met from now on, in later sessions on this
+     * world too (kept in the Seed Profile), until {@link #stop()}. It does not compute until {@link #compute()}.
+     */
+    public synchronized void start() {
+        if (closed) {
+            return;
         }
-    }
-
-    /** The player lets the Crack go on from the Observations recorded so far. */
-    public synchronized void resume() {
-        if (paused && !closed) {
-            paused = false;
-            update();
+        stoppedThisSession = false;
+        if (!collecting) {
+            collecting = true;
             save();
         }
     }
 
     /**
-     * Starts over: forgets every structure Observation (here and in the Seed Profile) and stops the Crack, the way
-     * out of {@link CrackState#FAILED} after a wrong Observation. A paused Crack stays paused.
+     * The player stops the Crack: it neither records nor computes any more, and the automatic collection waits for
+     * the next session. The Observations recorded are kept.
+     */
+    public synchronized void stop() {
+        if (closed) {
+            return;
+        }
+        stoppedThisSession = true;
+        computeWanted = false;
+        update();
+        if (collecting) {
+            collecting = false;
+            save();
+        }
+    }
+
+    /** The settings' automatic collection: the Crack collects without a {@link #start()} (not kept in the profile). */
+    public synchronized void autoCollect(boolean auto) {
+        autoCollect = auto;
+    }
+
+    /**
+     * The player asks the Crack to compute, which it does from now on, on the Observations recorded and those to
+     * come, until {@link #cancel()}, {@link #stop()}, {@link #reset()} or the World Seed is confirmed. Refused while
+     * no path has its requirements.
+     */
+    public synchronized Compute compute() {
+        if (closed || !active) {
+            return Compute.SEED_KNOWN;
+        }
+        if (computeWanted) {
+            return Compute.ALREADY_COMPUTING;
+        }
+        if (!requirements().met()) {
+            return Compute.NEED_MORE_DATA;
+        }
+        computeWanted = true;
+        update();
+        return Compute.STARTED;
+    }
+
+    /** The player stops the computation; the Crack still collects if it did. */
+    public synchronized void cancel() {
+        if (computeWanted && !closed) {
+            computeWanted = false;
+            update();
+        }
+    }
+
+    /**
+     * Starts over: forgets every structure Observation (here and in the Seed Profile) and ends the computation, the
+     * way out of {@link CrackState#FAILED} after a wrong Observation. The collection goes on if it ran.
      */
     public synchronized void reset() {
         if (closed) {
             return;
         }
+        computeWanted = false;
         stopCrack();
         stopped = null;
         observations.clear();
@@ -234,7 +308,19 @@ public final class CrackSession implements AutoCloseable {
             : idleProgress();
         Map<StructureObservation.Kind, Integer> perKind = new EnumMap<>(StructureObservation.Kind.class);
         observations.forEach(o -> perKind.merge(o.kind(), 1, Integer::sum));
-        return new CrackStatus(progress, Collections.unmodifiableMap(perKind), paused, hint(progress));
+        CrackRequirements requirements = requirements();
+        boolean computing = crack != null;
+        return new CrackStatus(progress, Collections.unmodifiableMap(perKind), collects(), computing, requirements,
+            hint(progress, computing, requirements));
+    }
+
+    private CrackRequirements requirements() {
+        return CrackRequirements.of(observations, pillars != null, pillarSeeds, hashedSeed.isPresent());
+    }
+
+    /** Whether structures and pillars met are recorded now. */
+    private boolean collects() {
+        return !closed && (collecting || autoCollect && !stoppedThisSession);
     }
 
     /** The steps reached since the last call, each once, for chat messages. */
@@ -249,9 +335,18 @@ public final class CrackSession implements AutoCloseable {
         return taken;
     }
 
-    private CrackStatus.Hint hint(CrackProgress progress) {
-        if (paused) {
-            return CrackStatus.Hint.PAUSED;
+    private CrackStatus.Hint hint(CrackProgress progress, boolean computing, CrackRequirements requirements) {
+        if (!computing) {
+            if (progress.state() == CrackState.FOUND) {
+                return CrackStatus.Hint.DONE;
+            }
+            if (requirements.met()) {
+                return CrackStatus.Hint.READY;
+            }
+            if (!collects()) {
+                return CrackStatus.Hint.NOT_STARTED;
+            }
+            return requirements.pillarsSeen() ? CrackStatus.Hint.FIND_ANY_STRUCTURES : CrackStatus.Hint.FIND_STRUCTURES;
         }
         return switch (progress.state()) {
             case FOUND -> CrackStatus.Hint.DONE;
@@ -273,9 +368,9 @@ public final class CrackSession implements AutoCloseable {
         closed = true;
     }
 
-    /** Runs a Crack exactly while it is wanted. */
+    /** Runs a Crack exactly while it is wanted: asked by the player, and the World Seed not confirmed. */
     private void update() {
-        boolean wanted = active && !paused && !closed;
+        boolean wanted = active && computeWanted && !closed;
         if (wanted && crack == null) {
             startCrack();
         } else if (!wanted) {
@@ -313,12 +408,11 @@ public final class CrackSession implements AutoCloseable {
     }
 
     private boolean enoughBits() {
-        return new CrackProgress(CrackState.NEED_MORE_DATA, CrackProgress.liftingBits(observations),
-            CrackProgress.filterBits(observations), observations.size(), 0, 0, pillars != null, List.of()).enoughBits();
+        return requirements().met();
     }
 
     private void save() {
-        SeedProfiles.StoredCrack snapshot = new SeedProfiles.StoredCrack(List.copyOf(observations), paused,
+        SeedProfiles.StoredCrack snapshot = new SeedProfiles.StoredCrack(List.copyOf(observations), collecting,
             Optional.ofNullable(pillars));
         io.execute(() -> profiles.saveCrack(world, snapshot));
     }

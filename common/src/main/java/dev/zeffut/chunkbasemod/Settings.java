@@ -32,14 +32,24 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class Settings {
 
-    public static final Setting<Boolean> CRACK_ENABLED = Setting.bool("crack.enabled", true,
-        "Record structures in multiplayer and crack the World Seed (true or false)");
+    /**
+     * Whether the Crack starts collecting structures by itself on joining a server whose World Seed is unknown (ticket
+     * 25). Off by default: the player starts it from the Seed Map or with {@code /chunkbasemod crack start}. Computing
+     * always waits for the player ("Crack the seed" or {@code /chunkbasemod crack compute}).
+     */
+    public static final Setting<Boolean> CRACK_AUTO_COLLECT = Setting.bool("crack.auto_collect", false,
+        "Collect structures for the seed cracker automatically on joining a server whose World Seed is unknown (true or false); computing always waits for the Crack the seed button");
     public static final Setting<BiomePalette> BIOME_PALETTE = Setting.choice("map.palette", BiomePalette.IN_GAME,
         "Colours of the biome Layer: in_game or classic", BiomePalette::byId, BiomePalette::id);
     public static final Setting<Boolean> HIDE_COMPLETED = Setting.bool("map.hide_completed", false,
         "Hide the Features marked Completed on the Seed Map, and skip them in nearest searches (true or false); shown dimmed otherwise");
     private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
     private static final String EXPORT_PREFIX = "export.";
+    /**
+     * Keys of earlier versions dropped on reading, so that they neither apply nor stay in the file: {@code crack.enabled}
+     * was the always-on Crack's switch (before ticket 25), written {@code true} as a mere default in every file.
+     */
+    private static final List<String> RETIRED = List.of("crack.enabled");
     private static final Map<String, Setting<Boolean>> RECEIVES_PINS = new ConcurrentHashMap<>();
 
     /** Every setting this version knows, in the order they are written to the file. */
@@ -54,6 +64,7 @@ public final class Settings {
 
     private Settings(Map<String, String> read) {
         Map<String, String> all = new TreeMap<>(read);
+        RETIRED.forEach(all::remove);
         for (Setting<?> setting : KNOWN) {
             all.put(setting.key(), normalised(setting, read.get(setting.key())));
         }
@@ -138,13 +149,13 @@ public final class Settings {
         return new Settings(changed);
     }
 
-    /** Whether the built-in Crack records structures and computes in multiplayer. */
-    public boolean crackEnabled() {
-        return get(CRACK_ENABLED);
+    /** Whether the Crack collects structures by itself on servers whose World Seed is unknown (off by default). */
+    public boolean crackAutoCollect() {
+        return get(CRACK_AUTO_COLLECT);
     }
 
-    public Settings withCrackEnabled(boolean enabled) {
-        return with(CRACK_ENABLED, enabled);
+    public Settings withCrackAutoCollect(boolean auto) {
+        return with(CRACK_AUTO_COLLECT, auto);
     }
 
     /** The colours of the biome Layer. */
@@ -200,7 +211,7 @@ public final class Settings {
 
     private static List<Setting<?>> known() {
         List<Setting<?>> known = new ArrayList<>();
-        known.add(CRACK_ENABLED);
+        known.add(CRACK_AUTO_COLLECT);
         known.add(BIOME_PALETTE);
         known.add(HIDE_COMPLETED);
         known.addAll(LAYER_DEFAULTS.values());

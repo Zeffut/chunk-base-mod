@@ -36,12 +36,12 @@ class ConfigFolderTest {
     void theFolderOfTheModsFormerNameSeedAtlasIsTakenOverOnce() throws IOException {
         Path old = gameConfig.resolve("seedatlas");
         new SeedProfiles(old.resolve("profiles")).saveSeed(SERVER, new SeedProfiles.StoredSeed(SEED, SeedSource.MANUAL, SeedState.CONFIRMED));
-        Settings.DEFAULTS.withCrackEnabled(false).save(old.resolve("seedatlas.properties"));
+        Settings.DEFAULTS.withCrackAutoCollect(true).save(old.resolve("seedatlas.properties"));
 
         ConfigFolder folder = ConfigFolder.in(gameConfig);
 
         assertFalse(Files.exists(old), "the old folder is moved, not copied");
-        assertFalse(Settings.load(folder.settingsFile()).crackEnabled(), "the player's settings are kept");
+        assertTrue(Settings.load(folder.settingsFile()).crackAutoCollect(), "the player's settings are kept");
         assertFalse(Files.exists(folder.settingsFile().resolveSibling("seedatlas.properties")));
         assertEquals(SEED, new SeedProfiles(folder.profiles()).seed(SERVER).orElseThrow().worldSeed(),
             "the Seed Profiles are kept");
@@ -50,11 +50,11 @@ class ConfigFolderTest {
     @Test
     void anExistingFolderUnderTheNewNameIsNeverOverwrittenByTheOldOne() throws IOException {
         Settings.DEFAULTS.save(gameConfig.resolve("seedatlas").resolve("seedatlas.properties"));
-        Settings.DEFAULTS.withCrackEnabled(false).save(gameConfig.resolve("chunkbasemod").resolve("chunkbasemod.properties"));
+        Settings.DEFAULTS.withCrackAutoCollect(true).save(gameConfig.resolve("chunkbasemod").resolve("chunkbasemod.properties"));
 
         ConfigFolder folder = ConfigFolder.in(gameConfig);
 
-        assertFalse(Settings.load(folder.settingsFile()).crackEnabled(), "the new settings win");
+        assertTrue(Settings.load(folder.settingsFile()).crackAutoCollect(), "the new settings win");
         assertTrue(Files.exists(gameConfig.resolve("seedatlas").resolve("seedatlas.properties")), "the old folder is left alone");
     }
 }
