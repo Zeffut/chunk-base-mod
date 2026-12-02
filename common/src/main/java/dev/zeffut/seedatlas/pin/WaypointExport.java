@@ -1,0 +1,121 @@
+package dev.zeffut.seedatlas.pin;
+
+import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.Settings;
+import dev.zeffut.seedatlas.seed.PlayedWorld;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
+
+/**
+ * Waypoint Export: the registry of {@link WaypointExporter}s (one per Map Mod, ADR-0004) and the propagation of each
+ * Pin change to them. {@link Pins} calls it and keeps, with each Pin, the handles of the Waypoints made from it.
+ *
+ * <ul>
+ *   <li>A new Pin goes to every adapter that is usable (registered, not disabled, {@link WaypointExporter#isAvailable})
+ *   and whose Map Mod receives Pins in the settings ({@link Settings#receivesPins}, on by default).</li>
+ *   <li>A renamed Pin updates the Waypoints it has, in the usable adapters.</li>
+ *   <li>A deleted Pin deletes the Waypoints it has, in the usable adapters, even those no longer receiving Pins.</li>
+ * </ul>
+ *
+ * <p>Errors are isolated: an adapter that throws (an exception or a linkage error, typically after a Map Mod update) is
+ * logged once and disabled until the game restarts; the Pin change and the other adapters go on. A Waypoint it could
+ * not create is simply missing; one it could not update or delete keeps its handle (for an update) or is left behind
+ * in the Map Mod (for a delete).
+ */
+public final class WaypointExport {
+
+    private final Supplier<Settings> settings;
+    private final List<WaypointExporter> exporters = new CopyOnWriteArrayList<>();
+    private final Set<String> disabled = ConcurrentHashMap.newKeySet();
+
+    /** {@code settings}: read at each export, for whether each Map Mod receives Pins. */
+    public WaypointExport(Supplier<Settings> settings) {
+        this.settings = settings;
+    }
+
+    /** Adds an adapter (replacing one of the same id). Call it only when its Map Mod is loaded. */
+    public void register(WaypointExporter exporter) {
+        exporters.removeIf(existing -> existing.id().equals(exporter.id()));
+        exporters.add(exporter);
+        disabled.remove(exporter.id());
+    }
+
+    /** Every registered adapter, in registration order (the rows of the Settings tab). */
+    public List<WaypointExporter> registered() {
+        return List.copyOf(exporters);
+    }
+
+    /** True if adapter {@code id} failed this session and is no longer called. */
+    public boolean disabled(String id) {
+        return disabled.contains(id);
+    }
+
+    /** The adapters that can export now: registered, not disabled, and available. */
+    public List<WaypointExporter> usable() {
+        return exporters.stream().filter(this::usable).toList();
+    }
+
+    private boolean usable(WaypointExporter exporter) {
+        return !disabled(exporter.id()) && call(exporter, "check the availability of", exporter::isAvailable).orElse(false);
+    }
+
+    /** Exports a new Pin to every usable Map Mod that receives Pins; returns the handles made, by exporter id. */
+    Map<String, String> created(PlayedWorld world, Pin pin) {
+        Map<String, String> made = new LinkedHashMap<>();
+        Settings current = settings.get();
+        for (WaypointExporter exporter : exporters) {
+            if (current.get(Settings.receivesPins(exporter.id())) && usable(exporter)) {
+                call(exporter, "export", () -> exporter.create(world, pin)).ifPresent(handle -> made.put(exporter.id(), handle));
+            }
+        }
+        return made;
+    }
+
+    /** Updates the Waypoints of a renamed Pin; returns its Waypoints' handles afterwards. */
+    Map<String, String> renamed(PlayedWorld world, Pin pin, Map<String, String> waypoints) {
+        Map<String, String> updated = new LinkedHashMap<>(waypoints);
+        for (WaypointExporter exporter : exporters) {
+            String handle = waypoints.get(exporter.id());
+            if (handle != null && usable(exporter)) {
+                call(exporter, "update", () -> exporter.update(world, pin, handle)).ifPresent(next -> updated.put(exporter.id(), next));
+            }
+        }
+        return updated;
+    }
+
+    /** Deletes the Waypoints of a deleted Pin. */
+    void deleted(PlayedWorld world, Pin pin, Map<String, String> waypoints) {
+        for (WaypointExporter exporter : exporters) {
+            String handle = waypoints.get(exporter.id());
+            if (handle != null && usable(exporter)) {
+                call(exporter, "delete", () -> {
+                    exporter.delete(world, pin, handle);
+                    return true;
+                });
+            }
+        }
+    }
+
+    private interface Call<T> {
+        T run() throws Exception;
+    }
+
+    /** Runs {@code call}; on any failure, logs it, disables {@code exporter} for the session and returns none. */
+    private <T> Optional<T> call(WaypointExporter exporter, String what, Call<T> call) {
+        try {
+            return Optional.ofNullable(call.run());
+        } catch (Exception | LinkageError e) {
+            if (disabled.add(exporter.id())) {
+                Constants.LOG.error("Seed Atlas: could not {} a Waypoint with {} ({}); Waypoint export to it is off until the game restarts",
+                    what, exporter.displayName(), exporter.id(), e);
+            }
+            return Optional.empty();
+        }
+    }
+}

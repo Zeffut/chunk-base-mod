@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The player's settings, a value: {@link SettingsStore} reads and changes them, the Settings tab of the Seed Map
@@ -36,6 +37,8 @@ public final class Settings {
     public static final Setting<BiomePalette> BIOME_PALETTE = Setting.choice("map.palette", BiomePalette.IN_GAME,
         "Colours of the biome Layer: in_game or classic", BiomePalette::byId, BiomePalette::id);
     private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
+    private static final String EXPORT_PREFIX = "export.";
+    private static final Map<String, Setting<Boolean>> RECEIVES_PINS = new ConcurrentHashMap<>();
 
     /** Every setting this version knows, in the order they are written to the file. */
     public static final List<Setting<?>> KNOWN = known();
@@ -86,6 +89,12 @@ public final class Settings {
         }
         List<String> unknown = new ArrayList<>(values.keySet());
         KNOWN.forEach(setting -> unknown.remove(setting.key()));
+        List<String> export = unknown.stream().filter(key -> key.startsWith(EXPORT_PREFIX) && key.endsWith(".enabled")).toList();
+        if (!export.isEmpty()) {
+            text.append('\n').append("# Map Mods receiving new Pins as Waypoints (true or false), one line per Map Mod").append('\n');
+            export.forEach(key -> text.append(line(key, values.get(key))));
+            unknown.removeAll(export);
+        }
         if (!unknown.isEmpty()) {
             text.append('\n').append("# Not used by this version of Seed Atlas, kept as they were").append('\n');
             unknown.forEach(key -> text.append(line(key, values.get(key))));
@@ -143,6 +152,16 @@ public final class Settings {
 
     public Settings withPalette(BiomePalette palette) {
         return with(BIOME_PALETTE, palette);
+    }
+
+    /**
+     * The setting {@code export.<exporterId>.enabled}: whether the Map Mod of that Waypoint exporter receives new Pins
+     * (on by default). Made on demand, since exporters are registered at run time (only for the Map Mods installed);
+     * kept in the file even while that Map Mod is not installed.
+     */
+    public static Setting<Boolean> receivesPins(String exporterId) {
+        return RECEIVES_PINS.computeIfAbsent(exporterId, id -> Setting.bool(EXPORT_PREFIX + id + ".enabled", true,
+            "Export new Pins as Waypoints of the Map Mod " + id + " (true or false)"));
     }
 
     /** The setting saying whether {@code layer} is shown when the Seed Map opens. */

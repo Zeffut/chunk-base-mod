@@ -4,6 +4,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
+import dev.zeffut.seedatlas.pin.Pin;
+import dev.zeffut.seedatlas.world.VanillaDimensions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -11,6 +13,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
 
@@ -54,16 +57,16 @@ class SeedProfilesTest {
         profiles.saveSeed(SERVER, STORED);
         Path file = onlyFile();
         JsonObject json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-        json.addProperty("format", 3);
-        json.add("pins", JsonParser.parseString("[{\"name\":\"base\",\"x\":10,\"z\":-20}]"));
+        json.addProperty("format", 99);
+        json.add("completed", JsonParser.parseString("[{\"kind\":\"village\",\"x\":10,\"z\":-20}]"));
         Files.writeString(file, json.toString());
 
         profiles.saveSeed(SERVER, new SeedProfiles.StoredSeed(42, SeedSource.MANUAL, SeedState.CONFIRMED));
         profiles.forgetSeed(SERVER);
 
         JsonObject rewritten = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
-        assertEquals(3, rewritten.get("format").getAsInt());
-        assertEquals("base", rewritten.getAsJsonArray("pins").get(0).getAsJsonObject().get("name").getAsString());
+        assertEquals(99, rewritten.get("format").getAsInt());
+        assertEquals("village", rewritten.getAsJsonArray("completed").get(0).getAsJsonObject().get("kind").getAsString());
         assertEquals(Optional.empty(), profiles.seed(SERVER));
     }
 
@@ -114,11 +117,11 @@ class SeedProfilesTest {
     }
 
     @Test
-    void theCrackIsStoredInFormat2AsReadableKindsAndChunks() throws IOException {
+    void theCrackIsStoredAsReadableKindsAndChunks() throws IOException {
         new SeedProfiles(dir).saveCrack(SERVER, CRACK);
 
         JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
-        assertEquals(2, json.get("format").getAsInt());
+        assertEquals(SeedProfiles.FORMAT, json.get("format").getAsInt());
         JsonObject crack = json.getAsJsonObject("crack");
         assertTrue(crack.get("paused").getAsBoolean());
         JsonObject first = crack.getAsJsonArray("observations").get(0).getAsJsonObject();
@@ -202,6 +205,58 @@ class SeedProfilesTest {
         profiles.forgetSeed(SERVER);
 
         assertEquals(CRACK, profiles.crack(SERVER));
+    }
+
+    private static final Pin PIN = new Pin("3f2a", "Village", 0x40A0F0, VanillaDimensions.NETHER, -268, 64, 349,
+        Optional.of(new Pin.FeatureRef("fortress", -268, 349)));
+
+    @Test
+    void pinsAreStoredInFormat3AsReadableJsonWithTheirWaypointsAndReadBack() throws IOException {
+        SeedProfiles.StoredPin stored = new SeedProfiles.StoredPin(PIN, Map.of("journeymap", "seedatlas_3f2a"));
+        new SeedProfiles(dir).saveSeed(SERVER, STORED);
+        new SeedProfiles(dir).savePins(SERVER, List.of(stored));
+
+        JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
+        assertEquals(3, json.get("format").getAsInt());
+        assertEquals(JsonParser.parseString("""
+            {"id": "3f2a", "name": "Village", "colour": "#40a0f0", "dimension": "minecraft:the_nether", "x": -268, "y": 64, "z": 349,
+             "feature": {"kind": "fortress", "x": -268, "z": 349}, "waypoints": {"journeymap": "seedatlas_3f2a"}}"""),
+            json.getAsJsonArray("pins").get(0));
+        assertEquals(List.of(stored), new SeedProfiles(dir).pins(SERVER));
+        assertEquals(Optional.of(STORED), new SeedProfiles(dir).seed(SERVER));
+        assertEquals(List.of(), new SeedProfiles(dir).pins(PlayedWorld.server("other.example.net")));
+    }
+
+    @Test
+    void pinFieldsAndPinEntriesOfALaterVersionSurviveARewrite() throws IOException {
+        SeedProfiles profiles = new SeedProfiles(dir);
+        profiles.savePins(SERVER, List.of(new SeedProfiles.StoredPin(PIN, Map.of())));
+        Path file = onlyFile();
+        JsonObject json = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        json.getAsJsonArray("pins").get(0).getAsJsonObject().addProperty("icon", "star");
+        json.getAsJsonArray("pins").add(JsonParser.parseString("{\"id\": \"later\", \"shape\": \"area\"}"));
+        Files.writeString(file, json.toString());
+
+        assertEquals(List.of(new SeedProfiles.StoredPin(PIN, Map.of())), profiles.pins(SERVER));
+        profiles.savePins(SERVER, List.of(new SeedProfiles.StoredPin(PIN.withName("Home"), Map.of())));
+
+        JsonObject rewritten = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        JsonObject first = rewritten.getAsJsonArray("pins").get(0).getAsJsonObject();
+        assertEquals("Home", first.get("name").getAsString());
+        assertEquals("star", first.get("icon").getAsString());
+        assertEquals(JsonParser.parseString("{\"id\": \"later\", \"shape\": \"area\"}"), rewritten.getAsJsonArray("pins").get(1));
+    }
+
+    @Test
+    void aFormat2ProfileHasNoPins() throws IOException {
+        new SeedProfiles(dir).saveCrack(SERVER, CRACK);
+        Path file = onlyFile();
+        JsonObject v2 = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        v2.addProperty("format", 2);
+        Files.writeString(file, v2.toString());
+
+        assertEquals(List.of(), new SeedProfiles(dir).pins(SERVER));
+        assertEquals(CRACK, new SeedProfiles(dir).crack(SERVER));
     }
 
     private Path onlyFile() throws IOException {

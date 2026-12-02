@@ -160,4 +160,21 @@ class SettingsTest {
 
         assertTrue(seen.isEmpty());
     }
+
+    @Test
+    void everyMapModReceivesPinsByDefault_andTurningOneOffIsWrittenUnderItsOwnCommentAndReadBack() throws IOException {
+        Path file = dir.resolve("seedatlas.properties");
+        SettingsStore store = new SettingsStore(file);
+        assertTrue(store.get().get(Settings.receivesPins("journeymap")));
+
+        store.update(s -> s.with(Settings.receivesPins("journeymap"), false));
+
+        String written = Files.readString(file);
+        assertTrue(written.contains("# Map Mods receiving new Pins as Waypoints"), written);
+        assertTrue(written.contains("export.journeymap.enabled=false"), written);
+        assertFalse(written.contains("Not used by this version"), written);
+        Settings reread = new SettingsStore(file).get();
+        assertFalse(reread.get(Settings.receivesPins("journeymap")));
+        assertTrue(reread.get(Settings.receivesPins("xaero")));
+    }
 }

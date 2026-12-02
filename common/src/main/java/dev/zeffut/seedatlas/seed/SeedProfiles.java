@@ -10,6 +10,7 @@ import com.google.gson.JsonParser;
 import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
+import dev.zeffut.seedatlas.pin.Pin;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -19,29 +20,41 @@ import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 
 /**
  * The Seed Profiles of every played world: one JSON file per world in the given directory (the game's
  * {@code config/seedatlas/profiles}). Only local files, never the network.
  *
- * <p>Format (versioned by {@code "format"}): {@code {"format": 2, "world": {"kind": "server", "id": "host:port"},
+ * <p>Format (versioned by {@code "format"}): {@code {"format": 3, "world": {"kind": "server", "id": "host:port"},
  * "seed": {"worldSeed": "-123", "source": "manual", "state": "confirmed"},
  * "crack": {"paused": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}],
  * "pillars": [85, 76, 103, 97, 79, 88, 100, 82, 91, 94]}}}. The World
  * Seed is a string so that tools reading the file with doubles do not round it. Format 2 added the optional
  * {@code "crack"} object (the Crack's structure Observations, so a Crack spans sessions); a format 1 file simply has
  * none. {@code "pillars"} (the End's pillar heights, spike by spike) is optional too, and skipped if this version cannot
- * read it. Fields this version does not know (Pins and Completed Features later, Feature Kinds of later Cracks) are
+ * read it. Format 3 added the optional {@code "pins"} list: {@code {"id": "<uuid>", "name": "Village", "colour": "#40a0f0",
+ * "dimension": "minecraft:overworld", "x": -268, "y": 64, "z": 349, "feature": {"kind": "village", "x": -268, "z": 349},
+ * "waypoints": {"journeymap": "<handle>"}}} ({@code "feature"} optional; {@code "waypoints"} maps a Waypoint exporter's
+ * id to the handle of the Waypoint it made from the Pin). A Pin's fields this version does not know stay on it, and
+ * entries it cannot read stay in the list, when the Pins are rewritten.
+ * Fields this version does not know (Completed Features later, Feature Kinds of later Cracks) are
  * kept or skipped, never an error: they are kept as they are when the file is rewritten. Writes go to a temporary
  * file then replace the profile atomically.
  */
 public final class SeedProfiles {
 
-    public static final int FORMAT = 2;
+    public static final int FORMAT = 3;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private final Path directory;
@@ -132,6 +145,97 @@ public final class SeedProfiles {
         });
         profile.add("crack", json);
         write(world, profile);
+    }
+
+    /**
+     * The Pins remembered for {@code world}, in the order they were made, each with the Waypoints exported from it
+     * (exporter id to handle). Entries this version cannot read (damaged, or written by a later version in another
+     * form) are skipped here and kept in the file by {@link #savePins}.
+     */
+    public synchronized List<StoredPin> pins(PlayedWorld world) {
+        return read(world).map(profile -> {
+            List<StoredPin> pins = new ArrayList<>();
+            if (profile.get("pins") instanceof JsonArray array) {
+                for (JsonElement element : array) {
+                    pin(element).ifPresent(pins::add);
+                }
+            }
+            return List.copyOf(pins);
+        }).orElse(List.of());
+    }
+
+    /**
+     * Remembers the Pins of {@code world}, keeping the rest of its profile: fields of a Pin this version does not know
+     * stay on that Pin, and entries it cannot read stay in the list.
+     */
+    public synchronized void savePins(PlayedWorld world, List<StoredPin> pins) {
+        JsonObject profile = read(world).orElseGet(JsonObject::new);
+        Map<String, JsonObject> previous = new HashMap<>();
+        List<JsonElement> unreadable = new ArrayList<>();
+        if (profile.get("pins") instanceof JsonArray array) {
+            for (JsonElement element : array) {
+                if (pin(element).isPresent()) {
+                    previous.put(element.getAsJsonObject().get("id").getAsString(), element.getAsJsonObject());
+                } else {
+                    unreadable.add(element);
+                }
+            }
+        }
+        JsonArray array = new JsonArray();
+        for (StoredPin stored : pins) {
+            Pin pin = stored.pin();
+            JsonObject json = previous.containsKey(pin.id()) ? previous.get(pin.id()).deepCopy() : new JsonObject();
+            json.addProperty("id", pin.id());
+            json.addProperty("name", pin.name());
+            json.addProperty("colour", String.format(Locale.ROOT, "#%06x", pin.colour()));
+            json.addProperty("dimension", pin.dimension().identifier().toString());
+            json.addProperty("x", pin.x());
+            json.addProperty("y", pin.y());
+            json.addProperty("z", pin.z());
+            pin.feature().ifPresentOrElse(feature -> {
+                JsonObject ref = new JsonObject();
+                ref.addProperty("kind", feature.kind());
+                ref.addProperty("x", feature.blockX());
+                ref.addProperty("z", feature.blockZ());
+                json.add("feature", ref);
+            }, () -> json.remove("feature"));
+            JsonObject waypoints = new JsonObject();
+            stored.waypoints().forEach(waypoints::addProperty);
+            json.add("waypoints", waypoints);
+            array.add(json);
+        }
+        unreadable.forEach(array::add);
+        profile.add("pins", array);
+        write(world, profile);
+    }
+
+    /** A Pin of this version, or none (a damaged entry, or one in a form of a later version). */
+    private static Optional<StoredPin> pin(JsonElement element) {
+        try {
+            JsonObject json = element.getAsJsonObject();
+            Optional<Pin.FeatureRef> feature = Optional.empty();
+            if (json.get("feature") instanceof JsonObject ref) {
+                feature = Optional.of(new Pin.FeatureRef(ref.get("kind").getAsString(), ref.get("x").getAsInt(), ref.get("z").getAsInt()));
+            }
+            String colour = json.get("colour").getAsString();
+            if (!colour.matches("#[0-9a-fA-F]{6}")) {
+                return Optional.empty();
+            }
+            Pin pin = new Pin(json.get("id").getAsString(), json.get("name").getAsString(), Integer.parseInt(colour.substring(1), 16),
+                ResourceKey.create(Registries.DIMENSION, Identifier.parse(json.get("dimension").getAsString())),
+                json.get("x").getAsInt(), json.get("y").getAsInt(), json.get("z").getAsInt(), feature);
+            Map<String, String> waypoints = new LinkedHashMap<>();
+            if (json.get("waypoints") instanceof JsonObject exported) {
+                exported.entrySet().forEach(entry -> {
+                    if (entry.getValue().isJsonPrimitive()) {
+                        waypoints.put(entry.getKey(), entry.getValue().getAsString());
+                    }
+                });
+            }
+            return Optional.of(new StoredPin(pin, waypoints));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
     }
 
     /** An Observation of this version, or none (a Feature Kind added later, a damaged entry). */
@@ -242,6 +346,13 @@ public final class SeedProfiles {
         /** Without the End's pillars. */
         public StoredCrack(List<StructureObservation> observations, boolean paused) {
             this(observations, paused, Optional.empty());
+        }
+    }
+
+    /** A Pin as remembered in a Seed Profile, with the Waypoints exported from it: exporter id to the exporter's handle. */
+    public record StoredPin(Pin pin, Map<String, String> waypoints) {
+        public StoredPin {
+            waypoints = Collections.unmodifiableMap(new LinkedHashMap<>(waypoints));
         }
     }
 
