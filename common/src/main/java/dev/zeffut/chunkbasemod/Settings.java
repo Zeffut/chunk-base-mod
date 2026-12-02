@@ -1,0 +1,224 @@
+package dev.zeffut.chunkbasemod;
+
+import dev.zeffut.chunkbasemod.map.BiomePalette;
+import dev.zeffut.chunkbasemod.map.Layer;
+import java.io.IOException;
+import java.io.Reader;
+import java.io.StringWriter;
+import java.io.UncheckedIOException;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * The player's settings, a value: {@link SettingsStore} reads and changes them, the Settings tab of the Seed Map
+ * shows them. Kept in a plain properties file in the game's config folder
+ * ({@code config/chunkbasemod/chunkbasemod.properties}) that can also be edited by hand: written with its defaults when
+ * missing, an unreadable value keeps its default, and keys this version does not know (written by a later version,
+ * or by the player) are kept as they are when the file is saved again.
+ *
+ * <p>Each setting is a {@link Setting} listed in {@link #KNOWN}; a new one (hide Completed, Map Mods receiving Pins...)
+ * is a new constant there plus its row in the Settings tab.
+ */
+public final class Settings {
+
+    public static final Setting<Boolean> CRACK_ENABLED = Setting.bool("crack.enabled", true,
+        "Record structures in multiplayer and crack the World Seed (true or false)");
+    public static final Setting<BiomePalette> BIOME_PALETTE = Setting.choice("map.palette", BiomePalette.IN_GAME,
+        "Colours of the biome Layer: in_game or classic", BiomePalette::byId, BiomePalette::id);
+    public static final Setting<Boolean> HIDE_COMPLETED = Setting.bool("map.hide_completed", false,
+        "Hide the Features marked Completed on the Seed Map, and skip them in nearest searches (true or false); shown dimmed otherwise");
+    private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
+    private static final String EXPORT_PREFIX = "export.";
+    private static final Map<String, Setting<Boolean>> RECEIVES_PINS = new ConcurrentHashMap<>();
+
+    /** Every setting this version knows, in the order they are written to the file. */
+    public static final List<Setting<?>> KNOWN = known();
+
+    public static final Settings DEFAULTS = new Settings(Map.of());
+
+    private static final String HEADER = "Chunk Base Mod settings, also changed in game in the Settings tab of the Seed Map.";
+
+    /** Text value of every known setting, and of the unknown keys read from the file. */
+    private final Map<String, String> values;
+
+    private Settings(Map<String, String> read) {
+        Map<String, String> all = new TreeMap<>(read);
+        for (Setting<?> setting : KNOWN) {
+            all.put(setting.key(), normalised(setting, read.get(setting.key())));
+        }
+        this.values = Collections.unmodifiableMap(all);
+    }
+
+    private static <T> String normalised(Setting<T> setting, String text) {
+        return setting.format(setting.parse(text));
+    }
+
+    /** Reads {@code file}, writing it with the defaults if it is missing. */
+    public static Settings load(Path file) {
+        if (!Files.isRegularFile(file)) {
+            DEFAULTS.save(file);
+            return DEFAULTS;
+        }
+        Properties properties = new Properties();
+        try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+            properties.load(reader);
+        } catch (IOException | IllegalArgumentException e) {
+            Constants.LOG.warn("Ignoring unreadable settings {}", file, e);
+            return DEFAULTS;
+        }
+        Map<String, String> read = new LinkedHashMap<>();
+        properties.stringPropertyNames().forEach(key -> read.put(key, properties.getProperty(key)));
+        return new Settings(read);
+    }
+
+    /** Writes every setting, with a comment for each known one, then the unknown keys as they were read. */
+    public void save(Path file) {
+        StringBuilder text = new StringBuilder("# ").append(HEADER).append('\n');
+        for (Setting<?> setting : KNOWN) {
+            text.append('\n').append("# ").append(setting.comment()).append('\n')
+                .append(line(setting.key(), values.get(setting.key())));
+        }
+        List<String> unknown = new ArrayList<>(values.keySet());
+        KNOWN.forEach(setting -> unknown.remove(setting.key()));
+        List<String> export = unknown.stream().filter(key -> key.startsWith(EXPORT_PREFIX) && key.endsWith(".enabled")).toList();
+        if (!export.isEmpty()) {
+            text.append('\n').append("# Map Mods receiving new Pins as Waypoints (true or false), one line per Map Mod").append('\n');
+            export.forEach(key -> text.append(line(key, values.get(key))));
+            unknown.removeAll(export);
+        }
+        if (!unknown.isEmpty()) {
+            text.append('\n').append("# Not used by this version of Chunk Base Mod, kept as they were").append('\n');
+            unknown.forEach(key -> text.append(line(key, values.get(key))));
+        }
+        try {
+            Files.createDirectories(file.getParent());
+            try (Writer writer = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+                writer.write(text.toString());
+            }
+        } catch (IOException e) {
+            Constants.LOG.error("Could not save settings {}", file, e);
+        }
+    }
+
+    /** {@code key=value} with the escapes of the properties format. */
+    private static String line(String key, String value) {
+        Properties single = new Properties();
+        single.setProperty(key, value);
+        StringWriter out = new StringWriter();
+        try {
+            single.store(out, null);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        StringBuilder line = new StringBuilder();
+        out.toString().lines().filter(l -> !l.startsWith("#")).forEach(l -> line.append(l).append('\n'));
+        return line.toString();
+    }
+
+    /** The value of a setting (its default if the file had none or an unreadable one). */
+    public <T> T get(Setting<T> setting) {
+        return setting.parse(values.get(setting.key()));
+    }
+
+    /** These settings with {@code setting} changed to {@code value}. */
+    public <T> Settings with(Setting<T> setting, T value) {
+        Map<String, String> changed = new TreeMap<>(values);
+        changed.put(setting.key(), setting.format(value));
+        return new Settings(changed);
+    }
+
+    /** Whether the built-in Crack records structures and computes in multiplayer. */
+    public boolean crackEnabled() {
+        return get(CRACK_ENABLED);
+    }
+
+    public Settings withCrackEnabled(boolean enabled) {
+        return with(CRACK_ENABLED, enabled);
+    }
+
+    /** The colours of the biome Layer. */
+    public BiomePalette palette() {
+        return get(BIOME_PALETTE);
+    }
+
+    public Settings withPalette(BiomePalette palette) {
+        return with(BIOME_PALETTE, palette);
+    }
+
+    /** Whether the Features marked Completed are left off the Seed Map (and out of nearest searches). */
+    public boolean hideCompleted() {
+        return get(HIDE_COMPLETED);
+    }
+
+    public Settings withHideCompleted(boolean hide) {
+        return with(HIDE_COMPLETED, hide);
+    }
+
+    /**
+     * The setting {@code export.<exporterId>.enabled}: whether the Map Mod of that Waypoint exporter receives new Pins
+     * (on by default). Made on demand, since exporters are registered at run time (only for the Map Mods installed);
+     * kept in the file even while that Map Mod is not installed.
+     */
+    public static Setting<Boolean> receivesPins(String exporterId) {
+        return RECEIVES_PINS.computeIfAbsent(exporterId, id -> Setting.bool(EXPORT_PREFIX + id + ".enabled", true,
+            "Export new Pins as Waypoints of the Map Mod " + id + " (true or false)"));
+    }
+
+    /** The setting saying whether {@code layer} is shown when the Seed Map opens. */
+    public static Setting<Boolean> shownByDefaultSetting(Layer layer) {
+        return LAYER_DEFAULTS.get(layer);
+    }
+
+    /** Whether {@code layer} is shown when the Seed Map opens. */
+    public boolean shownByDefault(Layer layer) {
+        return get(shownByDefaultSetting(layer));
+    }
+
+    public Settings withShownByDefault(Layer layer, boolean shown) {
+        return with(shownByDefaultSetting(layer), shown);
+    }
+
+    private static Map<Layer, Setting<Boolean>> layerDefaults() {
+        Map<Layer, Setting<Boolean>> settings = new EnumMap<>(Layer.class);
+        for (Layer layer : Layer.values()) {
+            settings.put(layer, Setting.bool("layer." + layer.id() + ".default", layer.shownByDefault(),
+                "Show the " + layer.id() + " Layer when the Seed Map opens (true or false)"));
+        }
+        return Collections.unmodifiableMap(settings);
+    }
+
+    private static List<Setting<?>> known() {
+        List<Setting<?>> known = new ArrayList<>();
+        known.add(CRACK_ENABLED);
+        known.add(BIOME_PALETTE);
+        known.add(HIDE_COMPLETED);
+        known.addAll(LAYER_DEFAULTS.values());
+        return List.copyOf(known);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof Settings settings && values.equals(settings.values);
+    }
+
+    @Override
+    public int hashCode() {
+        return values.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "Settings" + values;
+    }
+}

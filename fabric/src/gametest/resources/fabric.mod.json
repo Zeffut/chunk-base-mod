@@ -1,46 +1,46 @@
 {
     "schemaVersion": 1,
-    "id": "seedatlas-gametest",
+    "id": "chunkbasemod-gametest",
     "version": "1.0.0",
-    "name": "Seed Atlas GameTests",
+    "name": "Chunk Base Mod GameTests",
     "environment": "*",
     "entrypoints": {
         "fabric-gametest": [
-            "dev.zeffut.seedatlas.fabric.gametest.SmokeGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.WorldModelKnownAnswerGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.FeaturesKnownAnswerGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.StrongholdsKnownAnswerGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.WorldSpawnKnownAnswerGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.NetherEndKnownAnswerGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.FeatureViewTimingGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.NearestFeatureTimingGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CrackKnownAnswerGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.StructureFindersGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.EndPillarsFinderGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.prototype.WorldgenPrototypeGameTest"
+            "dev.zeffut.chunkbasemod.fabric.gametest.SmokeGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.WorldModelKnownAnswerGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.FeaturesKnownAnswerGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.StrongholdsKnownAnswerGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.WorldSpawnKnownAnswerGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.NetherEndKnownAnswerGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.FeatureViewTimingGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.NearestFeatureTimingGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.CrackKnownAnswerGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.StructureFindersGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.EndPillarsFinderGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.prototype.WorldgenPrototypeGameTest"
         ],
         "fabric-client-gametest": [
-            "dev.zeffut.seedatlas.fabric.gametest.SeedMapScreenClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.StrongholdsSpawnSlimeClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.NetherEndClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.MapToolsClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.SettingsClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.MultiplayerSeedClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CrackClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CrackPillarsClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CrackSpoofedHashedSeedClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.CompletedFeaturesClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.JourneyMapClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.ObservedFeaturesClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.SeedEntryClientGameTest",
-            "dev.zeffut.seedatlas.fabric.gametest.PinsClientGameTest"
+            "dev.zeffut.chunkbasemod.fabric.gametest.SeedMapScreenClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.StrongholdsSpawnSlimeClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.NetherEndClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.MapToolsClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.SettingsClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.MultiplayerSeedClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.CrackClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.CrackPillarsClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.CrackSpoofedHashedSeedClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.CompletedFeaturesClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.JourneyMapClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.ObservedFeaturesClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.SeedEntryClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.PinsClientGameTest"
         ],
         "journeymap": [
-            "dev.zeffut.seedatlas.fabric.gametest.journeymap.JourneyMapProbe"
+            "dev.zeffut.chunkbasemod.fabric.gametest.journeymap.JourneyMapProbe"
         ]
     },
     "mixins": [
-        "seedatlas-gametest.mixins.json"
+        "chunkbasemod-gametest.mixins.json"
     ],
     "depends": {
         "fabric-gametest-api-v1": "*"

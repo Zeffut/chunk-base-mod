@@ -112,7 +112,7 @@ tasks.matching { it.name == 'runClient' }.configureEach {
 }
 
 // Mod Menu's update checker would call Modrinth during the client GameTests: turn it off in their run folder.
-// JourneyMap joins the client GameTests, unless `-PwithoutJourneyMap` (to check that Seed Atlas works without it).
+// JourneyMap joins the client GameTests, unless `-PwithoutJourneyMap` (to check that Chunk Base Mod works without it).
 tasks.matching { it.name == 'runClientGameTest' }.configureEach {
     if (!project.hasProperty('withoutJourneyMap')) {
         classpath(configurations.journeyMapRuntime)
@@ -163,7 +163,7 @@ sourceSets.configureEach {
 
 // Server GameTests start from a fresh world: tests build structures at their true coordinates, and a kept world piles
 // them up run after run (jungle pyramids settle on the previous run's, until above the finders' search height).
-// `-PgametestFilter=<test id pattern>` runs only the matching tests (e.g. `seedatlas-gametest:structure_*`).
+// `-PgametestFilter=<test id pattern>` runs only the matching tests (e.g. `chunkbasemod-gametest:structure_*`).
 tasks.matching { it.name == 'runGameTest' }.configureEach {
     doFirst {
         delete(file('build/run/gameTest/world'))
@@ -179,7 +179,7 @@ tasks.matching { it.name == 'runGameTest' }.configureEach {
 }
 
 // Xaero's Minimap and World Map, added (fabric.addMods) to one client GameTest run of their own, so the other client
-// GameTests keep proving that Seed Atlas works without them.
+// GameTests keep proving that Chunk Base Mod works without them.
 configurations {
     xaeroGametestMods {
         canBeConsumed = false
@@ -194,7 +194,7 @@ dependencies {
 // A mod made of a fabric.mod.json alone, whose only client GameTest entrypoint is XaeroClientGameTest (in `gametest`).
 def xaeroGametestMod = tasks.register('xaeroGametestModJar', Jar) {
     from('src/gametestXaero')
-    archiveFileName = 'seedatlas-gametest-xaero.jar'
+    archiveFileName = 'chunkbasemod-gametest-xaero.jar'
     destinationDirectory = layout.buildDirectory.dir('xaeroGametest')
 }
 loom.runs {
@@ -203,7 +203,7 @@ loom.runs {
         setConfigName("Fabric Client GameTest with Xaero's")
         ideConfigGenerated(false)
         runDir('build/run/xaeroClientGameTest')
-        property('fabric.client.gametest.modid', 'seedatlas-gametest-xaero')
+        property('fabric.client.gametest.modid', 'chunkbasemod-gametest-xaero')
     }
 }
 tasks.matching { it.name == 'runXaeroClientGameTest' }.configureEach { task ->

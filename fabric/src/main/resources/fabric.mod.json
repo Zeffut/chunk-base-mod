@@ -11,17 +11,17 @@
     "environment": "client",
     "entrypoints": {
         "client": [
-            "dev.zeffut.seedatlas.fabric.SeedAtlasFabricClient"
+            "dev.zeffut.chunkbasemod.fabric.ChunkBaseModFabricClient"
         ],
         "modmenu": [
-            "dev.zeffut.seedatlas.fabric.compat.ModMenuIntegration"
+            "dev.zeffut.chunkbasemod.fabric.compat.ModMenuIntegration"
         ],
         "journeymap": [
-            "dev.zeffut.seedatlas.fabric.compat.journeymap.SeedAtlasJourneyMapPlugin"
+            "dev.zeffut.chunkbasemod.fabric.compat.journeymap.ChunkBaseModJourneyMapPlugin"
         ]
     },
     "mixins": [
-        "seedatlas.mixins.json"
+        "chunkbasemod.mixins.json"
     ],
     "depends": {
         "fabricloader": ">=${fabric_loader_version}",
