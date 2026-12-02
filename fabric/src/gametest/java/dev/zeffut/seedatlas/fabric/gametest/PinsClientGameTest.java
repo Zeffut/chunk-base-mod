@@ -94,6 +94,9 @@ public class PinsClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        // This run has no Map Mod: Xaero's adapter is not registered (XaeroClientGameTest covers it, in its own run).
+        assertThat(context.computeOnClient(mc -> SeedSession.waypointExport().registered().stream()
+            .noneMatch(exporter -> exporter.id().equals("xaero"))), "no Xaero's adapter without Xaero's Minimap");
         FakeMapMod mapMod = new FakeMapMod();
         context.runOnClient(mc -> SeedSession.waypointExport().register(mapMod));
         TestWorldSave save;

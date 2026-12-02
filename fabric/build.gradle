@@ -67,6 +67,8 @@ dependencies {
     // Mod Menu on the GameTest runtime only (the `gametest` source set exists once fabricApi is configured), to check
     // that its configuration button opens the Settings tab. The GameTest mod also compiles against it.
     gametestImplementation("com.terraformersmc:modmenu:${modmenu_version}")
+    // The Xaero's client GameTest compiles against Xaero's Minimap; its jars reach only the `runXaeroClientGameTest` run.
+    gametestCompileOnly("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
 }
 
 // Clients started by Gradle (dev client, client GameTests) are muted: master volume 0 in their options.txt.
@@ -139,5 +141,49 @@ tasks.matching { it.name == 'runGameTest' }.configureEach {
     jvmArgs('-XX:-UseThreadPriorities')
     if (project.hasProperty('gametestFilter')) {
         systemProperty('fabric-api.gametest.filter', project.property('gametestFilter'))
+    }
+}
+
+// Xaero's Minimap and World Map, added (fabric.addMods) to one client GameTest run of their own, so the other client
+// GameTests keep proving that Seed Atlas works without them.
+configurations {
+    xaeroGametestMods {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+dependencies {
+    // https://api.modrinth.com/maven/maven/modrinth/xaeros-world-map/maven-metadata.xml
+    xaeroGametestMods("maven.modrinth:xaeros-minimap:${xaeros_minimap_version}")
+    xaeroGametestMods("maven.modrinth:xaeros-world-map:${xaeros_world_map_version}")
+}
+// A mod made of a fabric.mod.json alone, whose only client GameTest entrypoint is XaeroClientGameTest (in `gametest`).
+def xaeroGametestMod = tasks.register('xaeroGametestModJar', Jar) {
+    from('src/gametestXaero')
+    archiveFileName = 'seedatlas-gametest-xaero.jar'
+    destinationDirectory = layout.buildDirectory.dir('xaeroGametest')
+}
+loom.runs {
+    xaeroClientGameTest {
+        inherit(loom.runs.clientGameTest)
+        setConfigName("Fabric Client GameTest with Xaero's")
+        ideConfigGenerated(false)
+        runDir('build/run/xaeroClientGameTest')
+        property('fabric.client.gametest.modid', 'seedatlas-gametest-xaero')
+    }
+}
+tasks.matching { it.name == 'runXaeroClientGameTest' }.configureEach { task ->
+    task.dependsOn(xaeroGametestMod)
+    def mods = configurations.xaeroGametestMods
+    task.inputs.files(mods)
+    task.doFirst {
+        def jars = mods.files + xaeroGametestMod.get().archiveFile.get().asFile
+        task.systemProperty('fabric.addMods', jars.collect { it.absolutePath }.join(File.pathSeparator))
+        muteGameSound(file('build/run/xaeroClientGameTest/options.txt'))
+        def config = file('build/run/xaeroClientGameTest/config/modmenu.json')
+        if (!config.exists()) {
+            config.parentFile.mkdirs()
+            config.text = '{ "update_checker": false }'
+        }
     }
 }

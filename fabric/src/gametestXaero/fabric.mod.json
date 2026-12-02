@@ -1,0 +1,18 @@
+{
+    "schemaVersion": 1,
+    "id": "seedatlas-gametest-xaero",
+    "version": "1.0.0",
+    "name": "Seed Atlas GameTests with Xaero's",
+    "description": "Only the client GameTest of the Xaero's Minimap adapter; its class lives in the gametest source set.",
+    "environment": "*",
+    "entrypoints": {
+        "fabric-client-gametest": [
+            "dev.zeffut.seedatlas.fabric.gametest.XaeroClientGameTest"
+        ]
+    },
+    "depends": {
+        "seedatlas-gametest": "*",
+        "xaerominimap": "*",
+        "xaeroworldmap": "*"
+    }
+}
