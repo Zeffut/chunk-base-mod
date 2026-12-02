@@ -534,7 +534,7 @@ public final class SeedMapScreen extends Screen {
         if (tab == Tab.SETTINGS) {
             settingsTab.init(new SettingsTab.Context(minecraft, settings(), this), width, height, 26, this::addRenderableWidget);
         } else if (map != null) {
-            sidebar.init(minecraft, sidebarTarget, Layer.in(dimension), width, height, this::addRenderableWidget, this::rebuildWidgets);
+            sidebar.init(minecraft, sidebarTarget, Layer.in(dimension), Layer.featureKindsIn(dimension), width, height, this::addRenderableWidget, this::rebuildWidgets);
             int x = 2;
             for (ResourceKey<Level> target : DIMENSIONS) {
                 Component name = dimensionName(target);

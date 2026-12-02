@@ -18,7 +18,9 @@ import net.minecraft.network.chat.Component;
 /**
  * The Layer sidebar of the Map tab, on the right under the tabs: one row per Layer of the dimension shown (the biomes,
  * then in the Overworld the slime chunks, the world spawn and each Feature Kind with its icon) that shows or hides it
- * for the session, with "All" and "None" for every Layer of the dimension but the biomes and a button folding the sidebar away. The Settings tab sets which Layers are on when the map opens; this changes only
+ * for the session, with "All" and "None" for the Feature Kinds of the dimension ({@link Layer#featureKindsIn}: the
+ * biomes, the slime chunks and the world spawn keep their state) and a button folding the sidebar away. The Settings
+ * tab sets which Layers are on when the map opens; this changes only
  * the open map. Rows are widgets (Tab and Enter work, the narrator reads "Villages: ON"); the list scrolls with the
  * mouse wheel when taller than the screen.
  */
@@ -48,14 +50,17 @@ final class LayerSidebar {
     }
 
     private final List<LayerToggle> toggles = new ArrayList<>();
-    private List<Layer> layers = List.of();
+    private List<Layer> featureKinds = List.of();
     private int left, bottom, screenHeight, scroll;
 
-    /** Builds the sidebar's widgets for a screen of this size and adds them with {@code add}. */
-    void init(Minecraft minecraft, Target target, List<Layer> layers, int screenWidth, int screenHeight, Consumer<AbstractWidget> add,
+    /**
+     * Builds the sidebar's widgets for a screen of this size and adds them with {@code add}: one row per Layer of
+     * {@code layers}, "All" and "None" acting on {@code featureKinds}.
+     */
+    void init(Minecraft minecraft, Target target, List<Layer> layers, List<Layer> featureKinds, int screenWidth, int screenHeight, Consumer<AbstractWidget> add,
               Runnable relayout) {
         toggles.clear();
-        this.layers = layers;
+        this.featureKinds = featureKinds;
         this.screenHeight = screenHeight;
         if (!open) {
             int width = 60;
@@ -95,10 +100,8 @@ final class LayerSidebar {
     }
 
     private void setAll(Target target, boolean shown) {
-        for (Layer layer : layers) {
-            if (layer != Layer.BIOMES) {
-                target.setShown(layer, shown);
-            }
+        for (Layer layer : featureKinds) {
+            target.setShown(layer, shown);
         }
     }
 

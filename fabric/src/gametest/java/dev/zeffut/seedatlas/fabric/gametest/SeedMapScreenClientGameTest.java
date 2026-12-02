@@ -11,6 +11,7 @@ import dev.zeffut.seedatlas.world.FeatureKind;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
@@ -102,9 +103,13 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
      * one row brings back that kind alone, "All" brings every kind back. Icons are visible on the map.
      */
     private static void toggleFeatureLayersInTheSidebar(ClientGameTestContext context) {
+        // Story 18: All and None act on the Feature Kinds only; the other Layers keep their state, whichever it is.
+        List<Layer> notFeatureKinds = List.of(Layer.BIOMES, Layer.SLIME_CHUNKS, Layer.WORLD_SPAWN);
+        List<Boolean> before = context.computeOnClient(mc -> notFeatureKinds.stream().map(screen(mc)::shows).toList());
         SettingsClientGameTest.clickWidget(context, "seedatlas.sidebar.none");
         context.waitFor(mc -> screen(mc).featureView() == null && !screen(mc).shows(Layer.VILLAGE));
-        assertThat(context.computeOnClient(mc -> screen(mc).shows(Layer.BIOMES)), "None leaves the biomes alone");
+        List<Boolean> afterNone = context.computeOnClient(mc -> notFeatureKinds.stream().map(screen(mc)::shows).toList());
+        assertThat(afterNone.equals(before), "None leaves the biomes, slime chunks and world spawn alone: " + before + " -> " + afterNone);
         BufferedImage none = mapArea(context, read(context.takeScreenshot("seed_map_features_none")));
 
         SettingsClientGameTest.clickWidget(context, "seedatlas.layer.mineshaft");
@@ -114,6 +119,10 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
 
         SettingsClientGameTest.clickWidget(context, "seedatlas.sidebar.all");
         context.waitFor(mc -> view(mc) != null && view(mc).settled(), 2400);
+        List<Boolean> afterAll = context.computeOnClient(mc -> notFeatureKinds.stream().map(screen(mc)::shows).toList());
+        assertThat(afterAll.equals(before), "All leaves the biomes, slime chunks and world spawn alone: " + before + " -> " + afterAll);
+        assertThat(context.computeOnClient(mc -> Layer.featureKindsIn(screen(mc).dimension()).stream().allMatch(screen(mc)::shows)),
+            "All shows every Feature Kind");
         context.getInput().setCursorPos(0, 0);
         context.waitTicks(5);
         Path shot = context.takeScreenshot("seed_map_features");

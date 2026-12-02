@@ -70,6 +70,14 @@ public enum Layer {
         return Arrays.stream(values()).filter(layer -> layer.isIn(dimension)).toList();
     }
 
+    /**
+     * The Layers of the Feature Kinds of {@code dimension}, in sidebar order: what the sidebar's "All" and "None" act
+     * on (story 18). The biomes, the slime chunks and the world spawn are not Feature Kinds and keep their state.
+     */
+    public static List<Layer> featureKindsIn(ResourceKey<Level> dimension) {
+        return in(dimension).stream().filter(layer -> layer.featureKind != null).toList();
+    }
+
     /** True if this Layer has something to draw on the Seed Map of {@code dimension}. */
     public boolean isIn(ResourceKey<Level> dimension) {
         if (featureKind != null) {

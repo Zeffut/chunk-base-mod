@@ -65,4 +65,16 @@ class LayerTest {
             assertTrue(layer.shownByDefault(), layer.id());
         }
     }
+
+    @Test
+    void selectAllActsOnTheFeatureKindsOfTheDimensionOnly() {
+        List<Layer> overworld = Layer.featureKindsIn(Level.OVERWORLD);
+
+        assertFalse(overworld.contains(Layer.BIOMES) || overworld.contains(Layer.SLIME_CHUNKS) || overworld.contains(Layer.WORLD_SPAWN),
+            "not Feature Kinds: " + overworld);
+        assertTrue(overworld.containsAll(List.of(Layer.STRONGHOLD, Layer.VILLAGE, Layer.MINESHAFT, Layer.TRIAL_CHAMBERS)));
+        assertFalse(overworld.contains(Layer.FORTRESS));
+        assertEquals(List.of(Layer.FORTRESS, Layer.BASTION_REMNANT, Layer.NETHER_RUINED_PORTAL), Layer.featureKindsIn(Level.NETHER));
+        assertEquals(List.of(Layer.END_CITY), Layer.featureKindsIn(Level.END));
+    }
 }
