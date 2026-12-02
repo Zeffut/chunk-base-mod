@@ -14,6 +14,9 @@ neoForge {
 }
 
 dependencies {
+    // SeedFinding libraries for the Crack (ADR-0006), at SeedcrackerX's commits; shipped Jar-in-Jar by the loaders.
+    ['mc_math', 'mc_seed', 'mc_core', 'mc_feature'].each { implementation(project(":seedfinding:${it}")) }
+
     testImplementation(platform("org.junit:junit-bom:${junit_version}"))
     testImplementation('org.junit.jupiter:junit-jupiter')
     testRuntimeOnly('org.junit.platform:junit-platform-launcher')

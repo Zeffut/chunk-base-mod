@@ -1,0 +1,9 @@
+// SeedFinding mc_noise (MIT), commit used by SeedcrackerX. See ../seedfinding-lib.gradle.
+ext.seedfinding = [
+    repo        : 'mc_noise_java',
+    commit      : 'dbab3996ea3abff5dd420db53c31d5498afd2fe5',
+    sourceSha256: '0b58c681ba6591452ff225d829d99e800e910d1fbec8d6773f942c18e82e9e38',
+    deps        : ['mc_math', 'mc_seed', 'mc_core'],
+    license     : 'LICENSE.md',
+]
+apply from: '../seedfinding-lib.gradle'

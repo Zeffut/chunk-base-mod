@@ -7,6 +7,12 @@ dependencies {
     minecraft("com.mojang:minecraft:${minecraft_version}")
     implementation("net.fabricmc:fabric-loader:${fabric_loader_version}")
     implementation("net.fabricmc.fabric-api:fabric-api:${fabric_version}")
+
+    // SeedFinding libraries used by the Crack in common (ADR-0006), nested in the mod jar (Jar-in-Jar).
+    ['mc_math', 'mc_seed', 'mc_core', 'mc_feature'].each {
+        implementation(project(":seedfinding:${it}"))
+        include(project(":seedfinding:${it}"))
+    }
 }
 
 fabricApi {

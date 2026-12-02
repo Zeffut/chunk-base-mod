@@ -1,0 +1,9 @@
+// SeedFinding mc_terrain (MIT), commit used by SeedcrackerX. See ../seedfinding-lib.gradle.
+ext.seedfinding = [
+    repo        : 'mc_terrain_java',
+    commit      : 'a03e440ec5b282e399382f2cc5ad0db91b438d2e',
+    sourceSha256: '11a78461467b242d6b065a467df3074e978c05d4f377e260460b37fa8c8a991f',
+    deps        : ['mc_math', 'mc_seed', 'mc_core', 'mc_noise', 'mc_biome'],
+    license     : 'LICENSE.md',
+]
+apply from: '../seedfinding-lib.gradle'

@@ -1,0 +1,9 @@
+// SeedFinding mc_biome (MIT), commit used by SeedcrackerX. See ../seedfinding-lib.gradle.
+ext.seedfinding = [
+    repo        : 'mc_biome_java',
+    commit      : '17af8cb1110fdc983b7cb2b887d1fb2060e23ee3',
+    sourceSha256: 'd88fef963573c7c27e98fd210e7c4638417abe503e6e884559ccf1e7837bf888',
+    deps        : ['mc_math', 'mc_seed', 'mc_core', 'mc_noise'],
+    license     : 'LICENSE.md',
+]
+apply from: '../seedfinding-lib.gradle'

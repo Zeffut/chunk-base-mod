@@ -1,0 +1,9 @@
+// SeedFinding mc_feature (MIT), commit used by SeedcrackerX. See ../seedfinding-lib.gradle.
+ext.seedfinding = [
+    repo        : 'mc_feature_java',
+    commit      : '755d3611ac1c499c28289ccca5b738af6a5859b7',
+    sourceSha256: '72bc48f3f1279ad3100b650b7086728e7c3d8e4f8af8ca11f3f25d1ba7ff496f',
+    deps        : ['mc_math', 'mc_seed', 'mc_core', 'mc_noise', 'mc_biome', 'mc_terrain'],
+    license     : 'LICENSE.md',
+]
+apply from: '../seedfinding-lib.gradle'

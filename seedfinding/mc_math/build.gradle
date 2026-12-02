@@ -1,0 +1,9 @@
+// SeedFinding mc_math (MIT), commit used by SeedcrackerX. See ../seedfinding-lib.gradle.
+ext.seedfinding = [
+    repo        : 'mc_math_java',
+    commit      : '851e9d0577dfdca50154e98f1d334bd31c641326',
+    sourceSha256: 'fc8b31be6ebc0e57201bd3111ebc3ce29957683ad12364a62d36b6ee2d4533e9',
+    deps        : [],
+    license     : 'LICENSE.md',
+]
+apply from: '../seedfinding-lib.gradle'

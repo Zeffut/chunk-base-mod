@@ -1,0 +1,94 @@
+// Builds one SeedFinding library (MIT, https://github.com/SeedFinding) from its sources at the commit SeedcrackerX
+// uses (ADR-0006). The maven repository the commits are published to (maven.seedfinding.com) is not reliably
+// reachable, so the sources are fetched from GitHub at that exact commit and checked against a pinned content hash
+// before compiling. Each subproject sets `ext.seedfinding` (repo, commit, sourceSha256, deps) then applies this.
+
+import java.security.MessageDigest
+
+apply plugin: 'java-library'
+
+def lib = project.ext.seedfinding
+group = 'com.seedfinding'
+version = lib.commit
+base.archivesName = project.name
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(java_version)
+}
+
+def archive = layout.buildDirectory.file("seedfinding/${lib.repo}-${lib.commit}.tar.gz")
+def sources = layout.buildDirectory.dir("seedfinding/${lib.repo}-${lib.commit}")
+
+/** SHA-256 over the sorted relative paths and SHA-256 of every Java source: independent of archive compression. */
+static String sourceHash(File root) {
+    MessageDigest all = MessageDigest.getInstance('SHA-256')
+    def files = []
+    root.eachFileRecurse(groovy.io.FileType.FILES) { if (it.name.endsWith('.java')) files << it }
+    files.collect { [root.toPath().relativize(it.toPath()).toString().replace('\\', '/'), it] }
+        .sort { it[0] }
+        .each { path, file ->
+            all.update(path.getBytes('UTF-8'))
+            all.update((byte) 0)
+            all.update(MessageDigest.getInstance('SHA-256').digest(file.bytes))
+        }
+    return all.digest().encodeHex().toString()
+}
+
+def download = tasks.register('downloadSeedfindingSources') {
+    def url = "https://codeload.github.com/SeedFinding/${lib.repo}/tar.gz/${lib.commit}"
+    inputs.property('url', url)
+    outputs.file(archive)
+    doLast {
+        def target = archive.get().asFile
+        target.parentFile.mkdirs()
+        new URI(url).toURL().withInputStream { input -> target.withOutputStream { it << input } }
+    }
+}
+
+def extract = tasks.register('extractSeedfindingSources') {
+    dependsOn(download)
+    inputs.file(archive)
+    inputs.property('sourceSha256', lib.sourceSha256)
+    outputs.dir(sources)
+    doLast {
+        def target = sources.get().asFile
+        project.delete(target)
+        project.copy {
+            from(project.tarTree(archive.get().asFile))
+            into(target)
+            includeEmptyDirs = false
+            eachFile { it.relativePath = new RelativePath(true, it.relativePath.segments.drop(1) as String[]) }
+        }
+        def actual = sourceHash(new File(target, 'src/main/java'))
+        if (actual != lib.sourceSha256) {
+            throw new GradleException("${lib.repo}@${lib.commit}: source hash ${actual} differs from the pinned ${lib.sourceSha256}")
+        }
+    }
+}
+
+sourceSets.main.java.srcDir(extract.map { new File(sources.get().asFile, 'src/main/java') })
+
+dependencies {
+    // Only the libraries' own annotations; they declare nothing else at compile time.
+    compileOnly('org.jetbrains:annotations:26.0.2')
+    // Inter-library dependencies stay compile-only (SeedcrackerX uses them with transitive = false): consumers
+    // declare the libraries they ship.
+    lib.deps.each { compileOnly(project(":seedfinding:${it}")) }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 8
+    options.encoding = 'UTF-8'
+    options.compilerArgs += ['-nowarn', '-Xlint:none', '-Xlint:-options']
+}
+
+tasks.named('jar', Jar) {
+    dependsOn(extract)
+    from(sources.map { new File(it.asFile, lib.license ?: 'LICENSE.md') }) {
+        rename { "LICENSE_${project.name}" }
+    }
+}
