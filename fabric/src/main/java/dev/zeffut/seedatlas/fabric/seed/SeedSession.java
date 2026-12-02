@@ -49,6 +49,8 @@ public final class SeedSession {
     private static volatile @Nullable SeedResolution current;
     private static volatile @Nullable CrackSession crack;
     private static volatile OptionalLong lastHashedSeed = OptionalLong.empty();
+    /** Whether structures were wanted at the last tick: chunks received while they were not get scanned on the change. */
+    private static boolean scanning;
     /** The status last told to the player in chat, to announce only real changes. */
     private static SeedStatus announced = SeedStatus.UNKNOWN;
 
@@ -113,6 +115,7 @@ public final class SeedSession {
             seeds -> resolution.propose(SeedSource.CRACK, seeds), VERIFIER);
         lastHashedSeed.ifPresent(session::hashedSeed);
         STRUCTURES.clear();
+        scanning = false;
         crack = session;
     }
 
@@ -206,6 +209,12 @@ public final class SeedSession {
             } else if (resolution.settled()) {
                 session.activate(true);
             }
+            // The chunks around the player arrive before the remembered seed is verified: scan them once it is not.
+            boolean wanted = wantsStructures(session);
+            if (wanted && !scanning) {
+                rescanLoadedChunks(minecraft);
+            }
+            scanning = wanted;
             for (CrackSession.Milestone milestone : session.takeMilestones()) {
                 if (minecraft.player != null) {
                     minecraft.player.sendSystemMessage(Component.translatable("seedatlas.announce",
