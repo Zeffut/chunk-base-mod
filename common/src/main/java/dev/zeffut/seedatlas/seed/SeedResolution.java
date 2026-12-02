@@ -32,8 +32,10 @@ import net.minecraft.world.level.biome.BiomeManager;
  * </table>
  *
  * <p>The state is recomputed from all inputs at every change, so a Rejected seed may become a Candidate once enough
- * biomes are seen. Every seed that is not Rejected is remembered in the world's Seed Profile, and the remembered
- * seed is the starting Seed Candidate of the next session (verified again).
+ * biomes are seen. Only a Confirmed seed is remembered in the world's Seed Profile (ADR-0003: verified before it is
+ * recorded); a Candidate lives in this session only. The remembered seed is the starting Seed Candidate of the next
+ * session, verified again and never trusted as it was stored (a Candidate stored by an earlier version included); it
+ * stays remembered if it is no longer Confirmed, until {@link #forget()}.
  *
  * <p>Inputs are accepted from any thread and return at once; verification (which may build a World Model, tens of
  * ms) and profile writes run on the {@code verifier} executor.

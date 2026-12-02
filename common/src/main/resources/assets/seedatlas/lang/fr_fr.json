@@ -27,7 +27,7 @@
   "seedatlas.reason.biomes_mismatch": "Les biomes autour de vous ne sont pas ceux qu'elle génère.",
   "seedatlas.reason.hashed_seed_spoofed": "Les biomes concordent mais pas la Hashed Seed du serveur : il masque peut-être sa seed, les structures peuvent être fausses.",
   "seedatlas.reason.worldgen_not_vanilla": "Elle correspond à la Hashed Seed du serveur mais pas à ses biomes : la génération du serveur n'est pas vanilla.",
-  "seedatlas.command.seed_set": "Seed du monde %s enregistrée, vérification…",
+  "seedatlas.command.seed_set": "Seed du monde %s prise en compte, vérification…",
   "seedatlas.command.forgotten": "Seed du monde oubliée pour ce monde.",
   "seedatlas.command.singleplayer": "En solo, la seed est lue directement dans le monde.",
   "seedatlas.command.empty_seed": "Donnez une seed : un nombre ou un texte.",
