@@ -15,6 +15,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.levelgen.WorldOptions;
 
 /**
  * Seed Resolution (ADR-0003): what is known of one played world's World Seed. Seed Sources offer Seed Candidates,
@@ -107,6 +108,18 @@ public final class SeedResolution {
     /** The seed typed by the player: replaces any seed except the singleplayer one. */
     public void manualSeed(long worldSeed) {
         propose(SeedSource.MANUAL, List.of(worldSeed));
+    }
+
+    /**
+     * The seed typed by the player, as text (the command and the Seed Map's seed entry, ticket 22): read the way the
+     * world creation screen reads it ({@link WorldOptions#parseSeed}: surrounding spaces ignored, a number as is, any
+     * other text hashed with {@link String#hashCode}), then proposed as {@link #manualSeed(long)}. Returns the World
+     * Seed read, or nothing for a blank text, which changes nothing.
+     */
+    public OptionalLong manualSeed(String typed) {
+        OptionalLong worldSeed = WorldOptions.parseSeed(typed);
+        worldSeed.ifPresent(this::manualSeed);
+        return worldSeed;
     }
 
     /**
