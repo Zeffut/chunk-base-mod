@@ -3,6 +3,8 @@ package dev.zeffut.seedatlas.seed;
 import dev.zeffut.seedatlas.crack.BiomeCheck;
 import dev.zeffut.seedatlas.world.WorldModel;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,7 +42,7 @@ public final class SeedResolution {
 
     /** Biome Observations needed before the biomes give a verdict. */
     static final int MIN_BIOMES = 16;
-    /** Biome Observations kept (one per chunk); later ones are ignored. */
+    /** Biome Observations kept (one per chunk); later ones only replace a biome seen more often. */
     public static final int MAX_BIOMES = 64;
     /** Share of observed biomes the World Seed may fail to predict and still be consistent (chunk borders, mods). */
     static final double MAX_MISMATCH_SHARE = 0.1;
@@ -131,15 +133,30 @@ public final class SeedResolution {
         changed();
     }
 
-    /** A biome seen in the Overworld at a block. One Observation per chunk is kept, up to {@link #MAX_BIOMES}. */
-    public synchronized void observeBiome(int blockX, int blockY, int blockZ, ResourceKey<Biome> biome) {
-        if (biomes.size() >= MAX_BIOMES) {
-            return;
-        }
+    /**
+     * A biome seen in the Overworld at a block. One Observation per chunk is kept, up to {@link #MAX_BIOMES}. Once
+     * full, an Observation of a biome seen less often than the most common one replaces the oldest of the most
+     * common: varied biomes tell World Seeds apart far better than many of the same (ticket 19). Returns whether it
+     * was kept.
+     */
+    public synchronized boolean observeBiome(int blockX, int blockY, int blockZ, ResourceKey<Biome> biome) {
         long chunk = ((long) (blockX >> 4) << 32) | ((blockZ >> 4) & 0xFFFFFFFFL);
-        if (biomes.putIfAbsent(chunk, new BiomeObservation(blockX, blockY, blockZ, biome)) == null) {
-            changed();
+        if (biomes.containsKey(chunk)) {
+            return false;
         }
+        if (biomes.size() >= MAX_BIOMES) {
+            Map<ResourceKey<Biome>, Integer> counts = new HashMap<>();
+            biomes.values().forEach(seen -> counts.merge(seen.biome(), 1, Integer::sum));
+            ResourceKey<Biome> common = Collections.max(counts.entrySet(), Map.Entry.comparingByValue()).getKey();
+            if (counts.getOrDefault(biome, 0) + 1 >= counts.get(common)) {
+                return false;
+            }
+            biomes.values().stream().filter(seen -> seen.biome().equals(common)).findFirst()
+                .ifPresent(oldest -> biomes.values().remove(oldest));
+        }
+        biomes.put(chunk, new BiomeObservation(blockX, blockY, blockZ, biome));
+        changed();
+        return true;
     }
 
     /**

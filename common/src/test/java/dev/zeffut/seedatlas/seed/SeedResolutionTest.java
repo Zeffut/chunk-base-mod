@@ -5,6 +5,7 @@ import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.BiomeManager;
+import net.minecraft.world.level.biome.Biomes;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -294,5 +295,27 @@ class SeedResolutionTest {
         } finally {
             verifier.shutdownNow();
         }
+    }
+
+    @Test
+    void onceFullTheBiomeObservationsMakeRoomForBiomesSeenLess() {
+        SeedResolution resolution = start(SERVER);
+        // A player who stayed in plains: every Observation kept is plains.
+        for (int i = 0; i < SeedResolution.MAX_BIOMES; i++) {
+            assertTrue(resolution.observeBiome(i * 16 + 8, 64, 8, Biomes.PLAINS));
+        }
+        assertFalse(resolution.observeBiome(-8, 64, 8, Biomes.PLAINS), "more of the same biome");
+
+        // New biomes replace plains, until they are no rarer than the plains.
+        assertTrue(resolution.observeBiome(8, 64, 1000, Biomes.DESERT));
+        assertTrue(resolution.observeBiome(8, 64, 1016, Biomes.DESERT));
+        assertTrue(resolution.observeBiome(8, 64, 2000, Biomes.SAVANNA));
+        assertFalse(resolution.observeBiome(8, 64, 1000, Biomes.DESERT), "same chunk");
+        assertEquals(SeedResolution.MAX_BIOMES, resolution.biomeCheck().snapshot().orElseThrow().observations());
+        for (int i = 0; i < 40; i++) {
+            resolution.observeBiome(8, 64, 3000 + i * 16, Biomes.DESERT);
+        }
+        assertEquals(SeedResolution.MAX_BIOMES, resolution.biomeCheck().snapshot().orElseThrow().observations());
+        assertFalse(resolution.observeBiome(8, 64, 5000, Biomes.DESERT), "desert is now as common as plains");
     }
 }
