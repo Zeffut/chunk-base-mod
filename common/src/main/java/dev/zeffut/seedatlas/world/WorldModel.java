@@ -219,10 +219,15 @@ public final class WorldModel {
         if (set == null) {
             return List.of();
         }
-        BiomeResolver resolver = biomeSource.createResolver(newSampler());
+        Climate.Sampler sampler = newSampler();
+        BiomeResolver resolver = biomeSource.createResolver(sampler);
         List<Feature> features = new ArrayList<>();
         for (ChunkPos chunk : placementCandidates(set.value().placement(), region)) {
             int x = chunk.getMiddleBlockX(), z = chunk.getMiddleBlockZ();
+            if (kind == FeatureKind.END_CITY) {
+                endCityStart(set.value(), chunk, sampler).ifPresent(features::add);
+                continue;
+            }
             Holder<Biome> biome = resolver.getNoiseBiome(x >> 2, kind.probeY() >> 2, z >> 2);
             select(set.value(), chunk, structure -> structure.value().biomes().contains(biome)).filter(kind::keeps).ifPresent(structure -> {
                 BlockPos locate = set.value().placement().getLocatePos(chunk);
@@ -264,6 +269,19 @@ public final class WorldModel {
             });
         }
         return features;
+    }
+
+    /**
+     * The estimate of an end city: the game's own start search ({@link Structure#findValidGenerationPoint}: a few
+     * terrain heights, the city needs ground at y 60 or more, and the biome), without assembling the towers. Most
+     * placement chunks of the outer islands are void or low islands, which a biome check alone would keep.
+     */
+    private Optional<Feature> endCityStart(StructureSet set, ChunkPos chunk, Climate.Sampler sampler) {
+        Holder<Structure> city = set.structures().getFirst().structure();
+        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, biomeSource, sampler, randomState,
+            VanillaWorldgen.templates(), worldSeed, chunk, height, city.value().biomes()::contains);
+        return city.value().findValidGenerationPoint(context).map(stub ->
+            new Feature(FeatureKind.END_CITY, id(city), chunk.x(), chunk.z(), stub.position().getX(), stub.position().getZ(), false));
     }
 
     /** The variant of a checked end city that carries an end ship (and its elytra). */
