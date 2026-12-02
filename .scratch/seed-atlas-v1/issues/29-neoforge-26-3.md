@@ -51,14 +51,18 @@
   - vérifie la seed (Confirmed, singleplayer), la touche, les Pins et les commandes `/chunkbasemod status` et `/cbm status` ;
   - ouvre la Seed Map et fait `neoforge/runs/clientSmoke/screenshots/neoforge_seed_map.png` (carte rendue, panneau de couches, outils) ;
   - quitte ; `CHUNKBASEMOD_SMOKE PASS`.
-- **Vérifié** :
-  - `./gradlew build` : 229 tests JUnit, 1 ignoré (benchmark), 0 échec ; 21 GameTests serveur passés. Jars `fabric/build/libs/chunkbasemod-fabric-26.3-0.1.0.jar` et `neoforge/build/libs/chunkbasemod-neoforge-26.3-0.1.0.jar`.
-  - `./gradlew :fabric:runClientGameTest :fabric:runXaeroClientGameTest` passent (fenêtres cachées, avec JourneyMap puis Xaero's).
-  - `:neoforge:runClientSmoke` et `:neoforge:runJarServer` comme ci-dessus.
+- **Rebase sur le ticket 25** (`935e50a`) :
+  - commits rejoués sur `main` ; déplacement et renommage refaits par commande, `CrackPanel` compris ;
+  - changements de `SeedSession` et `SeedCommands` du ticket 25 (`seed set`, `seed <number>`, `crack start|stop|compute|cancel|status|reset`, `startCrack`) portés dans le découpage : commandes génériques `SeedCommands<S>`, `register(configDir)`, `join` et `disconnect` publics ;
+  - l'instance Fabric des commandes est `ChunkBaseModFabricClient.COMMANDS`, que `MultiplayerSeedClientGameTest` utilise pour son contrôle des ambiguïtés de Brigadier.
+- **Vérifié après rebase** :
+  - `./gradlew build` : 239 tests JUnit, 1 ignoré (benchmark), 0 échec ; 22 GameTests serveur passés. Jars `fabric/build/libs/chunkbasemod-fabric-26.3-0.1.0.jar` et `neoforge/build/libs/chunkbasemod-neoforge-26.3-0.1.0.jar`.
+  - Sous le verrou, fenêtres cachées : `./gradlew :fabric:runClientGameTest :fabric:runXaeroClientGameTest :neoforge:runClientSmoke` passent. Il y a 67 captures client Fabric, les 2 de Xaero's, et `CHUNKBASEMOD_SMOKE PASS` avec `neoforge_seed_map.png`.
+  - `:neoforge:runJarServer` vérifié avant le rebase (jar et libs imbriquées chargés).
 - **Limites et risques** :
   - Xaero's et JourneyMap ne sont pas encore lancés avec le build NeoForge : seule la compilation contre leurs jars NeoForge est vérifiée.
   - Le mixin des paquets n'est vérifié sur NeoForge que par son application sans erreur (`defaultRequire 1`) et un monde solo. Le Crack multijoueur n'a pas été lancé sur NeoForge.
   - Les GameTests restent sur Fabric.
   - `LoggingIn` remplace le `JOIN` de Fabric : même place (fin de `handleLogin`), mais il n'a pas été mesuré en multijoueur.
-  - Rebase avec le ticket 25 : le commit de renommage est mécanique. En cas de conflit, le plus simple est de le refaire : `git mv common/src/main/java/dev/zeffut/chunkbasemod/fabric common/src/main/java/dev/zeffut/chunkbasemod/client`, puis remplacer `chunkbasemod\.fabric\.(map|crack|seed|mixin|compat\.xaero|compat\.journeymap|compat\.WaypointCatchUps|ChunkBaseModClient)` par `chunkbasemod.client.` dans `common` et `fabric`, et les lignes `package` déplacées.
+  - Prochain rebase : le commit de renommage est mécanique. Le plus simple est de le refaire, comme pour le ticket 25 : `git mv common/src/main/java/dev/zeffut/chunkbasemod/fabric common/src/main/java/dev/zeffut/chunkbasemod/client`, puis remplacer `chunkbasemod\.fabric\.(map|crack|seed|mixin|compat\.xaero|compat\.journeymap|compat\.WaypointCatchUps|ChunkBaseModClient)` par `chunkbasemod.client.` dans `common` et `fabric`, et les lignes `package` déplacées.
   - Les fichiers déplacés gardent l'ordre d'imports d'origine, désormais non trié : c'est voulu, pour garder le diff minimal.
