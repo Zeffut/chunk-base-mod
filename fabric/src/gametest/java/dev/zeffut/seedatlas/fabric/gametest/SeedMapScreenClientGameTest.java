@@ -4,6 +4,10 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.seedatlas.fabric.map.SeedMapScreen;
 import dev.zeffut.seedatlas.fabric.seed.SeedSession;
+import dev.zeffut.seedatlas.map.Layer;
+import dev.zeffut.seedatlas.map.SeedMap;
+import dev.zeffut.seedatlas.world.Feature;
+import dev.zeffut.seedatlas.world.FeatureKind;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
@@ -15,7 +19,9 @@ import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.registries.Registries;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 
 /**
@@ -42,10 +48,12 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
             assertThat(openSeedMap.getDefaultKey().equals(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_GRAVE)),
                 "the Seed Map opens by default with the key left of 1 (` in QWERTY, ² in AZERTY): " + openSeedMap.getDefaultKey());
             input.pressKey(openSeedMap);
+            long openedAt = System.nanoTime();
             context.waitForScreen(SeedMapScreen.class);
+            measureFeatureTimes(context, openedAt);
 
             int[] window = context.computeOnClient(mc -> new int[] {mc.getWindow().getWidth(), mc.getWindow().getHeight()});
-            input.setCursorPos(window[0] * 0.75, window[1] * 0.75);
+            input.setCursorPos(window[0] * 0.6, window[1] * 0.75);
             BufferedImage opened = awaitMapDrawn(context, biomeColours, "seed_map_opened");
 
             input.setCursorPos(window[0] / 2.0, window[1] / 2.0);
@@ -58,7 +66,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
                 context.waitTick();
             }
             input.releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
-            input.setCursorPos(window[0] * 0.75, window[1] * 0.75);
+            input.setCursorPos(window[0] * 0.6, window[1] * 0.75);
             BufferedImage panned = awaitMapDrawn(context, biomeColours, "seed_map_panned");
             assertThat(changedShare(opened, panned) > 0.2, "dragging moved the map");
 
@@ -66,10 +74,84 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
             BufferedImage zoomedOut = awaitMapDrawn(context, biomeColours, "seed_map_zoomed_out");
             assertThat(changedShare(panned, zoomedOut) > 0.2, "the mouse wheel zoomed the map");
 
+            toggleFeatureLayersInTheSidebar(context);
+
             input.pressKey(InputConstants.KEY_ESCAPE);
             context.waitFor(mc -> mc.gui.screen() == null);
         }
         // Multiplayer is covered by MultiplayerSeedClientGameTest.
+    }
+
+    /**
+     * Logs how long the default view takes, from the key press, to show the icons of the Layers shown by default
+     * (every estimate in) and to have them all checked by the exact generation.
+     */
+    private static void measureFeatureTimes(ClientGameTestContext context, long openedAt) {
+        context.waitFor(mc -> view(mc) != null && view(mc).waiting() == 0, 1200);
+        long firstIcons = System.nanoTime();
+        context.waitFor(mc -> view(mc) != null && view(mc).settled(), 2400);
+        long checked = System.nanoTime();
+        int[] counts = context.computeOnClient(mc -> new int[] {view(mc).features().size(), mc.getWindow().getGuiScaledWidth(),
+            mc.getWindow().getGuiScaledHeight()});
+        LOGGER.info("[SeedAtlasClientTest] features of the default view ({}x{} GUI px): first icons {} ms after the key press, all checked {} ms, {} features",
+            counts[1], counts[2], (firstIcons - openedAt) / 1_000_000, (checked - openedAt) / 1_000_000, counts[0]);
+    }
+
+    /**
+     * The sidebar shows and hides Feature Layers for the session: "None" hides every structure (nothing asked for),
+     * one row brings back that kind alone, "All" brings every kind back. Icons are visible on the map.
+     */
+    private static void toggleFeatureLayersInTheSidebar(ClientGameTestContext context) {
+        SettingsClientGameTest.clickWidget(context, "seedatlas.sidebar.none");
+        context.waitFor(mc -> screen(mc).featureView() == null && !screen(mc).shows(Layer.VILLAGE));
+        assertThat(context.computeOnClient(mc -> screen(mc).shows(Layer.BIOMES)), "None leaves the biomes alone");
+        BufferedImage none = mapArea(context, read(context.takeScreenshot("seed_map_features_none")));
+
+        SettingsClientGameTest.clickWidget(context, "seedatlas.layer.mineshaft");
+        context.waitFor(mc -> screen(mc).shows(Layer.MINESHAFT) && view(mc) != null && view(mc).settled(), 2400);
+        Set<FeatureKind> kinds = context.computeOnClient(mc -> view(mc).features().stream().map(Feature::kind).collect(Collectors.toSet()));
+        assertThat(kinds.equals(Set.of(FeatureKind.MINESHAFT)), "only mineshafts once their row is clicked: " + kinds);
+
+        SettingsClientGameTest.clickWidget(context, "seedatlas.sidebar.all");
+        context.waitFor(mc -> view(mc) != null && view(mc).settled(), 2400);
+        context.getInput().setCursorPos(0, 0);
+        context.waitTicks(5);
+        Path shot = context.takeScreenshot("seed_map_features");
+        LOGGER.info("[SeedAtlasClientTest] Seed Map with Feature icons: {}", shot.toAbsolutePath());
+        Set<FeatureKind> all = context.computeOnClient(mc -> view(mc).features().stream().map(Feature::kind).collect(Collectors.toSet()));
+        assertThat(all.size() >= 3, "several Feature Kinds once All is clicked: " + all);
+        long outline = countColour(mapArea(context, read(shot)), ICON_OUTLINE) - countColour(none, ICON_OUTLINE);
+        assertThat(outline > 100, "icons drawn on the map (" + outline + " more icon outline pixels than with None)");
+    }
+
+    /** The outline colour of every Feature icon. */
+    private static final int ICON_OUTLINE = 0x1A1A1A;
+
+    private static long countColour(BufferedImage image, int rgb) {
+        long n = 0;
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if ((image.getRGB(x, y) & 0xFFFFFF) == rgb) {
+                    n++;
+                }
+            }
+        }
+        return n;
+    }
+
+    private static SeedMapScreen screen(Minecraft mc) {
+        return (SeedMapScreen) mc.gui.screen();
+    }
+
+    private static SeedMap.@Nullable FeatureView view(Minecraft mc) {
+        return mc.gui.screen() instanceof SeedMapScreen screen ? screen.featureView() : null;
+    }
+
+    /** The screenshot left of the Layer sidebar: the part where the map is drawn. */
+    static BufferedImage mapArea(ClientGameTestContext context, BufferedImage image) {
+        int left = context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
+            ? (int) (screen.sidebarLeft() * mc.getWindow().getGuiScale()) - 4 : image.getWidth());
+        return image.getSubimage(0, 0, Math.clamp(left, 1, image.getWidth()), image.getHeight());
     }
 
     /** Waits until the map covers the screen with biome colours, then returns that screenshot. */
@@ -78,7 +160,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
         for (int attempt = 0; attempt < 30; attempt++) {
             context.waitTicks(10);
             BufferedImage image = read(context.takeScreenshot(name));
-            coverage = biomeCoverage(image, biomeColours);
+            coverage = biomeCoverage(mapArea(context, image), biomeColours);
             if (coverage >= MIN_MAP_COVERAGE) {
                 LOGGER.info("[SeedAtlasClientTest] {}: {}% biome pixels after {} ticks", name, Math.round(coverage * 100), (attempt + 1) * 10);
                 return image;

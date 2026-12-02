@@ -14,10 +14,15 @@ import dev.zeffut.seedatlas.map.SeedMap;
 import dev.zeffut.seedatlas.map.TileKey;
 import dev.zeffut.seedatlas.seed.SeedState;
 import dev.zeffut.seedatlas.seed.SeedStatus;
+import dev.zeffut.seedatlas.world.Feature;
+import dev.zeffut.seedatlas.world.FeatureKind;
+import dev.zeffut.seedatlas.world.FeatureRegion;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -25,6 +30,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.FormattedCharSequence;
@@ -38,6 +44,9 @@ import org.jspecify.annotations.Nullable;
  * or rejected) it explains how to get one instead, with the Crack's progress; an unconfirmed seed is drawn with a
  * visible warning. Once the Crack's seed is verified the screen switches to the map by itself. Drag to pan, wheel to zoom, hover for
  * the biome and coordinates. Tiles are computed by the {@link SeedMap} in the background and shown as they arrive.
+ * Feature icons of the shown Feature Kinds come the same way: estimated first (faded), then checked by the exact
+ * generation; hover one for its kind and coordinates. Far out, the densest kinds and then all Features are left out
+ * so icons never pile up. The {@link LayerSidebar} on the right shows or hides each Layer for the session.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
@@ -51,6 +60,18 @@ public final class SeedMapScreen extends Screen {
     private static final int TEXT_DIM = 0xFFB0B8C0;
     private static final double WHEEL_ZOOM_STEP = 0.8;
     private static final int TAB_WIDTH = 80;
+    /** Feature icon side, in GUI pixels (one texture pixel per GUI pixel). */
+    private static final int FEATURE_ICON = FeatureIcons.TEXTURE_SIZE;
+    /** No Feature beyond this zoom: thousands of regions, and icons would cover the map. */
+    private static final double MAX_FEATURE_BLOCKS_PER_PIXEL = 32;
+    /** A Feature Kind is drawn while its Features are usually at least this many GUI pixels apart. */
+    private static final double MIN_ICON_SPACING = 16;
+    /** Regions asked for per frame, nearest to the centre first (a very large window at a far zoom). */
+    private static final int MAX_FEATURE_REGIONS = 1024;
+    /** Icons drawn per frame, at most. */
+    private static final int MAX_FEATURE_ICONS = 1500;
+    /** Estimated Features are drawn faded until the exact check confirms them. */
+    private static final int ESTIMATED_TINT = 0x99FFFFFF;
 
     /** The tabs of the screen. */
     public enum Tab {
@@ -72,6 +93,31 @@ public final class SeedMapScreen extends Screen {
     private final EnumSet<Layer> shownLayers = EnumSet.noneOf(Layer.class);
     /** The settings the Layers above follow: a default changed in the Settings tab applies to the open map too. */
     private Settings layerDefaults;
+    private final LayerSidebar sidebar = new LayerSidebar();
+    private final LayerSidebar.Target sidebarTarget = new LayerSidebar.Target() {
+        @Override
+        public boolean shows(Layer layer) {
+            return shownLayers.contains(layer);
+        }
+
+        @Override
+        public void setShown(Layer layer, boolean shown) {
+            SeedMapScreen.this.setShown(layer, shown);
+        }
+
+        @Override
+        public boolean tooDenseAtThisZoom(Layer layer) {
+            return camera != null && layer.featureKind().map(kind -> !visibleAtZoom(kind, camera.blocksPerPixel())).orElse(false);
+        }
+    };
+    /** The Features drawn last frame, with their screen position, for hovering. */
+    private final List<DrawnFeature> drawnFeatures = new ArrayList<>();
+    private SeedMap.@Nullable FeatureView featureView;
+    /** True while a left-button drag that started on the map (not on a widget) pans it. */
+    private boolean panning;
+
+    private record DrawnFeature(Feature feature, int x, int y) {
+    }
 
     private SeedMapScreen(@Nullable SeedMap map, boolean vanillaOverworld) {
         super(Component.translatable("screen.seedatlas.seed_map"));
@@ -130,9 +176,28 @@ public final class SeedMapScreen extends Screen {
         return shownLayers.contains(layer);
     }
 
+    /** Shows or hides {@code layer} on the open map, for this session only (the sidebar, tests and tooling). */
+    public void setShown(Layer layer, boolean shown) {
+        if (shown) {
+            shownLayers.add(layer);
+        } else {
+            shownLayers.remove(layer);
+        }
+    }
+
     /** The map currently shown, if any (for tests and tooling). */
     public @Nullable SeedMap map() {
         return map;
+    }
+
+    /** The Features of the last frame and how far their computation is, if any were asked for (tests and tooling). */
+    public SeedMap.@Nullable FeatureView featureView() {
+        return featureView;
+    }
+
+    /** Left edge of the Layer sidebar in GUI pixels, or the screen width when it is folded (tests and tooling). */
+    public int sidebarLeft() {
+        return tab == Tab.MAP && map != null ? sidebar.left() : width;
     }
 
     @Override
@@ -174,7 +239,9 @@ public final class SeedMapScreen extends Screen {
         addRenderableWidget(tabButton(Tab.MAP, "screen.seedatlas.tab.map", width - 2 * TAB_WIDTH - 6));
         addRenderableWidget(tabButton(Tab.SETTINGS, "screen.seedatlas.tab.settings", width - TAB_WIDTH - 2));
         if (tab == Tab.SETTINGS) {
-            settingsTab.init(new SettingsTab.Context(minecraft, settings(), this), width, 26, this::addRenderableWidget);
+            settingsTab.init(new SettingsTab.Context(minecraft, settings(), this), width, height, 26, this::addRenderableWidget);
+        } else if (map != null) {
+            sidebar.init(minecraft, sidebarTarget, width, height, this::addRenderableWidget, this::rebuildWidgets);
         }
     }
 
@@ -237,17 +304,72 @@ public final class SeedMapScreen extends Screen {
             } else {
                 map.retainOnly(List.of());
             }
+            drawFeatures(graphics);
             drawPlayer(graphics);
             if (mapTab) {
                 drawHud(graphics);
-                hoverTooltip(graphics, mouseX, mouseY, sampleStep);
+                sidebar.extract(graphics);
+                if (!sidebar.contains(mouseX, mouseY)) {
+                    hoverTooltip(graphics, mouseX, mouseY, sampleStep);
+                }
             }
         }
         if (!mapTab) {
             settingsTab.extract(graphics, font);
         }
-        // Widgets (tab buttons, settings) on top of the map.
+        // Widgets (tab buttons, sidebar, settings) on top of the map.
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        if (mapTab && map != null && map.isReady()) {
+            sidebar.extractScrollHints(graphics);
+        }
+    }
+
+    /**
+     * Feature Kinds whose icons are drawn at {@code blocksPerPixel}: none beyond {@link #MAX_FEATURE_BLOCKS_PER_PIXEL},
+     * and a kind only while its Features are usually at least {@link #MIN_ICON_SPACING} pixels apart, so icons do not
+     * pile up when zoomed far out (and nobody waits for thousands of regions).
+     */
+    private static boolean visibleAtZoom(FeatureKind kind, double blocksPerPixel) {
+        return blocksPerPixel <= MAX_FEATURE_BLOCKS_PER_PIXEL && kind.typicalSpacing() / blocksPerPixel >= MIN_ICON_SPACING;
+    }
+
+    /**
+     * Draws the icons of the shown Feature Kinds over the visible regions, as the Seed Map has them (estimated ones
+     * faded until checked). Asks for nothing when no Feature Layer is visible, which also drops queued work.
+     */
+    private void drawFeatures(GuiGraphicsExtractor graphics) {
+        drawnFeatures.clear();
+        double blocksPerPixel = camera.blocksPerPixel();
+        Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
+        for (Layer layer : shownLayers) {
+            layer.featureKind().filter(kind -> visibleAtZoom(kind, blocksPerPixel)).ifPresent(kinds::add);
+        }
+        if (kinds.isEmpty()) {
+            map.features(List.of(), kinds);
+            featureView = null;
+            return;
+        }
+        // A margin of half an icon, so icons of Features just off screen still show their visible half.
+        double margin = FEATURE_ICON / 2.0 * blocksPerPixel;
+        List<FeatureRegion> regions = FeatureRegion.covering(camera.blockX(0, width) - margin, camera.blockZ(0, height) - margin,
+            camera.blockX(width, width) + margin, camera.blockZ(height, height) + margin);
+        if (regions.size() > MAX_FEATURE_REGIONS) {
+            regions = regions.subList(0, MAX_FEATURE_REGIONS);
+        }
+        featureView = map.features(regions, kinds);
+        int half = FEATURE_ICON / 2;
+        for (Feature feature : featureView.features()) {
+            int x = (int) Math.round(camera.screenX(feature.blockX() + 0.5, width));
+            int y = (int) Math.round(camera.screenY(feature.blockZ() + 0.5, height));
+            if (x < -half || y < -half || x > width + half || y > height + half) {
+                continue;
+            }
+            FeatureIcons.draw(graphics, feature.kind(), x - half, y - half, FEATURE_ICON, feature.checked() ? 0xFFFFFFFF : ESTIMATED_TINT);
+            drawnFeatures.add(new DrawnFeature(feature, x, y));
+            if (drawnFeatures.size() >= MAX_FEATURE_ICONS) {
+                break;
+            }
+        }
     }
 
     private int sampleStep() {
@@ -350,6 +472,13 @@ public final class SeedMapScreen extends Screen {
         if (player != null && !Level.OVERWORLD.equals(player.level().dimension())) {
             lines.add(new Line(Component.translatable("screen.seedatlas.overworld_only"), TEXT_DIM));
         }
+        if (featureView != null && featureView.waiting() > 0) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.features.estimating", featureView.waiting()), TEXT_DIM));
+        } else if (featureView != null && featureView.unchecked() > 0) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.features.checking", featureView.unchecked()), TEXT_DIM));
+        } else if (featureView == null && shownLayers.stream().anyMatch(layer -> layer.featureKind().isPresent())) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.features.zoom_in"), TEXT_DIM));
+        }
         int maxWidth = Math.max(100, Math.min(width / 2, 260));
         List<List<FormattedCharSequence>> wrapped = lines.stream().map(line -> font.split(line.text(), maxWidth)).toList();
         int panelWidth = wrapped.stream().flatMap(List::stream).mapToInt(font::width).max().orElse(0);
@@ -365,6 +494,11 @@ public final class SeedMapScreen extends Screen {
     }
 
     private void hoverTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int sampleStep) {
+        Optional<DrawnFeature> feature = featureUnder(mouseX, mouseY);
+        if (feature.isPresent()) {
+            graphics.setComponentTooltipForNextFrame(font, featureTooltip(feature.get().feature()), mouseX, mouseY);
+            return;
+        }
         if (!shownLayers.contains(Layer.BIOMES)) {
             graphics.setTooltipForNextFrame(font, Component.translatable("screen.seedatlas.coordinates",
                 (int) Math.floor(camera.blockX(mouseX, width)), (int) Math.floor(camera.blockZ(mouseY, height))), mouseX, mouseY);
@@ -386,9 +520,54 @@ public final class SeedMapScreen extends Screen {
             List.of(Component.translatable(biome.identifier().toLanguageKey("biome")), coordinates), mouseX, mouseY);
     }
 
+    /** The drawn Feature whose icon is under the mouse, the closest to its centre if icons overlap. */
+    private Optional<DrawnFeature> featureUnder(int mouseX, int mouseY) {
+        int half = FEATURE_ICON / 2;
+        DrawnFeature best = null;
+        int bestDistance = Integer.MAX_VALUE;
+        for (DrawnFeature drawn : drawnFeatures) {
+            int dx = Math.abs(drawn.x() - mouseX), dz = Math.abs(drawn.y() - mouseY);
+            if (dx <= half && dz <= half && dx * dx + dz * dz < bestDistance) {
+                best = drawn;
+                bestDistance = dx * dx + dz * dz;
+            }
+        }
+        return Optional.ofNullable(best);
+    }
+
+    /** Kind (and variant when it has a name, e.g. "Village (desert)"), coordinates, and whether it is checked yet. */
+    private static List<Component> featureTooltip(Feature feature) {
+        Component kind = Component.translatable("seedatlas.feature." + feature.kind().id());
+        String variantKey = "seedatlas.feature.variant." + feature.variant();
+        Component title = Language.getInstance().has(variantKey)
+            ? Component.translatable("seedatlas.feature.with_variant", kind, Component.translatable(variantKey))
+            : kind;
+        List<Component> lines = new ArrayList<>();
+        lines.add(title);
+        lines.add(Component.translatable("screen.seedatlas.coordinates", feature.blockX(), feature.blockZ()));
+        if (!feature.checked()) {
+            lines.add(Component.translatable("seedatlas.feature.estimated").withStyle(ChatFormatting.GRAY));
+        }
+        return lines;
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        boolean handled = super.mouseClicked(event, doubleClick);
+        // Only a press on the map itself starts panning, not one on a widget or the sidebar.
+        panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y());
+        return handled;
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        panning = false;
+        return super.mouseReleased(event);
+    }
+
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        if (tab == Tab.MAP && camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+        if (panning && tab == Tab.MAP && camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             camera.drag(dx, dy);
             return true;
         }
@@ -397,6 +576,12 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (tab == Tab.SETTINGS && scrollY != 0 && settingsTab.mouseScrolled(mouseX, scrollY)) {
+            return true;
+        }
+        if (tab == Tab.MAP && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
+            return true;
+        }
         if (tab == Tab.MAP && camera != null && scrollY != 0) {
             camera.zoomAt(Math.pow(WHEEL_ZOOM_STEP, scrollY), mouseX, mouseY, width, height);
             return true;

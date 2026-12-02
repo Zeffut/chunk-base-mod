@@ -9,6 +9,7 @@
             "dev.zeffut.seedatlas.fabric.gametest.SmokeGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.WorldModelKnownAnswerGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.FeaturesKnownAnswerGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.FeatureViewTimingGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CrackKnownAnswerGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.StructureFindersGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.prototype.WorldgenPrototypeGameTest"

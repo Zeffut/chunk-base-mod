@@ -140,7 +140,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
         double coverage = 0;
         for (int attempt = 0; attempt < 30; attempt++) {
             context.waitTicks(10);
-            coverage = biomeCoverage(read(context.takeScreenshot(name)), colours);
+            coverage = biomeCoverage(SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot(name))), colours);
             if (coverage >= 0.6) {
                 LOGGER.info("[SeedAtlasClientTest] {}: {}% biome pixels", name, Math.round(coverage * 100));
                 return;
