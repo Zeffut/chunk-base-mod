@@ -35,10 +35,11 @@ import org.jspecify.annotations.Nullable;
 /**
  * The Seed Resolution of the world being played, from join to disconnect, fed by the Fabric hooks: the singleplayer
  * seed, the Hashed Seed of the Login and Respawn packets, the biome Observations and the client commands. In
- * multiplayer it also runs the built-in Crack (ticket 16) unless the settings disable it: the structures recognised in
- * the received chunks become Observations of a {@link CrackSession}, whose Seed Candidates are proposed to Seed
- * Resolution as {@link SeedSource#CRACK}. The Crack only gets structures, and only computes, while the World Seed is
- * not Confirmed. In every world, singleplayer or multiplayer, seed known or not, the structures recognised also mark
+ * multiplayer it also holds the built-in Crack (ticket 16), off until the player starts it from the Seed Map or with a
+ * command (ticket 25), or the settings collect automatically: while it collects, the structures recognised in the
+ * received chunks become Observations of a {@link CrackSession}, which computes only when the player asks, and whose
+ * Seed Candidates are proposed to Seed Resolution as {@link SeedSource#CRACK}. The Crack only gets structures, and only
+ * computes, while the World Seed is not Confirmed. In every world, singleplayer or multiplayer, seed known or not, the structures recognised also mark
  * their Features Observed on the Seed Map ({@link ObservedFeatures}, ticket 21).
  */
 public final class SeedSession {
@@ -168,11 +169,11 @@ public final class SeedSession {
         }
     }
 
-    /** Structures matter while the Crack runs: not paused, and the World Seed not (known to be) Confirmed. */
+    /** Structures matter while the Crack collects and the World Seed is not (known to be) Confirmed. */
     private static boolean wantsStructures(CrackSession session) {
         SeedResolution resolution = current;
         return resolution != null && resolution.settled() && resolution.status().state() != SeedState.CONFIRMED
-            && !session.status().paused();
+            && session.status().collecting();
     }
 
     private static void openCrack(SeedResolution resolution) {
@@ -181,6 +182,7 @@ public final class SeedSession {
             seeds -> resolution.propose(SeedSource.CRACK, seeds), VERIFIER,
             Math.max(1, Runtime.getRuntime().availableProcessors() / 2), resolution.biomeCheck());
         lastHashedSeed.ifPresent(session::hashedSeed);
+        session.autoCollect(settings.get().crackAutoCollect());
         STRUCTURES.clear();
         scanning = false;
         crack = session;
@@ -195,7 +197,7 @@ public final class SeedSession {
         }
     }
 
-    /** The Crack of the world being played, if it runs (multiplayer, enabled in the settings). */
+    /** The Crack of the world being played, in multiplayer (it may not collect nor compute). */
     public static Optional<CrackSession> crack() {
         return Optional.ofNullable(crack);
     }
@@ -206,7 +208,7 @@ public final class SeedSession {
     }
 
     /**
-     * Scans again the chunks loaded around the player (after a reset or a resume, their structures were not, or no
+     * Scans again the chunks loaded around the player (after a start or a reset, their structures were not, or no
      * longer, recorded). On the client thread.
      */
     public static void rescanLoadedChunks(Minecraft minecraft) {
@@ -228,14 +230,25 @@ public final class SeedSession {
     }
 
     private static void settingsChanged(Settings changed) {
-        SeedResolution resolution = current;
-        if (!changed.crackEnabled()) {
-            closeCrack();
-        } else if (crack == null && resolution != null && !isSingleplayer()
-            && resolution.world().kind() == dev.zeffut.chunkbasemod.seed.PlayedWorld.Kind.SERVER) {
-            openCrack(resolution);
-            rescanLoadedChunks(Minecraft.getInstance());
+        CrackSession session = crack;
+        if (session != null) {
+            // The structures around the player are scanned by the next tick once the collection is wanted.
+            session.autoCollect(changed.crackAutoCollect());
         }
+    }
+
+    /**
+     * The player starts the Crack (Seed Map button or command): it records the structures met, those around the
+     * player first. On the client thread. False outside a server.
+     */
+    public static boolean startCrack() {
+        CrackSession session = crack;
+        if (session == null) {
+            return false;
+        }
+        session.start();
+        scanning = false;
+        return true;
     }
 
     private static void join(ClientPacketListener handler, Minecraft minecraft) {
@@ -250,7 +263,7 @@ public final class SeedSession {
         completed = CompletedFeatures.open(world, profiles);
         observed = ObservedFeatures.open(world, profiles, VERIFIER);
         closeCrack();
-        if (singleplayer.isEmpty() && settings.get().crackEnabled()) {
+        if (singleplayer.isEmpty()) {
             openCrack(resolution);
         }
         Constants.LOG.info("Chunk Base Mod: resolving the World Seed of {} {}", world.kind(), world.id());

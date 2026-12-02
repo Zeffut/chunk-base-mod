@@ -170,6 +170,10 @@ public final class SeedMapScreen extends Screen {
     /** The seed entry of the "World Seed unknown" page, placed under its text at each frame. */
     private @Nullable EditBox noSeedField;
     private @Nullable Button noSeedButton;
+    /** The seed cracker of the "World Seed unknown" page, in multiplayer (ticket 25). */
+    private final CrackPanel crackPanel = new CrackPanel();
+    /** Whether the widgets were built with the Crack panel. */
+    private boolean crackPanelBuilt;
     private @Nullable MapCamera camera;
     private Tab tab = Tab.MAP;
     /** The screen to go back to when closed (Mod Menu's list), or none to go back to the game. */
@@ -565,6 +569,16 @@ public final class SeedMapScreen extends Screen {
         return children().stream().filter(seedEntry::isField).map(EditBox.class::cast).findFirst();
     }
 
+    /** The seed cracker's "Start the seed cracker" / "Stop" button shown now, if any (tests and tooling). */
+    public Optional<Button> crackStartStopButton() {
+        return crackPanelBuilt ? crackPanel.startStopButton() : Optional.empty();
+    }
+
+    /** The seed cracker's "Crack the seed" / "Cancel" button shown now, if any (tests and tooling). */
+    public Optional<Button> crackComputeButton() {
+        return crackPanelBuilt ? crackPanel.computeCancelButton() : Optional.empty();
+    }
+
     /** The message of the last seed typed or forgotten in the screen, until the seed status changes (tests and tooling). */
     public Optional<String> seedEntryMessage() {
         return seedEntry.feedback().map(outcome -> outcome.message().getString());
@@ -576,6 +590,7 @@ public final class SeedMapScreen extends Screen {
         builtStatus = SeedSession.status();
         noSeedField = null;
         noSeedButton = null;
+        crackPanelBuilt = false;
         if (camera == null) {
             LocalPlayer player = minecraft.player;
             camera = player != null ? new MapCamera(player.getX(), player.getZ(), 2) : new MapCamera(0, 0, 2);
@@ -608,6 +623,10 @@ public final class SeedMapScreen extends Screen {
             noSeedButton = seedEntry.submitButton("screen.chunkbasemod.seed_entry.use");
             noSeedButton.setRectangle(buttonWidth, NO_SEED_ROW, left + fieldWidth + 4, height / 2);
             addRenderableWidget(noSeedButton);
+            if (CrackPanel.available()) {
+                crackPanel.init(font, this::addRenderableWidget);
+                crackPanelBuilt = true;
+            }
         }
     }
 
@@ -1066,8 +1085,9 @@ public final class SeedMapScreen extends Screen {
     }
 
     /**
-     * The "World Seed unknown" (or rejected) page: why, how to get one, the Crack's progress; in multiplayer the seed
-     * entry under the text, then the message of the last seed typed. The whole block is centred, below the tabs.
+     * The "World Seed unknown" (or rejected) page: why, how to get one; in multiplayer the seed entry under the text,
+     * the message of the last seed typed, then the seed cracker ({@link CrackPanel}: start, requirements, crack, progress).
+     * The whole block is centred, below the tabs.
      */
     private void drawNoSeed(GuiGraphicsExtractor graphics) {
         SeedStatus status = SeedSession.status();
@@ -1086,19 +1106,19 @@ public final class SeedMapScreen extends Screen {
         if (entry) {
             seedEntry.feedback().ifPresent(outcome -> after.add(new Line(outcome.message(), SeedEntry.colour(outcome))));
         }
-        SeedSession.crack().ifPresent(crack -> {
-            after.add(new Line(Component.empty(), TEXT));
-            CrackStatusText.lines(crack.status()).forEach(line -> after.add(new Line(line.text(), line.colour())));
-        });
         int entryHeight = entry ? NO_SEED_ROW + 8 : 0;
-        int y = Math.max(28, height / 2 - (12 * (wrappedCount(lines) + wrappedCount(after)) + entryHeight) / 2);
+        int crackHeight = crackPanelBuilt ? 8 + crackPanel.render(graphics, font, 0, width, false) : 0;
+        int y = Math.max(28, height / 2 - (12 * (wrappedCount(lines) + wrappedCount(after)) + entryHeight + crackHeight) / 2);
         y = drawCentred(graphics, lines, y);
         if (entry) {
             noSeedField.setY(y + 2);
             noSeedButton.setY(y + 2);
             y += entryHeight;
         }
-        drawCentred(graphics, after, y);
+        y = drawCentred(graphics, after, y);
+        if (crackPanelBuilt) {
+            crackPanel.render(graphics, font, y + 8, width, true);
+        }
     }
 
     /** How many text lines {@code lines} take once wrapped to the screen width. */
@@ -1154,8 +1174,14 @@ public final class SeedMapScreen extends Screen {
             lines.add(new Line(Component.translatable("screen.chunkbasemod.not_vanilla"), SeedStatusText.WARNING_COLOUR));
         }
         if (status.state() != SeedState.CONFIRMED) {
-            SeedSession.crack().ifPresent(crack ->
-                CrackStatusText.lines(crack.status()).forEach(line -> lines.add(new Line(line.text(), line.colour()))));
+            // A Candidate seed is drawn: the Crack, if the player runs it, in short (its checklist is on the unknown page).
+            SeedSession.crack().map(crack -> crack.status()).filter(crack -> crack.collecting() || crack.computing()).ifPresent(crack -> {
+                List<CrackStatusText.Line> crackLines = new ArrayList<>();
+                crackLines.add(CrackStatusText.title(crack));
+                crackLines.addAll(CrackStatusText.computation(crack));
+                crackLines.add(CrackStatusText.hint(crack));
+                crackLines.forEach(line -> lines.add(new Line(line.text(), line.colour())));
+            });
         }
         LocalPlayer player = minecraft.player;
         if (player != null && !dimension.equals(player.level().dimension())) {
@@ -1179,9 +1205,13 @@ public final class SeedMapScreen extends Screen {
         return lines;
     }
 
-    /** "Nether: X 100  Z -25": where a Nether portal at the point leads. */
+    /**
+     * "Nether portal: X 100  Z -25": where a Nether portal at the point leads ("Nether portal to the Overworld" from the
+     * Nether). Said as a portal so that it is not read as the biome under the mouse (ticket 25).
+     */
     private static Component portalLinkText(PortalLink link) {
-        return Component.translatable("screen.chunkbasemod.portal_link", dimensionName(link.dimension()), link.blockX(), link.blockZ());
+        return Component.translatable("screen.chunkbasemod.portal_link." + link.dimension().identifier().getPath(),
+            link.blockX(), link.blockZ());
     }
 
     private void hoverTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int sampleStep) {

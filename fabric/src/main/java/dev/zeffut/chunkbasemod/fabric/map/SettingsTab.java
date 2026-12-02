@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * The Settings tab of the Seed Map: every setting of the mod, in sections, made of vanilla widgets (so reachable
  * with Tab and Enter). Each change goes through the {@link SettingsStore}, which saves it at once and lets the game
- * apply it (the Crack starts or stops, the map is recoloured...). The panel scrolls with the mouse wheel when it is
+ * apply it (the Crack collects by itself or not, the map is recoloured...). The panel scrolls with the mouse wheel when it is
  * taller than the screen.
  *
  * <p>Extension point: {@link #rows()} lists the rows in display order. A later setting (hide Completed, a Map Mod
@@ -99,7 +99,7 @@ final class SettingsTab {
                 ? "chunkbasemod.settings.seed.change" : "screen.chunkbasemod.seed_entry.use"), true));
             rows.add(new Row(Section.SEED, null, context -> context.seedEntry().forgetButton(status.worldSeed().isPresent())));
         }
-        rows.add(toggle(Section.SEED, Settings.CRACK_ENABLED, "chunkbasemod.settings.crack"));
+        rows.add(toggle(Section.SEED, Settings.CRACK_AUTO_COLLECT, "chunkbasemod.settings.crack_auto"));
         rows.add(choice(Section.MAP, Settings.BIOME_PALETTE, List.of(BiomePalette.values()),
             palette -> Component.translatable("chunkbasemod.settings.palette." + palette.id()), "chunkbasemod.settings.palette"));
         rows.add(toggle(Section.MAP, Settings.HIDE_COMPLETED, "chunkbasemod.settings.hide_completed"));

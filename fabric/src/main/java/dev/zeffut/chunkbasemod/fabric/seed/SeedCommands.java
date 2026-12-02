@@ -1,6 +1,7 @@
 package dev.zeffut.chunkbasemod.fabric.seed;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -17,10 +18,15 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 
 /**
- * Client-side commands (never sent to the server): {@code /chunkbasemod seed <seed>}, {@code /chunkbasemod seed forget},
- * {@code /chunkbasemod status}, and for the built-in Crack {@code /chunkbasemod crack status|pause|resume|reset|enable|disable}
- * (enable and disable change the same setting as the Settings tab of the Seed Map). {@code /cbm} is a short alias of
- * {@code /chunkbasemod}, with the same tree.
+ * Client-side commands (never sent to the server): {@code /chunkbasemod seed <number>}, {@code /chunkbasemod seed set
+ * <seed>} (a number or a text), {@code /chunkbasemod seed forget}, {@code /chunkbasemod status}, and for the built-in
+ * Crack (ticket 25, as the Seed Map's buttons) {@code /chunkbasemod crack start|stop|compute|cancel|status|reset};
+ * {@code pause} and {@code resume}, from before ticket 25, are kept as other names of {@code stop} and {@code start}.
+ * {@code /cbm} is a short alias of {@code /chunkbasemod}, with the same tree.
+ *
+ * <p>No two siblings accept the same input, so Brigadier finds no ambiguity: under {@code seed}, the literals
+ * {@code forget} and {@code set} sit next to a number argument (which "forget" is not), and a text seed goes after
+ * {@code set} (ticket 25: a text argument next to {@code forget} was flagged at every join).
  */
 public final class SeedCommands {
 
@@ -34,39 +40,37 @@ public final class SeedCommands {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, buildContext) -> register(dispatcher));
     }
 
-    private static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
+    /** Registers both trees on {@code dispatcher} (the game's, or a test's). */
+    public static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
         NAMES.forEach(name -> dispatcher.register(tree(name)));
     }
 
     private static LiteralArgumentBuilder<FabricClientCommandSource> tree(String name) {
         return literal(name)
             .then(literal("seed")
-                // Brigadier prefers a literal over an argument, so "forget" is never read as a text seed.
                 .then(literal("forget").executes(SeedCommands::forget))
-                .then(argument("seed", StringArgumentType.greedyString()).executes(SeedCommands::setSeed)))
+                .then(literal("set").then(argument("seed", StringArgumentType.greedyString()).executes(SeedCommands::setSeed)))
+                .then(argument("number", LongArgumentType.longArg()).executes(SeedCommands::setNumber)))
             .then(literal("status").executes(SeedCommands::status))
             .then(literal("crack")
                 .then(literal("status").executes(SeedCommands::crackStatus))
-                .then(literal("pause").executes(context -> crack(context, CrackSession::pause, "chunkbasemod.command.crack.paused")))
-                .then(literal("resume").executes(context -> {
-                    int result = crack(context, CrackSession::resume, "chunkbasemod.command.crack.resumed");
-                    SeedSession.rescanLoadedChunks(Minecraft.getInstance());
-                    return result;
-                }))
+                .then(literal("start").executes(SeedCommands::start))
+                .then(literal("resume").executes(SeedCommands::start))
+                .then(literal("stop").executes(context -> crack(context, CrackSession::stop, "chunkbasemod.command.crack.stopped")))
+                .then(literal("pause").executes(context -> crack(context, CrackSession::stop, "chunkbasemod.command.crack.stopped")))
+                .then(literal("compute").executes(SeedCommands::compute))
+                .then(literal("cancel").executes(context -> crack(context, CrackSession::cancel, "chunkbasemod.command.crack.cancelled")))
                 .then(literal("reset").executes(context -> {
                     int result = crack(context, CrackSession::reset, "chunkbasemod.command.crack.reset");
                     SeedSession.rescanLoadedChunks(Minecraft.getInstance());
                     return result;
-                }))
-                .then(literal("enable").executes(context -> enableCrack(context, true)))
-                .then(literal("disable").executes(context -> enableCrack(context, false))));
+                })));
     }
 
     private static int crackStatus(CommandContext<FabricClientCommandSource> context) {
         Optional<CrackSession> crack = SeedSession.crack();
         if (crack.isEmpty()) {
-            context.getSource().sendFeedback(Component.translatable(!SeedSession.settings().get().crackEnabled()
-                ? "chunkbasemod.crack.disabled" : "chunkbasemod.command.crack.not_running"));
+            context.getSource().sendFeedback(Component.translatable("chunkbasemod.command.crack.not_running"));
             return 0;
         }
         CrackStatusText.lines(crack.get().status()).forEach(line -> context.getSource().sendFeedback(line.text()));
@@ -74,11 +78,35 @@ public final class SeedCommands {
         return 1;
     }
 
+    private static int start(CommandContext<FabricClientCommandSource> context) {
+        if (!SeedSession.startCrack()) {
+            context.getSource().sendError(Component.translatable("chunkbasemod.command.crack.not_running"));
+            return 0;
+        }
+        context.getSource().sendFeedback(Component.translatable("chunkbasemod.command.crack.started"));
+        return 1;
+    }
+
+    private static int compute(CommandContext<FabricClientCommandSource> context) {
+        Optional<CrackSession> crack = SeedSession.crack();
+        if (crack.isEmpty()) {
+            context.getSource().sendError(Component.translatable("chunkbasemod.command.crack.not_running"));
+            return 0;
+        }
+        CrackSession.Compute result = crack.get().compute();
+        Component message = CrackStatusText.compute(result, crack.get().status());
+        if (result == CrackSession.Compute.STARTED || result == CrackSession.Compute.ALREADY_COMPUTING) {
+            context.getSource().sendFeedback(message);
+            return 1;
+        }
+        context.getSource().sendError(message);
+        return 0;
+    }
+
     private static int crack(CommandContext<FabricClientCommandSource> context, Consumer<CrackSession> action, String done) {
         Optional<CrackSession> crack = SeedSession.crack();
         if (crack.isEmpty()) {
-            context.getSource().sendError(Component.translatable(!SeedSession.settings().get().crackEnabled()
-                ? "chunkbasemod.crack.disabled" : "chunkbasemod.command.crack.not_running"));
+            context.getSource().sendError(Component.translatable("chunkbasemod.command.crack.not_running"));
             return 0;
         }
         action.accept(crack.get());
@@ -86,14 +114,12 @@ public final class SeedCommands {
         return 1;
     }
 
-    private static int enableCrack(CommandContext<FabricClientCommandSource> context, boolean enabled) {
-        SeedSession.settings().update(settings -> settings.withCrackEnabled(enabled));
-        context.getSource().sendFeedback(Component.translatable(enabled ? "chunkbasemod.command.crack.enabled" : "chunkbasemod.crack.disabled"));
-        return 1;
-    }
-
     private static int setSeed(CommandContext<FabricClientCommandSource> context) {
         return tell(context, ManualSeed.type(StringArgumentType.getString(context, "seed")));
+    }
+
+    private static int setNumber(CommandContext<FabricClientCommandSource> context) {
+        return tell(context, ManualSeed.type(Long.toString(LongArgumentType.getLong(context, "number"))));
     }
 
     private static int forget(CommandContext<FabricClientCommandSource> context) {
