@@ -69,7 +69,7 @@ public final class SeedSession {
         });
     }
 
-    /** The player's settings: read and changed here by the commands, by the settings panel later (ticket 14). */
+    /** The player's settings: read and changed by the commands and the Settings tab of the Seed Map. */
     public static SettingsStore settings() {
         return settings;
     }

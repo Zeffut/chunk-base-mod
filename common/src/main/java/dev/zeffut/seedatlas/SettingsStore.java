@@ -8,8 +8,8 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
- * The player's {@link Settings}, read and changed in one place: the commands now, the settings panel of the Seed Map
- * screen later (ticket 14). Every change is saved to the plain file at once and announced to the listeners (the
+ * The player's {@link Settings}, read and changed in one place: by the commands and by the Settings tab of the Seed Map
+ * screen. Every change is saved to the plain file at once and announced to the listeners (the
  * game applies it, e.g. stops the Crack when it is disabled). No GUI library involved.
  */
 public final class SettingsStore {

@@ -1,6 +1,7 @@
 package dev.zeffut.seedatlas.fabric.map;
 
 import com.mojang.blaze3d.platform.NativeImage;
+import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.map.BiomeTile;
 import dev.zeffut.seedatlas.map.TileKey;
 import java.util.HashMap;
@@ -23,14 +24,22 @@ final class TileTextures implements AutoCloseable {
     private final Map<TileKey, DynamicTexture> textures = new HashMap<>();
     private final Set<TileKey> usedThisFrame = new HashSet<>();
     private int uploadsThisFrame;
+    private BiomePalette palette = BiomePalette.IN_GAME;
 
     void beginFrame() {
         usedThisFrame.clear();
         uploadsThisFrame = 0;
     }
 
-    /** The texture of a ready tile, uploading it if needed; null if this frame's upload budget is spent. */
-    DynamicTexture texture(BiomeTile tile) {
+    /**
+     * The texture of a ready tile in {@code palette}, uploading it if needed; null if this frame's upload budget is
+     * spent. A palette change drops every texture, so the tiles are uploaded again in the new colours.
+     */
+    DynamicTexture texture(BiomeTile tile, BiomePalette palette) {
+        if (palette != this.palette) {
+            close();
+            this.palette = palette;
+        }
         DynamicTexture texture = textures.get(tile.key());
         if (texture == null) {
             if (uploadsThisFrame >= MAX_UPLOADS_PER_FRAME) {
@@ -38,7 +47,7 @@ final class TileTextures implements AutoCloseable {
             }
             uploadsThisFrame++;
             NativeImage image = new NativeImage(TileKey.SIZE, TileKey.SIZE, false);
-            int[] argb = tile.argb();
+            int[] argb = tile.argb(palette);
             for (int z = 0; z < TileKey.SIZE; z++) {
                 for (int x = 0; x < TileKey.SIZE; x++) {
                     image.setPixel(x, z, argb[z * TileKey.SIZE + x]);

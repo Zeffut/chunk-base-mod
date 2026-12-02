@@ -67,5 +67,22 @@
   "seedatlas.command.crack.reset": "Crack reset: recorded structures forgotten.",
   "seedatlas.command.crack.enabled": "Built-in crack enabled.",
   "seedatlas.command.crack.not_running": "The crack only runs on a server, while the World Seed is not known.",
-  "seedatlas.command.crack.chunks": "Chunks scanned this session: %s"
+  "seedatlas.command.crack.chunks": "Chunks scanned this session: %s",
+  "screen.seedatlas.tab.map": "Map",
+  "screen.seedatlas.tab.settings": "Settings",
+  "seedatlas.settings.title": "Seed Atlas settings",
+  "seedatlas.settings.section.seed": "World Seed",
+  "seedatlas.settings.section.map": "Map",
+  "seedatlas.settings.section.controls": "Controls",
+  "seedatlas.settings.crack": "Built-in crack",
+  "seedatlas.settings.crack.tooltip": "In multiplayer, records the structures you explore and finds the World Seed from them. Same as /seedatlas crack enable|disable.",
+  "seedatlas.settings.palette": "Biome colours",
+  "seedatlas.settings.palette.tooltip": "In game: close to the colours you see while playing. Classic map: flat, high-contrast colours, each biome clearly apart.",
+  "seedatlas.settings.palette.in_game": "In game",
+  "seedatlas.settings.palette.classic": "Classic map",
+  "seedatlas.settings.layer.biomes": "Biomes Layer on opening",
+  "seedatlas.settings.layer.biomes.tooltip": "Whether the biome colours are drawn when the Seed Map opens.",
+  "seedatlas.settings.key": "Open Seed Map: %s",
+  "seedatlas.settings.key.change": "Change in Controls…",
+  "seedatlas.settings.key.change.tooltip": "Opens the vanilla key binds (category Seed Atlas); Done brings you back here."
 }

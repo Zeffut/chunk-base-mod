@@ -1,20 +1,26 @@
 package dev.zeffut.seedatlas.fabric.map;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.zeffut.seedatlas.Settings;
+import dev.zeffut.seedatlas.SettingsStore;
 import dev.zeffut.seedatlas.fabric.seed.CrackStatusText;
 import dev.zeffut.seedatlas.fabric.seed.SeedSession;
 import dev.zeffut.seedatlas.fabric.seed.SeedStatusText;
+import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.map.BiomeTile;
+import dev.zeffut.seedatlas.map.Layer;
 import dev.zeffut.seedatlas.map.MapCamera;
 import dev.zeffut.seedatlas.map.SeedMap;
 import dev.zeffut.seedatlas.map.TileKey;
 import dev.zeffut.seedatlas.seed.SeedState;
 import dev.zeffut.seedatlas.seed.SeedStatus;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.player.LocalPlayer;
@@ -27,11 +33,14 @@ import net.minecraft.world.level.biome.Biome;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The Seed Map: the Overworld biomes of the resolved World Seed, centred on the player, with a status panel (state
+ * The Seed Map interface, opened by the mod's only key, in two tabs. The Map tab: the Overworld biomes of the resolved World Seed, centred on the player, with a status panel (state
  * and Seed Source, and the built-in Crack's progress while the seed is not confirmed). Without a usable seed (unknown
  * or rejected) it explains how to get one instead, with the Crack's progress; an unconfirmed seed is drawn with a
  * visible warning. Once the Crack's seed is verified the screen switches to the map by itself. Drag to pan, wheel to zoom, hover for
  * the biome and coordinates. Tiles are computed by the {@link SeedMap} in the background and shown as they arrive.
+ * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
+ * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
+ * installed, opens this same screen on the Settings tab.
  */
 public final class SeedMapScreen extends Screen {
 
@@ -41,6 +50,12 @@ public final class SeedMapScreen extends Screen {
     private static final int TEXT = 0xFFFFFFFF;
     private static final int TEXT_DIM = 0xFFB0B8C0;
     private static final double WHEEL_ZOOM_STEP = 0.8;
+    private static final int TAB_WIDTH = 80;
+
+    /** The tabs of the screen. */
+    public enum Tab {
+        MAP, SETTINGS
+    }
 
     /** The last map opened, reused while the World Seed does not change so its tiles stay cached between openings. */
     private static @Nullable SeedMap lastMap;
@@ -48,12 +63,26 @@ public final class SeedMapScreen extends Screen {
     private final @Nullable SeedMap map;
     private final boolean vanillaOverworld;
     private final TileTextures textures = new TileTextures();
+    private final SettingsTab settingsTab = new SettingsTab();
     private @Nullable MapCamera camera;
+    private Tab tab = Tab.MAP;
+    /** The screen to go back to when closed (Mod Menu's list), or none to go back to the game. */
+    private @Nullable Screen parent;
+    /** Layers drawn now: those shown by default in the settings when the map opens. */
+    private final EnumSet<Layer> shownLayers = EnumSet.noneOf(Layer.class);
+    /** The settings the Layers above follow: a default changed in the Settings tab applies to the open map too. */
+    private Settings layerDefaults;
 
     private SeedMapScreen(@Nullable SeedMap map, boolean vanillaOverworld) {
         super(Component.translatable("screen.seedatlas.seed_map"));
         this.map = map;
         this.vanillaOverworld = vanillaOverworld;
+        this.layerDefaults = settings().get();
+        for (Layer layer : Layer.values()) {
+            if (layerDefaults.shownByDefault(layer)) {
+                shownLayers.add(layer);
+            }
+        }
     }
 
     /** Opens the Seed Map for the World Seed resolved for the current world, or explains why there is none. */
@@ -76,6 +105,31 @@ public final class SeedMapScreen extends Screen {
             && (status.state() == SeedState.CONFIRMED || status.state() == SeedState.CANDIDATE);
     }
 
+    /**
+     * Opens the Seed Map interface on its Settings tab, going back to {@code parent} when closed (Mod Menu's
+     * configuration button). Works in the title screen too, where there is no map to show.
+     */
+    public static SeedMapScreen openSettings(Minecraft minecraft, @Nullable Screen parent) {
+        SeedMapScreen screen = open(minecraft);
+        screen.tab = Tab.SETTINGS;
+        screen.parent = parent;
+        return screen;
+    }
+
+    private static SettingsStore settings() {
+        return SeedSession.settings();
+    }
+
+    /** The tab shown (for tests and tooling). */
+    public Tab tab() {
+        return tab;
+    }
+
+    /** True if {@code layer} is drawn now (for tests and tooling). */
+    public boolean shows(Layer layer) {
+        return shownLayers.contains(layer);
+    }
+
     /** The map currently shown, if any (for tests and tooling). */
     public @Nullable SeedMap map() {
         return map;
@@ -87,10 +141,27 @@ public final class SeedMapScreen extends Screen {
         SeedStatus status = SeedSession.status();
         boolean shown = map != null;
         if (usable(status) != shown || shown && status.worldSeed().getAsLong() != map.worldSeed()) {
-            MapCamera keep = camera;
             SeedMapScreen next = open(minecraft);
-            next.camera = keep;
+            next.camera = camera;
+            next.tab = tab;
+            next.parent = parent;
+            next.shownLayers.clear();
+            next.shownLayers.addAll(shownLayers);
             minecraft.gui.setScreen(next);
+            return;
+        }
+        Settings current = settings().get();
+        if (!current.equals(layerDefaults)) {
+            for (Layer layer : Layer.values()) {
+                if (current.shownByDefault(layer) != layerDefaults.shownByDefault(layer)) {
+                    if (current.shownByDefault(layer)) {
+                        shownLayers.add(layer);
+                    } else {
+                        shownLayers.remove(layer);
+                    }
+                }
+            }
+            layerDefaults = current;
         }
     }
 
@@ -99,6 +170,37 @@ public final class SeedMapScreen extends Screen {
         if (camera == null) {
             LocalPlayer player = minecraft.player;
             camera = player != null ? new MapCamera(player.getX(), player.getZ(), 2) : new MapCamera(0, 0, 2);
+        }
+        addRenderableWidget(tabButton(Tab.MAP, "screen.seedatlas.tab.map", width - 2 * TAB_WIDTH - 6));
+        addRenderableWidget(tabButton(Tab.SETTINGS, "screen.seedatlas.tab.settings", width - TAB_WIDTH - 2));
+        if (tab == Tab.SETTINGS) {
+            settingsTab.init(new SettingsTab.Context(minecraft, settings(), this), width, 26, this::addRenderableWidget);
+        }
+    }
+
+    private Button tabButton(Tab target, String key, int x) {
+        Button button = Button.builder(Component.translatable(key), pressed -> showTab(target))
+            .bounds(x, 2, TAB_WIDTH, SettingsTab.ROW_HEIGHT)
+            .build();
+        // The current tab is shown pressed in (inactive); the other one is a button like any other.
+        button.active = tab != target;
+        return button;
+    }
+
+    /** Switches to {@code target} (for the tab buttons, tests and tooling). */
+    public void showTab(Tab target) {
+        if (tab != target) {
+            tab = target;
+            rebuildWidgets();
+        }
+    }
+
+    @Override
+    public void onClose() {
+        if (parent != null) {
+            minecraft.gui.setScreen(parent);
+        } else {
+            super.onClose();
         }
     }
 
@@ -119,24 +221,33 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        boolean mapTab = tab == Tab.MAP;
         if (map == null) {
-            drawNoSeed(graphics);
-            return;
-        }
-        if (map.hasFailed()) {
+            if (mapTab) {
+                drawNoSeed(graphics);
+            }
+        } else if (map.hasFailed()) {
             graphics.centeredText(font, Component.translatable("screen.seedatlas.failed"), width / 2, height / 2 - 4, TEXT);
-            return;
-        }
-        if (!map.isReady()) {
+        } else if (!map.isReady()) {
             graphics.centeredText(font, Component.translatable("screen.seedatlas.preparing"), width / 2, height / 2 - 4, TEXT_DIM);
-            return;
+        } else {
+            int sampleStep = sampleStep();
+            if (shownLayers.contains(Layer.BIOMES)) {
+                drawTiles(graphics, sampleStep);
+            } else {
+                map.retainOnly(List.of());
+            }
+            drawPlayer(graphics);
+            if (mapTab) {
+                drawHud(graphics);
+                hoverTooltip(graphics, mouseX, mouseY, sampleStep);
+            }
         }
-        int sampleStep = sampleStep();
-        drawTiles(graphics, sampleStep);
-        drawPlayer(graphics);
-        drawHud(graphics);
-        hoverTooltip(graphics, mouseX, mouseY, sampleStep);
+        if (!mapTab) {
+            settingsTab.extract(graphics, font);
+        }
+        // Widgets (tab buttons, settings) on top of the map.
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
     }
 
     private int sampleStep() {
@@ -149,6 +260,7 @@ public final class SeedMapScreen extends Screen {
             camera.blockX(width, width), camera.blockZ(height, height), sampleStep);
         map.retainOnly(visible);
         textures.beginFrame();
+        BiomePalette palette = settings().get().palette();
         for (TileKey key : visible) {
             // Whole GUI pixels, rounded the same way for neighbouring tiles, so tiles meet without seams.
             int x0 = (int) Math.round(camera.screenX(key.minBlockX(), width));
@@ -156,7 +268,7 @@ public final class SeedMapScreen extends Screen {
             int x1 = (int) Math.round(camera.screenX(key.minBlockX() + key.blockSpan(), width));
             int y1 = (int) Math.round(camera.screenY(key.minBlockZ() + key.blockSpan(), height));
             Optional<BiomeTile> tile = map.tile(key);
-            DynamicTexture texture = tile.map(textures::texture).orElse(null);
+            DynamicTexture texture = tile.map(t -> textures.texture(t, palette)).orElse(null);
             if (texture != null) {
                 graphics.blit(texture.getTextureView(), texture.getSampler(), x0, y0, x1, y1, 0, 1, 0, 1);
             } else {
@@ -253,6 +365,11 @@ public final class SeedMapScreen extends Screen {
     }
 
     private void hoverTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, int sampleStep) {
+        if (!shownLayers.contains(Layer.BIOMES)) {
+            graphics.setTooltipForNextFrame(font, Component.translatable("screen.seedatlas.coordinates",
+                (int) Math.floor(camera.blockX(mouseX, width)), (int) Math.floor(camera.blockZ(mouseY, height))), mouseX, mouseY);
+            return;
+        }
         int blockX = (int) Math.floor(camera.blockX(mouseX, width));
         int blockZ = (int) Math.floor(camera.blockZ(mouseY, height));
         TileKey key = TileKey.containing(blockX, blockZ, sampleStep);
@@ -271,7 +388,7 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
-        if (camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+        if (tab == Tab.MAP && camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             camera.drag(dx, dy);
             return true;
         }
@@ -280,7 +397,7 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-        if (camera != null && scrollY != 0) {
+        if (tab == Tab.MAP && camera != null && scrollY != 0) {
             camera.zoomAt(Math.pow(WHEEL_ZOOM_STEP, scrollY), mouseX, mouseY, width, height);
             return true;
         }

@@ -20,7 +20,7 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 /**
  * Client-side commands (never sent to the server): {@code /seedatlas seed <seed>}, {@code /seedatlas seed forget},
  * {@code /seedatlas status}, and for the built-in Crack {@code /seedatlas crack status|pause|resume|reset|enable|disable}
- * (enable and disable change the setting the settings panel of ticket 14 will show).
+ * (enable and disable change the same setting as the Settings tab of the Seed Map).
  */
 public final class SeedCommands {
 

@@ -17,11 +17,18 @@ public final class SeedAtlasFabricClient implements ClientModInitializer {
     private static final KeyMapping.Category CATEGORY =
         KeyMapping.Category.register(Identifier.fromNamespaceAndPath(Constants.MOD_ID, Constants.MOD_ID));
 
+    private static KeyMapping openSeedMap;
+
+    /** The mod's only key, which opens the Seed Map (its Settings tab shows it and links to the vanilla controls). */
+    public static KeyMapping openSeedMapKey() {
+        return openSeedMap;
+    }
+
     @Override
     public void onInitializeClient() {
         // The mod's only key. Default: the key left of 1 (` in QWERTY, ² in AZERTY), free in vanilla and in the usual
-        // Map Mods (M, N...). Every setting lives in the Seed Map's own screen (ticket 14).
-        KeyMapping openSeedMap = KeyMappingHelper.registerKeyMapping(
+        // Map Mods (M, N...). Every setting lives in the Settings tab of the Seed Map screen.
+        openSeedMap = KeyMappingHelper.registerKeyMapping(
             new KeyMapping("key.seedatlas.open_seed_map", InputConstants.KEY_GRAVE, CATEGORY));
         SeedSession.register();
         SeedCommands.register();
