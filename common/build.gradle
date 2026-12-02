@@ -19,6 +19,12 @@ dependencies {
     testRuntimeOnly('org.junit.platform:junit-platform-launcher')
 }
 
+// Vanilla Minecraft on the unit-test classpath too, so tests can bootstrap the game (World Model, Seed Map).
+configurations {
+    testImplementation.extendsFrom(modDevCompileDependencies)
+    testRuntimeOnly.extendsFrom(modDevRuntimeDependencies)
+}
+
 tasks.named('test', Test) {
     useJUnitPlatform()
 }

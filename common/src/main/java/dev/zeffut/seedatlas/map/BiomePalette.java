@@ -97,6 +97,11 @@ public final class BiomePalette {
         return 0xFF000000 | (rgb != null ? rgb : fallbackRgb(biomeId));
     }
 
+    /** True if the biome has its own colour rather than one derived from its id. */
+    public static boolean isHandPicked(String biomeId) {
+        return RGB.containsKey(biomeId);
+    }
+
     private static int fallbackRgb(String biomeId) {
         int h = biomeId.hashCode() * 0x9E3779B9;
         h ^= h >>> 15;
