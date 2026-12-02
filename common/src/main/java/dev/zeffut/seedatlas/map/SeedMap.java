@@ -75,7 +75,7 @@ public final class SeedMap {
 
     private BiomeTile render(TileKey key) {
         WorldModel worldModel = model.join();
-        return BiomeTile.render(key,
+        return new BiomeTile(key,
             worldModel.sampleBiomes(key.minBlockX(), key.minBlockZ(), TileKey.SIZE, key.sampleStep(), SAMPLE_Y));
     }
 }

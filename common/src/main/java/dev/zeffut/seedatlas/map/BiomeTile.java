@@ -1,23 +1,48 @@
 package dev.zeffut.seedatlas.map;
 
 import dev.zeffut.seedatlas.world.BiomeGrid;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.Map;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.biome.Biome;
 
 /**
- * One rendered tile of the biome Layer: {@link TileKey#SIZE}² ARGB pixels (row-major, z then x) and the biome of
- * each pixel, for the hover tooltip. Never modified once built.
+ * One tile of the biome Layer: the biome of each of its {@link TileKey#SIZE}² pixels, sampled once, and their
+ * colours in a {@link BiomePalette}, worked out (and kept) the first time that palette is asked for. Changing the
+ * palette recolours the tiles without sampling the world again. Safe between threads.
  */
-public record BiomeTile(TileKey key, int[] argb, BiomeGrid biomes) {
+public final class BiomeTile {
 
-    static BiomeTile render(TileKey key, BiomeGrid biomes) {
+    private final TileKey key;
+    private final BiomeGrid biomes;
+    private final Map<BiomePalette, int[]> colours = new EnumMap<>(BiomePalette.class);
+
+    BiomeTile(TileKey key, BiomeGrid biomes) {
+        this.key = key;
+        this.biomes = biomes;
+    }
+
+    public TileKey key() {
+        return key;
+    }
+
+    /** ARGB pixels in {@code palette}, row-major (z then x). Do not modify the array. */
+    public synchronized int[] argb(BiomePalette palette) {
+        return colours.computeIfAbsent(palette, this::render);
+    }
+
+    private int[] render(BiomePalette palette) {
         int[] argb = new int[TileKey.SIZE * TileKey.SIZE];
+        // A tile holds few distinct biomes: look each colour up once.
+        Map<ResourceKey<Biome>, Integer> byBiome = new HashMap<>();
         for (int sz = 0; sz < TileKey.SIZE; sz++) {
             for (int sx = 0; sx < TileKey.SIZE; sx++) {
-                argb[sz * TileKey.SIZE + sx] = BiomePalette.argb(biomes.biomeAt(sx, sz).identifier().toString());
+                argb[sz * TileKey.SIZE + sx] = byBiome.computeIfAbsent(biomes.biomeAt(sx, sz),
+                    biome -> palette.argb(biome.identifier().toString()));
             }
         }
-        return new BiomeTile(key, argb, biomes);
+        return argb;
     }
 
     /** Biome shown at pixel (sx, sz) of the tile. */

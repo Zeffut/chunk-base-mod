@@ -35,8 +35,25 @@ class SeedMapTest {
             int blockX = key.minBlockX() + s[0] * 16, blockZ = key.minBlockZ() + s[1] * 16;
             var biome = model.biomeAt(blockX, SeedMap.SAMPLE_Y, blockZ);
             assertEquals(biome, tile.biomeAt(s[0], s[1]));
-            assertEquals(BiomePalette.argb(biome.identifier().toString()), tile.argb()[s[1] * TileKey.SIZE + s[0]]);
+            assertEquals(BiomePalette.IN_GAME.argb(biome.identifier().toString()), tile.argb(BiomePalette.IN_GAME)[s[1] * TileKey.SIZE + s[0]]);
         }
+    }
+
+    @Test
+    void aTileIsRecolouredInTheChosenPaletteWithoutSamplingTheWorldAgain() {
+        SeedMap map = SeedMap.open(SEED, Level.OVERWORLD);
+        TileKey key = new TileKey(16, 5, -7);
+        BiomeTile tile = awaitTile(map, key);
+
+        int[] inGame = tile.argb(BiomePalette.IN_GAME);
+        int[] classic = tile.argb(BiomePalette.CLASSIC);
+
+        for (int i : new int[] {0, 777, TileKey.SIZE * TileKey.SIZE - 1}) {
+            String biome = tile.biomeAt(i % TileKey.SIZE, i / TileKey.SIZE).identifier().toString();
+            assertEquals(BiomePalette.IN_GAME.argb(biome), inGame[i]);
+            assertEquals(BiomePalette.CLASSIC.argb(biome), classic[i]);
+        }
+        assertEquals(tile, map.tile(key).orElseThrow(), "the same cached tile, not a new computation");
     }
 
     private static BiomeTile awaitTile(SeedMap map, TileKey key) {
