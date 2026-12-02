@@ -71,8 +71,9 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
                 LOGGER.info("[ChunkBaseModClientTest] Crack stopped and restarted from the Settings tab");
                 closeScreen(context);
 
-                // A wrong seed: only the Hashed Seed read from the Login packet can reject it this early.
-                command(context, "chunkbasemod seed 1");
+                // A wrong seed, typed with the short alias /cbm: only the Hashed Seed read from the Login packet can
+                // reject it this early.
+                command(context, "cbm seed 1");
                 SeedStatus wrong = awaitStatus(context, s -> s.state() == SeedState.REJECTED, "seed 1 rejected");
                 assertThat(wrong.reason().equals(Optional.of(SeedStatus.Reason.HASHED_SEED_MISMATCH)), "rejected by the Hashed Seed: " + wrong);
 

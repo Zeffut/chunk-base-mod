@@ -2,8 +2,10 @@ package dev.zeffut.chunkbasemod.fabric.seed;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import dev.zeffut.chunkbasemod.crack.CrackSession;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -17,9 +19,13 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
 /**
  * Client-side commands (never sent to the server): {@code /chunkbasemod seed <seed>}, {@code /chunkbasemod seed forget},
  * {@code /chunkbasemod status}, and for the built-in Crack {@code /chunkbasemod crack status|pause|resume|reset|enable|disable}
- * (enable and disable change the same setting as the Settings tab of the Seed Map).
+ * (enable and disable change the same setting as the Settings tab of the Seed Map). {@code /cbm} is a short alias of
+ * {@code /chunkbasemod}, with the same tree.
  */
 public final class SeedCommands {
+
+    /** The full name and its short alias, each with the whole tree (no redirect: Brigadier's are fragile on clients). */
+    public static final List<String> NAMES = List.of("chunkbasemod", "cbm");
 
     private SeedCommands() {
     }
@@ -29,7 +35,11 @@ public final class SeedCommands {
     }
 
     private static void register(CommandDispatcher<FabricClientCommandSource> dispatcher) {
-        dispatcher.register(literal("chunkbasemod")
+        NAMES.forEach(name -> dispatcher.register(tree(name)));
+    }
+
+    private static LiteralArgumentBuilder<FabricClientCommandSource> tree(String name) {
+        return literal(name)
             .then(literal("seed")
                 // Brigadier prefers a literal over an argument, so "forget" is never read as a text seed.
                 .then(literal("forget").executes(SeedCommands::forget))
@@ -49,7 +59,7 @@ public final class SeedCommands {
                     return result;
                 }))
                 .then(literal("enable").executes(context -> enableCrack(context, true)))
-                .then(literal("disable").executes(context -> enableCrack(context, false)))));
+                .then(literal("disable").executes(context -> enableCrack(context, false))));
     }
 
     private static int crackStatus(CommandContext<FabricClientCommandSource> context) {
