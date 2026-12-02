@@ -219,13 +219,18 @@ class CrackTest {
 
     @Test
     void theSeedCandidatesFeedSeedResolutionAsTheCrackSeedSource(@TempDir Path configDir) throws InterruptedException {
-        SeedResolution resolution = SeedResolution.start(PlayedWorld.server("play.example.net:25565"), new SeedProfiles(configDir), Runnable::run);
+        PlayedWorld world = PlayedWorld.server("play.example.net:25565");
+        SeedProfiles profiles = new SeedProfiles(configDir);
+        SeedResolution resolution = SeedResolution.start(world, profiles, Runnable::run);
         resolution.hashedSeed(BiomeManager.obfuscateSeed(SEED));
         crack = Crack.start(seeds -> resolution.propose(SeedSource.CRACK, seeds));
 
         observeStructuresOf(SEED, 2);
         crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
         await(() -> resolution.status().state() == SeedState.CONFIRMED, CRACK_TIMEOUT);
+        // The Seed Profile is saved on the Crack's thread just after the status is published: wait for it, or the
+        // temporary directory is deleted while it is written.
+        await(() -> profiles.seed(world).filter(seed -> seed.state() == SeedState.CONFIRMED).isPresent(), CRACK_TIMEOUT);
 
         assertEquals(OptionalLong.of(SEED), resolution.status().worldSeed());
         assertEquals(Optional.of(SeedSource.CRACK), resolution.status().source());
