@@ -49,7 +49,9 @@ public class ObservedFeaturesClientGameTest implements FabricClientGameTest {
     public void runTest(ClientGameTestContext context) {
         TestWorldSave save;
         Feature target;
-        try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> {
+        // Consistent settings leave structures out of the world: the finders need real ones.
+        try (TestSingleplayerContext world = context.worldBuilder().setUseConsistentSettings(false).adjustSettings(ui -> {
+            ui.setGenerateStructures(true);
             ui.setWorldType(new WorldCreationUiState.WorldTypeEntry(
                 ui.getSettings().worldgenLoadContext().lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL)));
             ui.setSeed(Long.toString(SEED));
