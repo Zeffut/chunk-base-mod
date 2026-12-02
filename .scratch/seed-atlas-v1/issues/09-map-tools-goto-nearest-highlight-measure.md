@@ -37,6 +37,7 @@
 - La marge de 192 blocs repose sur la taille des structures vanilla ; une structure plus étendue pourrait, en théorie, échapper à l'arrêt anticipé.
 - La recherche ne remplit pas le cache de la vue : les régions autour de la Feature trouvée sont revérifiées par la carte (dizaines de ms).
 - Rayon fixe de 10 000 blocs, non réglable.
+- Hors ticket : les 4 à 6 GameTests `crack_known_answer_*` (limités en ticks, Crack en fond) ont échoué deux fois par manque de CPU pendant que d'autres JVM lourdes tournaient sur la machine ; `./gradlew build` est passé dès qu'elles ont fini. Ils sont sensibles à la charge.
 - Le sélecteur de biome est un `CycleButton` (molette, clic, Maj+clic) : long à parcourir dans l'Overworld (une soixantaine de biomes), pas de recherche par nom.
 
 **Reste manuel (case 2 non cochée) :** en client de dev, monde normal, utiliser les quatre outils à l'œil (lisibilité de la rangée et des panneaux à d'autres échelles d'interface et en français, pulsation du cadre, confort du sélecteur de biomes), et aller à pied à une Feature trouvée par « Plus proche ».
