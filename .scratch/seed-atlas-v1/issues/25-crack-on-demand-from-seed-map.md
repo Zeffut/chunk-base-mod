@@ -21,10 +21,20 @@
 
 **Status:** in-progress
 
-- [ ] Tests JUnit par la façade : éteint par défaut ; le relevé ne lance pas le calcul ; calcul refusé avec une raison tant que les conditions manquent ; transitions start / stop / compute / annuler ; migration du réglage
+- [x] Tests JUnit par la façade : éteint par défaut ; le relevé ne lance pas le calcul ; calcul refusé avec une raison tant que les conditions manquent ; transitions start / stop / compute / annuler ; migration du réglage
 - [ ] GameTests client du Crack passés au nouveau flux, dont au moins un qui lance le cracker par le vrai bouton (vrais clics) et presse « Cracker la seed » ; captures de la liste des conditions et de la barre de progression
-- [ ] `PinsClientGameTest` reste la dernière classe des GameTests client
-- [ ] Corrections a, b, c
-- [ ] spec, ADR-0003 / 0006 si la sémantique change, README
+- [x] `PinsClientGameTest` reste la dernière classe des GameTests client
+- [x] Corrections a, b, c
+- [x] spec, ADR-0003 / 0006 si la sémantique change, README
 - [ ] `./gradlew build`, `:fabric:runClientGameTest`, `:fabric:runClientGameTest -PwithoutJourneyMap`, `:fabric:runXaeroClientGameTest`
 - [ ] Vérification manuelle
+
+## Comments
+
+**Décisions (agent, 2026-12-02).**
+- Le relevé lancé est retenu par serveur dans le Seed Profile (`"collecting"` ; l'ancien `"paused"` est ignoré, donc un Crack d'avant le ticket repart éteint). Le relevé automatique est un réglage global (`crack.auto_collect`, éteint) ; « Arrêter » l'emporte sur lui jusqu'à la fin de la session.
+- Le calcul est demandé pour la session : il suit les nouvelles Observations jusqu'à « Annuler », « Arrêter », `reset` ou la World Seed confirmée ; il ne repart jamais seul.
+- `crack.enabled` est abandonné (retiré du fichier à la relecture) : un `true` écrit comme simple défaut ne rallume rien. `crack enable|disable` disparaissent ; `pause`/`resume` restent comme alias de `stop`/`start`.
+- Brigadier : `seed forget`, `seed set <texte>` et `seed <nombre>` (argument long) ne se chevauchent plus ; `/cbm seed 1` marche toujours. Un GameTest client vérifie `findAmbiguities` sur l'arbre réel.
+- Correction c : `VanillaWorldgen` lit `ServerPacksSource.createVanillaPackSource()` directement, sans PackRepository (Fabric et d'autres mods y ajoutent leurs packs) ; GameTest serveur `VanillaDataPackGameTest` (namespaces lus = `minecraft` seul ; le template `intact_horizontal_wall_stairs_5`, absent du jar vanilla lui-même, reste vide et n'est cherché qu'une fois par id). Ce test passait déjà avant le changement dans l'environnement de test (sans Essential) : le cas de l'instance du propriétaire n'est pas reproduit ici.
+- La page « World Seed inconnue » se compacte quand le panneau ne tient pas (fenêtre 854x480) : seul le titre reste au-dessus de la saisie, l'indication disparaît pendant le calcul, et les lignes redondantes (raison du bouton grisé, Structure Seeds restantes) sautent faute de place. Les GameTests vérifient que les boutons et la barre restent à l'écran.
