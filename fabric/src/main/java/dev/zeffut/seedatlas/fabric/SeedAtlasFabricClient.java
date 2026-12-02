@@ -1,12 +1,31 @@
 package dev.zeffut.seedatlas.fabric;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.fabric.map.SeedMapScreen;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
 
 public final class SeedAtlasFabricClient implements ClientModInitializer {
 
+    private static final KeyMapping.Category CATEGORY =
+        KeyMapping.Category.register(Identifier.fromNamespaceAndPath(Constants.MOD_ID, Constants.MOD_ID));
+
     @Override
     public void onInitializeClient() {
-        Constants.LOG.info("{} loaded on Fabric client", Constants.MOD_NAME);
+        // Default N: M is usually taken by Map Mods.
+        KeyMapping openSeedMap = KeyMappingHelper.registerKeyMapping(
+            new KeyMapping("key.seedatlas.open_seed_map", InputConstants.KEY_N, CATEGORY));
+        ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
+            while (openSeedMap.consumeClick()) {
+                if (minecraft.gui.screen() == null && minecraft.level != null) {
+                    minecraft.gui.setScreen(SeedMapScreen.open(minecraft));
+                }
+            }
+        });
+        Constants.LOG.info("{} loaded on Fabric client, key mapping {} registered", Constants.MOD_NAME, openSeedMap.getName());
     }
 }

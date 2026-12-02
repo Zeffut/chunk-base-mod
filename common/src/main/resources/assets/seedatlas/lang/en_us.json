@@ -1,0 +1,12 @@
+{
+  "key.category.seedatlas.seedatlas": "Seed Atlas",
+  "key.seedatlas.open_seed_map": "Open Seed Map",
+  "screen.seedatlas.seed_map": "Seed Map",
+  "screen.seedatlas.seed": "World Seed: %s",
+  "screen.seedatlas.seed_unknown": "World Seed unknown: multiplayer support is coming soon.",
+  "screen.seedatlas.preparing": "Preparing the map…",
+  "screen.seedatlas.failed": "The map could not be computed (see the game log).",
+  "screen.seedatlas.not_vanilla": "This world does not use the default Overworld generation: the map may be wrong.",
+  "screen.seedatlas.overworld_only": "Only the Overworld is mapped for now.",
+  "screen.seedatlas.coordinates": "X: %s  Z: %s"
+}

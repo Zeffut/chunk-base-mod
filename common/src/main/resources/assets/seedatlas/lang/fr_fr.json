@@ -1,0 +1,12 @@
+{
+  "key.category.seedatlas.seedatlas": "Seed Atlas",
+  "key.seedatlas.open_seed_map": "Ouvrir la Seed Map",
+  "screen.seedatlas.seed_map": "Seed Map",
+  "screen.seedatlas.seed": "Seed du monde : %s",
+  "screen.seedatlas.seed_unknown": "Seed du monde inconnue : le multijoueur arrive bientôt.",
+  "screen.seedatlas.preparing": "Préparation de la carte…",
+  "screen.seedatlas.failed": "La carte n'a pas pu être calculée (voir le journal du jeu).",
+  "screen.seedatlas.not_vanilla": "Ce monde n'utilise pas la génération par défaut de l'Overworld : la carte peut être fausse.",
+  "screen.seedatlas.overworld_only": "Seul l'Overworld est cartographié pour l'instant.",
+  "screen.seedatlas.coordinates": "X : %s  Z : %s"
+}
