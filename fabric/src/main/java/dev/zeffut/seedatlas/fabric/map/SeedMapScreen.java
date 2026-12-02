@@ -1,10 +1,15 @@
 package dev.zeffut.seedatlas.fabric.map;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import dev.zeffut.seedatlas.fabric.seed.SeedSession;
+import dev.zeffut.seedatlas.fabric.seed.SeedStatusText;
 import dev.zeffut.seedatlas.map.BiomeTile;
 import dev.zeffut.seedatlas.map.MapCamera;
 import dev.zeffut.seedatlas.map.SeedMap;
 import dev.zeffut.seedatlas.map.TileKey;
+import dev.zeffut.seedatlas.seed.SeedState;
+import dev.zeffut.seedatlas.seed.SeedStatus;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.client.Minecraft;
@@ -15,18 +20,22 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The Seed Map: the Overworld biomes of the World Seed, centred on the player. Drag to pan, wheel to zoom, hover for
+ * The Seed Map: the Overworld biomes of the resolved World Seed, centred on the player, with a status panel (state
+ * and Seed Source). Without a usable seed (unknown or rejected) it explains how to get one instead; an unconfirmed
+ * seed is drawn with a visible warning. Drag to pan, wheel to zoom, hover for
  * the biome and coordinates. Tiles are computed by the {@link SeedMap} in the background and shown as they arrive.
  */
 public final class SeedMapScreen extends Screen {
 
     private static final int BACKGROUND = 0xFF101418;
     private static final int PENDING_TILE = 0xFF1C2228;
+    private static final int PANEL = 0xB0101418;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int TEXT_DIM = 0xFFB0B8C0;
     private static final double WHEEL_ZOOM_STEP = 0.8;
@@ -45,17 +54,42 @@ public final class SeedMapScreen extends Screen {
         this.vanillaOverworld = vanillaOverworld;
     }
 
-    /** Opens the Seed Map for the current world (singleplayer), or the "seed unknown" message (multiplayer). */
+    /** Opens the Seed Map for the World Seed resolved for the current world, or explains why there is none. */
     public static SeedMapScreen open(Minecraft minecraft) {
-        Optional<SingleplayerSeed> seed = SingleplayerSeed.read(minecraft);
-        if (seed.isEmpty()) {
+        SeedStatus status = SeedSession.status();
+        if (!usable(status)) {
             return new SeedMapScreen(null, true);
         }
-        long worldSeed = seed.get().worldSeed();
+        long worldSeed = status.worldSeed().getAsLong();
         if (lastMap == null || lastMap.worldSeed() != worldSeed || lastMap.hasFailed()) {
             lastMap = SeedMap.open(worldSeed, Level.OVERWORLD);
         }
-        return new SeedMapScreen(lastMap, seed.get().vanillaOverworld());
+        boolean vanillaOverworld = SingleplayerSeed.read(minecraft).map(SingleplayerSeed::vanillaOverworld).orElse(true);
+        return new SeedMapScreen(lastMap, vanillaOverworld);
+    }
+
+    /** A map is drawn for a Confirmed seed, and for a Candidate with a warning; never for a Rejected one. */
+    private static boolean usable(SeedStatus status) {
+        return status.worldSeed().isPresent()
+            && (status.state() == SeedState.CONFIRMED || status.state() == SeedState.CANDIDATE);
+    }
+
+    /** The map currently shown, if any (for tests and tooling). */
+    public @Nullable SeedMap map() {
+        return map;
+    }
+
+    @Override
+    public void tick() {
+        // The seed changed while the screen was open (typed, forgotten, rejected): show the right map or message.
+        SeedStatus status = SeedSession.status();
+        boolean shown = map != null;
+        if (usable(status) != shown || shown && status.worldSeed().getAsLong() != map.worldSeed()) {
+            MapCamera keep = camera;
+            SeedMapScreen next = open(minecraft);
+            next.camera = keep;
+            minecraft.gui.setScreen(next);
+        }
     }
 
     @Override
@@ -85,7 +119,7 @@ public final class SeedMapScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         if (map == null) {
-            graphics.centeredText(font, Component.translatable("screen.seedatlas.seed_unknown"), width / 2, height / 2 - 4, TEXT);
+            drawNoSeed(graphics);
             return;
         }
         if (map.hasFailed()) {
@@ -149,17 +183,62 @@ public final class SeedMapScreen extends Screen {
         graphics.pose().popMatrix();
     }
 
+    private void drawNoSeed(GuiGraphicsExtractor graphics) {
+        SeedStatus status = SeedSession.status();
+        List<Line> lines = new ArrayList<>();
+        if (status.state() == SeedState.REJECTED) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.seed_rejected",
+                Long.toString(status.worldSeed().orElse(0))), SeedStatusText.REJECTED_COLOUR));
+            lines.add(new Line(SeedStatusText.reason(status), TEXT_DIM));
+        } else {
+            lines.add(new Line(Component.translatable("screen.seedatlas.seed_unknown"), TEXT));
+            lines.add(new Line(Component.translatable("screen.seedatlas.seed_unknown.why"), TEXT_DIM));
+        }
+        lines.add(new Line(Component.translatable("seedatlas.status.how_to"), TEXT));
+        int y = height / 2 - 20;
+        for (Line line : lines) {
+            for (FormattedCharSequence part : font.split(line.text(), width - 20)) {
+                graphics.centeredText(font, part, width / 2, y, line.colour());
+                y += 12;
+            }
+        }
+    }
+
+    private record Line(Component text, int colour) {
+    }
+
+    /**
+     * Status panel on a dark backing: title, World Seed, state and Seed Source, and a warning while the seed is not
+     * confirmed.
+     */
     private void drawHud(GuiGraphicsExtractor graphics) {
-        graphics.text(font, title, 6, 6, TEXT);
-        graphics.text(font, Component.translatable("screen.seedatlas.seed", Long.toString(map.worldSeed())), 6, 18, TEXT_DIM);
-        int line = 30;
+        SeedStatus status = SeedSession.status();
+        List<Line> lines = new ArrayList<>();
+        lines.add(new Line(title, TEXT));
+        lines.add(new Line(Component.translatable("screen.seedatlas.seed", Long.toString(map.worldSeed())), TEXT_DIM));
+        lines.add(new Line(SeedStatusText.summary(status), SeedStatusText.colour(status.state())));
+        if (status.state() == SeedState.CANDIDATE) {
+            lines.add(new Line(Component.translatable("screen.seedatlas.unconfirmed"), SeedStatusText.WARNING_COLOUR));
+            status.reason().ifPresent(reason -> lines.add(new Line(SeedStatusText.reason(status), SeedStatusText.WARNING_COLOUR)));
+        }
         if (!vanillaOverworld) {
-            graphics.text(font, Component.translatable("screen.seedatlas.not_vanilla"), 6, line, 0xFFFFB040);
-            line += 12;
+            lines.add(new Line(Component.translatable("screen.seedatlas.not_vanilla"), SeedStatusText.WARNING_COLOUR));
         }
         LocalPlayer player = minecraft.player;
         if (player != null && !Level.OVERWORLD.equals(player.level().dimension())) {
-            graphics.text(font, Component.translatable("screen.seedatlas.overworld_only"), 6, line, TEXT_DIM);
+            lines.add(new Line(Component.translatable("screen.seedatlas.overworld_only"), TEXT_DIM));
+        }
+        int maxWidth = Math.max(100, Math.min(width / 2, 260));
+        List<List<FormattedCharSequence>> wrapped = lines.stream().map(line -> font.split(line.text(), maxWidth)).toList();
+        int panelWidth = wrapped.stream().flatMap(List::stream).mapToInt(font::width).max().orElse(0);
+        int panelHeight = (int) wrapped.stream().mapToLong(List::size).sum() * 11;
+        graphics.fill(2, 2, 10 + panelWidth, 5 + panelHeight + 2, PANEL);
+        int y = 6;
+        for (int i = 0; i < lines.size(); i++) {
+            for (FormattedCharSequence part : wrapped.get(i)) {
+                graphics.text(font, part, 6, y, lines.get(i).colour());
+                y += 11;
+            }
         }
     }
 

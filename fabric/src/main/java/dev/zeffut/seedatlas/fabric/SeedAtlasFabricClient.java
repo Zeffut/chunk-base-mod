@@ -3,6 +3,9 @@ package dev.zeffut.seedatlas.fabric;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.fabric.map.SeedMapScreen;
+import dev.zeffut.seedatlas.fabric.seed.BiomeObserver;
+import dev.zeffut.seedatlas.fabric.seed.SeedCommands;
+import dev.zeffut.seedatlas.fabric.seed.SeedSession;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -19,7 +22,12 @@ public final class SeedAtlasFabricClient implements ClientModInitializer {
         // Default N: M is usually taken by Map Mods.
         KeyMapping openSeedMap = KeyMappingHelper.registerKeyMapping(
             new KeyMapping("key.seedatlas.open_seed_map", InputConstants.KEY_N, CATEGORY));
+        SeedSession.register();
+        SeedCommands.register();
+        BiomeObserver biomeObserver = new BiomeObserver();
         ClientTickEvents.END_CLIENT_TICK.register(minecraft -> {
+            biomeObserver.tick(minecraft);
+            SeedSession.tick(minecraft);
             while (openSeedMap.consumeClick()) {
                 if (minecraft.gui.screen() == null && minecraft.level != null) {
                     minecraft.gui.setScreen(SeedMapScreen.open(minecraft));

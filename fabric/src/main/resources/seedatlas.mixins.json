@@ -1,0 +1,12 @@
+{
+    "required": true,
+    "minVersion": "0.8",
+    "package": "dev.zeffut.seedatlas.fabric.mixin",
+    "compatibilityLevel": "JAVA_25",
+    "client": [
+        "ClientPacketListenerMixin"
+    ],
+    "injectors": {
+        "defaultRequire": 1
+    }
+}
