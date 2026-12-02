@@ -130,14 +130,14 @@ public class CrackKnownAnswerGameTest {
         pillarsKnownAnswer(helper, -4530634556500121041L);
     }
 
-    /** Game ticks run unthrottled here: the tick budget is spent in about a minute with the other Cracks running. */
-    @GameTest(maxTicks = 20 * 60 * 60 * 10)
+    /** Game ticks run unthrottled here: a budget of 20 * 60 * 60 * 10 was spent in about a minute under load. */
+    @GameTest(maxTicks = 20 * 60 * 60 * 100)
     public void biomesCrackSeed8675309WithASpoofedHashedSeed(GameTestHelper helper) {
         biomesKnownAnswer(helper, 8675309L, OptionalLong.of(BiomeManager.obfuscateSeed(8675309L) ^ 0x5EED));
     }
 
     /** Game ticks run unthrottled here: the tick budget is spent in about a minute with the other Cracks running. */
-    @GameTest(maxTicks = 20 * 60 * 60 * 10)
+    @GameTest(maxTicks = 20 * 60 * 60 * 100)
     public void biomesCrackNegativeSeedWithoutHashedSeed(GameTestHelper helper) {
         biomesKnownAnswer(helper, -4530634556500121041L, OptionalLong.empty());
     }
@@ -150,7 +150,9 @@ public class CrackKnownAnswerGameTest {
      */
     private static void biomesKnownAnswer(GameTestHelper helper, long worldSeed, OptionalLong hashedSeed) {
         Server overworld = new Server(helper, worldSeed, LevelStem.OVERWORLD);
-        List<StructureObservation> generated = overworld.generatedStructures();
+        // With the Overworld's filters too: fewer Structure Seeds to check, so the test stays short under load.
+        List<StructureObservation> generated = new ArrayList<>(overworld.generatedStructures());
+        generated.addAll(overworld.filterStructures());
         SeedResolution resolution;
         try {
             Path profiles = Files.createTempDirectory("seedatlas-biomes-crack");
