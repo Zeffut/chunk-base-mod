@@ -1,6 +1,7 @@
 package dev.zeffut.seedatlas.map;
 
 import dev.zeffut.seedatlas.world.FeatureKind;
+import dev.zeffut.seedatlas.world.VanillaDimensions;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -48,7 +49,7 @@ public enum Layer {
     NETHER_RUINED_PORTAL(FeatureKind.NETHER_RUINED_PORTAL, true),
     END_CITY(FeatureKind.END_CITY, true);
 
-    private static final Set<ResourceKey<Level>> MAPPED = Set.of(Level.OVERWORLD, Level.NETHER, Level.END);
+    private static final Set<ResourceKey<Level>> MAPPED = Set.of(VanillaDimensions.OVERWORLD, VanillaDimensions.NETHER, VanillaDimensions.END);
 
     private final String id;
     private final FeatureKind featureKind;
@@ -74,7 +75,7 @@ public enum Layer {
         if (featureKind != null) {
             return featureKind.dimension().equals(dimension);
         }
-        return this == BIOMES ? MAPPED.contains(dimension) : Level.OVERWORLD.equals(dimension);
+        return this == BIOMES ? MAPPED.contains(dimension) : VanillaDimensions.OVERWORLD.equals(dimension);
     }
 
     /** The Layer drawing the Features of {@code kind}. */

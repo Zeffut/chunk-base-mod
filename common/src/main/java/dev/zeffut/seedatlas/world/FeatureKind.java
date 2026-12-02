@@ -42,13 +42,13 @@ public enum FeatureKind {
     STRONGHOLD("stronghold", "strongholds", 64, 1536),
 
     /** Draws 2 in 5 of the {@code nether_complexes} chunks (spacing 27 chunks); starts at y = 64. */
-    FORTRESS("fortress", "nether_complexes", "fortress", Level.NETHER, 64, 680),
+    FORTRESS("fortress", "nether_complexes", "fortress", VanillaDimensions.NETHER, 64, 680),
     /** Draws 3 in 5 of the {@code nether_complexes} chunks, never in basalt deltas (a fortress then); starts at y = 33. */
-    BASTION_REMNANT("bastion_remnant", "nether_complexes", "bastion_remnant", Level.NETHER, 33, 560),
+    BASTION_REMNANT("bastion_remnant", "nether_complexes", "bastion_remnant", VanillaDimensions.NETHER, 33, 560),
     /** The Nether's ruined portals: spacing 40 chunks, a portal at nearly every placement chunk. */
-    NETHER_RUINED_PORTAL("ruined_portal_nether", "ruined_portals", "ruined_portal_nether", Level.NETHER, 64, 40 * 16),
+    NETHER_RUINED_PORTAL("ruined_portal_nether", "ruined_portals", "ruined_portal_nether", VanillaDimensions.NETHER, 64, 40 * 16),
     /** Spacing 20 chunks, but only on the outer islands' higher ground (y 60 and more): about half the chunks. */
-    END_CITY("end_city", "end_cities", null, Level.END, 64, 28 * 16);
+    END_CITY("end_city", "end_cities", null, VanillaDimensions.END, 64, 28 * 16);
 
     private final String id;
     private final ResourceKey<StructureSet> structureSet;
@@ -58,7 +58,7 @@ public enum FeatureKind {
     private final int typicalSpacing;
 
     FeatureKind(String id, String structureSet, int probeY, int typicalSpacing) {
-        this(id, structureSet, null, Level.OVERWORLD, probeY, typicalSpacing);
+        this(id, structureSet, null, VanillaDimensions.OVERWORLD, probeY, typicalSpacing);
     }
 
     FeatureKind(String id, String structureSet, @Nullable String structure, ResourceKey<Level> dimension, int probeY, int typicalSpacing) {
