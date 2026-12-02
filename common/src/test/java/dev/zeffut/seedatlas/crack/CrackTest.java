@@ -143,6 +143,7 @@ class CrackTest {
         assertEquals(CrackState.FOUND, crack.progress().state());
         assertEquals(List.of(List.of(SEED)), proposed);
         assertEquals(1, crack.progress().worldSeedCandidates());
+        assertEquals(CrackProgress.Path.LIFTING, crack.progress().path());
     }
 
     @Test
@@ -259,6 +260,7 @@ class CrackTest {
             + " workers in " + (System.nanoTime() - started) / 1_000_000 + " ms, " + crack.progress());
 
         assertEquals(CrackState.FOUND, crack.progress().state());
+        assertEquals(CrackProgress.Path.PILLARS, crack.progress().path());
         assertEquals(List.of(List.of(SEED)), proposed);
     }
 
@@ -307,17 +309,16 @@ class CrackTest {
 
     @Test
     void theLiftingStillWinsWhenItFinishesBeforeThePillars() throws InterruptedException {
-        // Two of each lifting kind lift in about a second; the pillars' 2^32 take longer: the first result wins.
+        // Two of each lifting kind lift in about a second; the pillars' 2^32 take far longer, on the same pool: the
+        // lifting finishes first and wins. Which path found the Structure Seeds is asserted, not the time it took.
         crack = Crack.start(proposed::add);
         crack.hashedSeed(BiomeManager.obfuscateSeed(SEED));
         crack.observe(PillarObservationTest.vanillaPillars(SEED));
-        long started = System.nanoTime();
         observeStructuresOf(SEED, 2);
         await(() -> crack.progress().state() == CrackState.FOUND || crack.progress().state() == CrackState.FAILED, CRACK_TIMEOUT);
-        long millis = (System.nanoTime() - started) / 1_000_000;
 
         assertEquals(List.of(List.of(SEED)), proposed);
-        assertTrue(millis < 5000, "found in " + millis + " ms");
+        assertEquals(CrackProgress.Path.LIFTING, crack.progress().path());
         Thread.sleep(500);
         assertTrue(runningCrackThreads().isEmpty(), "the losing path still computes: " + runningCrackThreads());
     }

@@ -18,10 +18,16 @@ import java.util.List;
  * @param biomeChecked            World Seeds checked against the biome Observations so far, when the Hashed Seed
  *                                gives none (ticket 19)
  * @param biomeToCheck            World Seeds the biome check has to try: 2^16 per Structure Seed (0 when it never ran)
+ * @param path                    the path that found the Structure Seeds ({@link Path#NONE} before)
  */
 public record CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
                             int structureSeedCandidates, int worldSeedCandidates, boolean pillarsSeen,
-                            List<Integer> pillarSeeds, long biomeChecked, long biomeToCheck) {
+                            List<Integer> pillarSeeds, long biomeChecked, long biomeToCheck, Path path) {
+
+    /** How the Structure Seeds were found: the lifting, or the End's pillars (ticket 18) when they won the race. */
+    public enum Path {
+        NONE, LIFTING, PILLARS
+    }
 
     /** Lifting bits needed before the lifting starts (SeedcrackerX's threshold). */
     public static final int LIFTING_BITS_NEEDED = 40;
@@ -38,7 +44,8 @@ public record CrackProgress(CrackState state, double liftingBits, double filterB
     /** Before any biome check. */
     public CrackProgress(CrackState state, double liftingBits, double filterBits, int observations,
                          int structureSeedCandidates, int worldSeedCandidates, boolean pillarsSeen, List<Integer> pillarSeeds) {
-        this(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates, pillarsSeen, pillarSeeds, 0, 0);
+        this(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates, pillarsSeen, pillarSeeds, 0, 0,
+            Path.NONE);
     }
 
     /** Without the End's pillars. */
@@ -60,7 +67,7 @@ public record CrackProgress(CrackState state, double liftingBits, double filterB
     /** The same progress in another state. */
     public CrackProgress withState(CrackState state) {
         return new CrackProgress(state, liftingBits, filterBits, observations, structureSeedCandidates, worldSeedCandidates,
-            pillarsSeen, pillarSeeds, biomeChecked, biomeToCheck);
+            pillarsSeen, pillarSeeds, biomeChecked, biomeToCheck, path);
     }
 
     /** Whether the biome check is trying World Seeds right now. */

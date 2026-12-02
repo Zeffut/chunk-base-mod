@@ -74,6 +74,7 @@ public final class Crack implements AutoCloseable {
     private volatile CrackState state = CrackState.NEED_MORE_DATA;
     private volatile int structureSeedCount;
     private volatile int worldSeedCount;
+    private volatile CrackProgress.Path path = CrackProgress.Path.NONE;
     private Set<Long> structureSeeds;
     private Set<StructureObservation> liftedFrom = Set.of();
     /** Whether {@code structureSeeds} were checked against the pillar seeds. */
@@ -168,7 +169,7 @@ public final class Crack implements AutoCloseable {
         List<Integer> seeds = pillarSeeds;
         return new CrackProgress(state, CrackProgress.liftingBits(observations), CrackProgress.filterBits(observations),
             observations.size(), structureSeedCount, worldSeedCount, seeds != null, seeds != null ? seeds : List.of(),
-            Math.min(biomeChecked.get(), biomeToCheck), biomeToCheck);
+            Math.min(biomeChecked.get(), biomeToCheck), biomeToCheck, path);
     }
 
     /**
@@ -258,10 +259,11 @@ public final class Crack implements AutoCloseable {
                 // as with the pillars, which may give the faster path.
                 long count = liftingCount(seen);
                 BooleanSupplier superseded = () -> cancelled.getAsBoolean() || liftingCount > count || this.pillarSeeds != null;
-                found = new Found(Lifting.structureSeeds(seen, workers, superseded), seen);
+                found = new Found(Lifting.structureSeeds(seen, workers, superseded), seen, CrackProgress.Path.LIFTING);
             }
             structureSeeds = new HashSet<>(found.structureSeeds);
             liftedFrom = found.from;
+            path = found.path;
             pillarsApplied = false;
         } else if (!liftedFrom.containsAll(seen)) {
             structureSeeds = Lifting.reduce(structureSeeds, seen);
@@ -335,8 +337,8 @@ public final class Crack implements AutoCloseable {
         return survivors.isEmpty() ? CrackState.FAILED : CrackState.NEED_MORE_DATA;
     }
 
-    /** Structure Seeds found, and the Observations they were found from. */
-    private record Found(Set<Long> structureSeeds, Set<StructureObservation> from) {
+    /** Structure Seeds found, the Observations they were found from, and by which path. */
+    private record Found(Set<Long> structureSeeds, Set<StructureObservation> from, CrackProgress.Path path) {
     }
 
     private static long liftingCount(Set<StructureObservation> observations) {
@@ -351,7 +353,8 @@ public final class Crack implements AutoCloseable {
     private Found race(Set<StructureObservation> seen, List<Integer> pillarSeeds, BooleanSupplier cancelled) {
         AtomicBoolean liftingWon = new AtomicBoolean();
         CompletableFuture<Found> pillarsPath = CompletableFuture.supplyAsync(() -> new Found(
-            Pillars.structureSeeds(pillarSeeds, seen, workers, () -> cancelled.getAsBoolean() || liftingWon.get()), seen), racer);
+            Pillars.structureSeeds(pillarSeeds, seen, workers, () -> cancelled.getAsBoolean() || liftingWon.get()), seen,
+            CrackProgress.Path.PILLARS), racer);
         Found lifted = null;
         while (lifted == null && !cancelled.getAsBoolean() && !pillarsPath.isDone()) {
             Set<StructureObservation> now;
@@ -370,7 +373,7 @@ public final class Crack implements AutoCloseable {
             long count = liftingCount(now);
             try {
                 lifted = new Found(Lifting.structureSeeds(now, workers,
-                    () -> cancelled.getAsBoolean() || pillarsPath.isDone() || liftingCount > count), now);
+                    () -> cancelled.getAsBoolean() || pillarsPath.isDone() || liftingCount > count), now, CrackProgress.Path.LIFTING);
             } catch (CancellationException e) {
                 // Superseded by more lifting structures, beaten by the pillars, or cancelled: the loop tells which.
             }
