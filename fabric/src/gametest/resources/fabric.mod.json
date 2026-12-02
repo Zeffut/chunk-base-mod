@@ -32,6 +32,7 @@
             "dev.zeffut.seedatlas.fabric.gametest.CompletedFeaturesClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.JourneyMapClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.ObservedFeaturesClientGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.SeedEntryClientGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.PinsClientGameTest"
         ],
         "journeymap": [

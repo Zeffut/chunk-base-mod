@@ -4,15 +4,12 @@ import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.context.CommandContext;
 import dev.zeffut.seedatlas.crack.CrackSession;
-import dev.zeffut.seedatlas.seed.SeedResolution;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.level.levelgen.WorldOptions;
 
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
 import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
@@ -86,45 +83,25 @@ public final class SeedCommands {
     }
 
     private static int setSeed(CommandContext<FabricClientCommandSource> context) {
-        Optional<SeedResolution> resolution = resolution(context);
-        if (resolution.isEmpty()) {
-            return 0;
-        }
-        if (SeedSession.isSingleplayer()) {
-            context.getSource().sendError(Component.translatable("seedatlas.command.singleplayer"));
-            return 0;
-        }
-        // Numbers as numbers, any other text hashed the way the world creation screen does.
-        OptionalLong seed = WorldOptions.parseSeed(StringArgumentType.getString(context, "seed"));
-        if (seed.isEmpty()) {
-            context.getSource().sendError(Component.translatable("seedatlas.command.empty_seed"));
-            return 0;
-        }
-        resolution.get().manualSeed(seed.getAsLong());
-        context.getSource().sendFeedback(Component.translatable("seedatlas.command.seed_set", Long.toString(seed.getAsLong())));
-        return 1;
+        return tell(context, ManualSeed.type(StringArgumentType.getString(context, "seed")));
     }
 
     private static int forget(CommandContext<FabricClientCommandSource> context) {
-        Optional<SeedResolution> resolution = resolution(context);
-        if (resolution.isEmpty()) {
-            return 0;
+        return tell(context, ManualSeed.forget());
+    }
+
+    /** The outcome of a typed seed, as the Seed Map's seed entry gets it, in chat. */
+    private static int tell(CommandContext<FabricClientCommandSource> context, ManualSeed.Outcome outcome) {
+        if (outcome.done()) {
+            context.getSource().sendFeedback(outcome.message());
+            return 1;
         }
-        resolution.get().forget();
-        context.getSource().sendFeedback(Component.translatable("seedatlas.command.forgotten"));
-        return 1;
+        context.getSource().sendError(outcome.message());
+        return 0;
     }
 
     private static int status(CommandContext<FabricClientCommandSource> context) {
         SeedStatusText.details(SeedSession.status()).forEach(context.getSource()::sendFeedback);
         return 1;
-    }
-
-    private static Optional<SeedResolution> resolution(CommandContext<FabricClientCommandSource> context) {
-        Optional<SeedResolution> resolution = SeedSession.current();
-        if (resolution.isEmpty()) {
-            context.getSource().sendError(Component.translatable("seedatlas.command.no_world"));
-        }
-        return resolution;
     }
 }

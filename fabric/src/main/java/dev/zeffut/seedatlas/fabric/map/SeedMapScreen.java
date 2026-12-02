@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.seedatlas.Settings;
 import dev.zeffut.seedatlas.SettingsStore;
 import dev.zeffut.seedatlas.fabric.seed.CrackStatusText;
+import dev.zeffut.seedatlas.fabric.seed.ManualSeed;
 import dev.zeffut.seedatlas.fabric.seed.SeedSession;
 import dev.zeffut.seedatlas.fabric.seed.SeedStatusText;
 import dev.zeffut.seedatlas.map.BiomePalette;
@@ -38,6 +39,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -85,6 +87,10 @@ import org.jspecify.annotations.Nullable;
  * Features the player saw in game (structures recognised in the chunks received, {@link SeedSession#observed()}) are
  * Observed: their icon carries a small blue eye badge at its top right, and their tooltip says Observed instead of
  * Predicted.
+ * In multiplayer the World Seed can be typed in the screen ({@link SeedEntry}, ticket 22), as with
+ * {@code /seedatlas seed <seed>}: on the "World Seed unknown" (or rejected) page of the Map tab, and in the World Seed
+ * section of the Settings tab, which also tells the current seed and can forget it. Enter in the field submits. In
+ * singleplayer there is no entry: the World Seed is read from the world.
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
@@ -129,6 +135,8 @@ public final class SeedMapScreen extends Screen {
     /** Mapped dimensions, in the order of the selector. */
     private static final List<ResourceKey<Level>> DIMENSIONS = List.of(Level.OVERWORLD, Level.NETHER, Level.END);
     private static final int DIMENSION_BUTTON_HEIGHT = 16;
+    /** Height of the seed entry's field and button on the "World Seed unknown" page. */
+    private static final int NO_SEED_ROW = 20;
     private static final int PORTAL_LINK = 0xFF80E0FF;
     private static final int MARK = 0xFFFFD040;
     private static final int TOOL = 0xFFFFA0A0;
@@ -155,6 +163,13 @@ public final class SeedMapScreen extends Screen {
     private boolean widgetsBuilt;
     private final TileTextures textures = new TileTextures();
     private final SettingsTab settingsTab = new SettingsTab();
+    /** The World Seed entry, kept when the screen is reopened for a new seed. */
+    private SeedEntry seedEntry = new SeedEntry();
+    /** The seed status the widgets were built for: the Settings tab's World Seed rows show it. */
+    private SeedStatus builtStatus = SeedStatus.UNKNOWN;
+    /** The seed entry of the "World Seed unknown" page, placed under its text at each frame. */
+    private @Nullable EditBox noSeedField;
+    private @Nullable Button noSeedButton;
     private @Nullable MapCamera camera;
     private Tab tab = Tab.MAP;
     /** The screen to go back to when closed (Mod Menu's list), or none to go back to the game. */
@@ -515,8 +530,15 @@ public final class SeedMapScreen extends Screen {
             next.parent = parent;
             next.shownLayers.clear();
             next.shownLayers.addAll(shownLayers);
+            seedEntry.statusChanged();
+            next.seedEntry = seedEntry;
             minecraft.gui.setScreen(next);
             return;
+        }
+        // Same seed, new status (verified, forgotten...): the World Seed rows and the entry's message follow.
+        if (!sameSeedStatus(status, builtStatus) && widgetsBuilt) {
+            seedEntry.statusChanged();
+            rebuildWidgets();
         }
         Settings current = settings().get();
         if (!current.equals(layerDefaults)) {
@@ -533,9 +555,27 @@ public final class SeedMapScreen extends Screen {
         }
     }
 
+    private static boolean sameSeedStatus(SeedStatus a, SeedStatus b) {
+        return a.state() == b.state() && a.worldSeed().equals(b.worldSeed()) && a.source().equals(b.source())
+            && a.reason().equals(b.reason());
+    }
+
+    /** The seed entry's text field shown now, if any (tests and tooling). */
+    public Optional<EditBox> seedField() {
+        return children().stream().filter(seedEntry::isField).map(EditBox.class::cast).findFirst();
+    }
+
+    /** The message of the last seed typed or forgotten in the screen, until the seed status changes (tests and tooling). */
+    public Optional<String> seedEntryMessage() {
+        return seedEntry.feedback().map(outcome -> outcome.message().getString());
+    }
+
     @Override
     protected void init() {
         widgetsBuilt = true;
+        builtStatus = SeedSession.status();
+        noSeedField = null;
+        noSeedButton = null;
         if (camera == null) {
             LocalPlayer player = minecraft.player;
             camera = player != null ? new MapCamera(player.getX(), player.getZ(), 2) : new MapCamera(0, 0, 2);
@@ -543,7 +583,7 @@ public final class SeedMapScreen extends Screen {
         addRenderableWidget(tabButton(Tab.MAP, "screen.seedatlas.tab.map", width - 2 * TAB_WIDTH - 6));
         addRenderableWidget(tabButton(Tab.SETTINGS, "screen.seedatlas.tab.settings", width - TAB_WIDTH - 2));
         if (tab == Tab.SETTINGS) {
-            settingsTab.init(new SettingsTab.Context(minecraft, settings(), this), width, height, 26, this::addRenderableWidget);
+            settingsTab.init(new SettingsTab.Context(minecraft, settings(), this, seedEntry), width, height, 26, this::addRenderableWidget);
         } else if (map != null) {
             sidebar.init(minecraft, sidebarTarget, Layer.in(dimension), Layer.featureKindsIn(dimension), width, height, this::addRenderableWidget, this::rebuildWidgets);
             int x = 2;
@@ -559,6 +599,15 @@ public final class SeedMapScreen extends Screen {
                 x += button.getWidth() + 2;
             }
             toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, sidebar.left() - 4, this::addRenderableWidget);
+        } else if (ManualSeed.available()) {
+            // "World Seed unknown": the field and its button, centred; drawNoSeed puts them under the text.
+            int buttonWidth = Math.max(60, font.width(Component.translatable("screen.seedatlas.seed_entry.use")) + 16);
+            int fieldWidth = Math.min(200, width - buttonWidth - 24);
+            int left = (width - fieldWidth - 4 - buttonWidth) / 2;
+            noSeedField = addRenderableWidget(seedEntry.field(font, left, height / 2, fieldWidth, NO_SEED_ROW));
+            noSeedButton = seedEntry.submitButton("screen.seedatlas.seed_entry.use");
+            noSeedButton.setRectangle(buttonWidth, NO_SEED_ROW, left + fieldWidth + 4, height / 2);
+            addRenderableWidget(noSeedButton);
         }
     }
 
@@ -1010,6 +1059,10 @@ public final class SeedMapScreen extends Screen {
         graphics.pose().popMatrix();
     }
 
+    /**
+     * The "World Seed unknown" (or rejected) page: why, how to get one, the Crack's progress; in multiplayer the seed
+     * entry under the text, then the message of the last seed typed. The whole block is centred, below the tabs.
+     */
     private void drawNoSeed(GuiGraphicsExtractor graphics) {
         SeedStatus status = SeedSession.status();
         List<Line> lines = new ArrayList<>();
@@ -1021,18 +1074,41 @@ public final class SeedMapScreen extends Screen {
             lines.add(new Line(Component.translatable("screen.seedatlas.seed_unknown"), TEXT));
             lines.add(new Line(Component.translatable("screen.seedatlas.seed_unknown.why"), TEXT_DIM));
         }
-        lines.add(new Line(Component.translatable("seedatlas.status.how_to"), TEXT));
+        boolean entry = noSeedField != null && noSeedButton != null;
+        lines.add(new Line(Component.translatable(entry ? "screen.seedatlas.seed_entry.how_to" : "seedatlas.status.how_to"), TEXT));
+        List<Line> after = new ArrayList<>();
+        if (entry) {
+            seedEntry.feedback().ifPresent(outcome -> after.add(new Line(outcome.message(), SeedEntry.colour(outcome))));
+        }
         SeedSession.crack().ifPresent(crack -> {
-            lines.add(new Line(Component.empty(), TEXT));
-            CrackStatusText.lines(crack.status()).forEach(line -> lines.add(new Line(line.text(), line.colour())));
+            after.add(new Line(Component.empty(), TEXT));
+            CrackStatusText.lines(crack.status()).forEach(line -> after.add(new Line(line.text(), line.colour())));
         });
-        int y = height / 2 - 6 * lines.size();
+        int entryHeight = entry ? NO_SEED_ROW + 8 : 0;
+        int y = Math.max(28, height / 2 - (12 * (wrappedCount(lines) + wrappedCount(after)) + entryHeight) / 2);
+        y = drawCentred(graphics, lines, y);
+        if (entry) {
+            noSeedField.setY(y + 2);
+            noSeedButton.setY(y + 2);
+            y += entryHeight;
+        }
+        drawCentred(graphics, after, y);
+    }
+
+    /** How many text lines {@code lines} take once wrapped to the screen width. */
+    private int wrappedCount(List<Line> lines) {
+        return lines.stream().mapToInt(line -> font.split(line.text(), width - 20).size()).sum();
+    }
+
+    /** Draws {@code lines} centred from {@code y}, each in its colour; returns the y below them. */
+    private int drawCentred(GuiGraphicsExtractor graphics, List<Line> lines, int y) {
         for (Line line : lines) {
             for (FormattedCharSequence part : font.split(line.text(), width - 20)) {
                 graphics.centeredText(font, part, width / 2, y, line.colour());
                 y += 12;
             }
         }
+        return y;
     }
 
     private record Line(Component text, int colour) {
@@ -1226,6 +1302,11 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent event) {
+        boolean enterKey = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
+        if (enterKey && seedEntry.isField(getFocused())) {
+            seedEntry.submit();
+            return true;
+        }
         if (tab == Tab.MAP && map != null) {
             // Esc first clears the measurement, then leaves the open tool; only then closes the screen.
             if (event.key() == InputConstants.KEY_ESCAPE && toolbar.escape()) {

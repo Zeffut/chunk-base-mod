@@ -4,10 +4,13 @@ import dev.zeffut.seedatlas.Setting;
 import dev.zeffut.seedatlas.Settings;
 import dev.zeffut.seedatlas.SettingsStore;
 import dev.zeffut.seedatlas.fabric.SeedAtlasFabricClient;
+import dev.zeffut.seedatlas.fabric.seed.ManualSeed;
 import dev.zeffut.seedatlas.fabric.seed.SeedSession;
+import dev.zeffut.seedatlas.fabric.seed.SeedStatusText;
 import dev.zeffut.seedatlas.map.BiomePalette;
 import dev.zeffut.seedatlas.map.Layer;
 import dev.zeffut.seedatlas.pin.WaypointExport;
+import dev.zeffut.seedatlas.seed.SeedStatus;
 import dev.zeffut.seedatlas.pin.WaypointExporter;
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +24,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
+import net.minecraft.client.gui.components.MultiLineTextWidget;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -51,7 +55,7 @@ final class SettingsTab {
     }
 
     /** What a row needs to build its widget. */
-    record Context(Minecraft minecraft, SettingsStore store, Screen screen) {
+    record Context(Minecraft minecraft, SettingsStore store, Screen screen, SeedEntry seedEntry) {
     }
 
     /**
@@ -86,6 +90,15 @@ final class SettingsTab {
     /** The rows of the tab, in display order. */
     static List<Row> rows() {
         List<Row> rows = new ArrayList<>();
+        // In multiplayer, the World Seed: its status, a field to type another one (ticket 22) and a way to forget it.
+        if (ManualSeed.available()) {
+            SeedStatus status = SeedSession.status();
+            rows.add(new Row(Section.SEED, null, context -> seedStatusText(context, status)));
+            rows.add(new Row(Section.SEED, null, context -> context.seedEntry().field(context.minecraft().font, 0, 0, 0, 0), true));
+            rows.add(new Row(Section.SEED, null, context -> context.seedEntry().submitButton(status.worldSeed().isPresent()
+                ? "seedatlas.settings.seed.change" : "screen.seedatlas.seed_entry.use"), true));
+            rows.add(new Row(Section.SEED, null, context -> context.seedEntry().forgetButton(status.worldSeed().isPresent())));
+        }
         rows.add(toggle(Section.SEED, Settings.CRACK_ENABLED, "seedatlas.settings.crack"));
         rows.add(choice(Section.MAP, Settings.BIOME_PALETTE, List.of(BiomePalette.values()),
             palette -> Component.translatable("seedatlas.settings.palette." + palette.id()), "seedatlas.settings.palette"));
@@ -105,6 +118,23 @@ final class SettingsTab {
             rows.add(layerDefault(layer));
         }
         return rows;
+    }
+
+    /**
+     * The World Seed row: the seed and its status ("World Seed: 8675309 · Status: Confirmed (typed by you)"), or the
+     * message of the last seed typed or forgotten until the status changes. Wraps on two lines when too long.
+     */
+    private static AbstractWidget seedStatusText(Context context, SeedStatus status) {
+        Component text = context.seedEntry().feedback()
+            .map(outcome -> (Component) outcome.message().copy().withColor(SeedEntry.colour(outcome)))
+            .orElseGet(() -> status.worldSeed().isEmpty()
+                ? Component.translatable("screen.seedatlas.seed_unknown").withColor(SeedStatusText.NEUTRAL_COLOUR)
+                : Component.translatable("seedatlas.settings.seed.current", Long.toString(status.worldSeed().getAsLong()),
+                    SeedStatusText.summary(status).copy().withColor(SeedStatusText.colour(status.state()))));
+        MultiLineTextWidget widget = new MultiLineTextWidget(text, context.minecraft().font);
+        widget.setMaxWidth(Math.min(MAX_WIDTH, context.screen().width - 20));
+        widget.setMaxRows(2);
+        return widget;
     }
 
     /**
