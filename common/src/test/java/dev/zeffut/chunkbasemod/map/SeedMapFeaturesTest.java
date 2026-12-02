@@ -203,6 +203,32 @@ class SeedMapFeaturesTest {
         assertTrue(first.isCancelled(), "the first search was dropped");
     }
 
+    @Test
+    void theFeaturesOfAViewWantingMoreThanTheCapacityStayOnceComputed() {
+        // Zoomed out on a large window, the view asks for up to 1 024 regions times every Feature Kind shown: more
+        // (kind, region) pairs than the cache's base capacity. Once settled, none may be evicted and computed again.
+        FakeSource source = new FakeSource(new CountDownLatch(0));
+        SeedMap map = SeedMap.withFeatureSource(1L, Level.OVERWORLD, source);
+        Set<FeatureKind> shown = java.util.EnumSet.noneOf(FeatureKind.class);
+        for (FeatureKind kind : FeatureKind.values()) {
+            if (kind.dimension().equals(Level.OVERWORLD) && kind != FeatureKind.STRONGHOLD) {
+                shown.add(kind);
+            }
+        }
+        List<FeatureRegion> regions = new java.util.ArrayList<>();
+        for (int i = 0; regions.size() * shown.size() <= SeedMap.FEATURE_CAPACITY + 1000; i++) {
+            regions.add(new FeatureRegion(i % 64, i / 64));
+        }
+
+        await(map, regions, shown, SeedMap.FeatureView::settled);
+        int calls = source.calls.values().stream().mapToInt(AtomicInteger::get).sum();
+
+        for (int i = 0; i < 5; i++) {
+            assertTrue(map.features(regions, shown).settled(), "Features of the view went missing at frame " + i);
+        }
+        assertEquals(calls, source.calls.values().stream().mapToInt(AtomicInteger::get).sum(), "Features of the view were computed again");
+    }
+
     private static SeedMap.FeatureView await(SeedMap map, List<FeatureRegion> regions, Set<FeatureKind> shown,
                                              Predicate<SeedMap.FeatureView> done) {
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();

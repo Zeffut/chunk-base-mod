@@ -129,6 +129,44 @@ class SeedMapTest {
         assertEquals(Optional.of(WorldModel.create(SEED, Level.OVERWORLD).worldSpawn()), map.worldSpawn());
     }
 
+    @Test
+    void everyTileOfALargeZoomedOutViewStaysReadyOnceDrawn() throws InterruptedException {
+        // The view of the bug report: a 1030 x 890 GUI pixel map at GUI scale 2, zoomed out to just under 32 blocks
+        // per GUI pixel (Feature icons still shown). Its tiles, chosen as the Seed Map screen does, outnumber the
+        // cache's base capacity; once drawn, none may go missing (the screen would show a hole, then compute it again).
+        int width = 1030, height = 890, guiScale = 2;
+        MapCamera camera = new MapCamera(0, 0, 31.6);
+        int sampleStep = TileKey.sampleStepFor(camera.blocksPerPixel() / guiScale);
+        List<TileKey> view = TileKey.covering(camera.blockX(0, width), camera.blockZ(0, height),
+            camera.blockX(width, width), camera.blockZ(height, height), sampleStep);
+        assertTrue(view.size() > SeedMap.TILE_CAPACITY, view.size() + " tiles in view");
+        SeedMap map = SeedMap.open(SEED, Level.OVERWORLD);
+
+        long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+        int ready;
+        do {
+            ready = frame(map, view);
+            Thread.sleep(16);
+        } while (ready < view.size() && System.nanoTime() < deadline);
+        assertEquals(view.size(), ready, "the view never filled: tiles drawn kept going missing");
+
+        for (int i = 0; i < 30; i++) {
+            assertEquals(view.size(), frame(map, view), "a tile of the view went missing at frame " + i);
+        }
+    }
+
+    /** One frame of the Seed Map screen's biome Layer: the tiles on screen, then each of them; how many were ready. */
+    private static int frame(SeedMap map, List<TileKey> view) {
+        map.retainOnly(view);
+        int ready = 0;
+        for (TileKey key : view) {
+            if (map.tile(key).isPresent()) {
+                ready++;
+            }
+        }
+        return ready;
+    }
+
     private static BiomeTile awaitTile(SeedMap map, TileKey key) {
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         while (System.nanoTime() < deadline) {

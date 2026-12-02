@@ -99,6 +99,59 @@ class TileCacheTest {
         assertTrue(!computed.contains(stale), "a tile dropped from the view was still computed");
     }
 
+    @Test
+    void tilesStillWantedAreNeverEvicted_evenWhenMoreAreWantedThanTheCapacity() {
+        // A view wanting more tiles than the capacity (a large window zoomed out): once all are ready, polling them
+        // frame after frame must keep every one of them ready instead of evicting the oldest and computing it again.
+        java.util.concurrent.atomic.AtomicInteger computations = new java.util.concurrent.atomic.AtomicInteger();
+        TileCache<TileKey, Rendered> cache = new TileCache<>(key -> {
+            computations.incrementAndGet();
+            return new Rendered(key, Thread.currentThread());
+        }, 8, workers);
+        java.util.List<TileKey> view = TileKey.covering(0, 0, 5 * 128 * 4, 4 * 128 * 4, 4); // 20 tiles
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        int ready;
+        do {
+            ready = frame(cache, view);
+        } while (ready < view.size() && System.nanoTime() < deadline);
+        assertEquals(view.size(), ready, "the view never filled");
+        int computed = computations.get();
+
+        for (int i = 0; i < 20; i++) {
+            assertEquals(view.size(), frame(cache, view), "a tile of the view went missing at frame " + i);
+        }
+        assertEquals(computed, computations.get(), "tiles of the view were computed again");
+    }
+
+    @Test
+    void tilesNoLongerWantedAreEvictedFirst_soTheCacheShrinksBackToItsCapacity() {
+        TileCache<TileKey, Rendered> cache = new TileCache<>(key -> new Rendered(key, Thread.currentThread()), 3, workers);
+        java.util.List<TileKey> wide = java.util.List.of(new TileKey(4, 0, 0), new TileKey(4, 1, 0), new TileKey(4, 2, 0),
+            new TileKey(4, 3, 0), new TileKey(4, 4, 0));
+        cache.retainOnly(wide);
+        wide.forEach(key -> awaitTile(cache, key));
+        assertEquals(5, cache.size(), "the tiles wanted are all kept");
+
+        TileKey next = new TileKey(4, 9, 9);
+        cache.retainOnly(java.util.List.of(next));
+        awaitTile(cache, next);
+
+        assertEquals(3, cache.size());
+        assertTrue(cache.peek(next).isPresent());
+    }
+
+    /** One frame of a view: says which tiles are wanted, then asks for each; returns how many were ready. */
+    private static int frame(TileCache<TileKey, Rendered> cache, java.util.List<TileKey> view) {
+        cache.retainOnly(view);
+        int ready = 0;
+        for (TileKey key : view) {
+            if (cache.get(key).isPresent()) {
+                ready++;
+            }
+        }
+        return ready;
+    }
+
     private static <T> T awaitTile(TileCache<TileKey, T> cache, TileKey key) {
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (System.nanoTime() < deadline) {

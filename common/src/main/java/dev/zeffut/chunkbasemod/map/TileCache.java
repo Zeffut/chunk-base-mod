@@ -24,6 +24,10 @@ import java.util.function.Function;
  * <p>{@link #get} never computes: it returns the tile if ready, otherwise queues it and returns empty, so the
  * render thread can poll every frame. Safe to call from any thread.
  *
+ * <p>The tiles last named wanted ({@link #retainOnly}) are never evicted: the capacity bounds the tiles kept beyond
+ * them. A view wanting more tiles than the capacity (a large window zoomed out) holds them all, instead of evicting
+ * tiles still on screen and computing them again without end.
+ *
  * @param <K> what identifies a tile ({@link TileKey} for biomes, a Feature Kind and region for Features)
  * @param <T> what a tile renders to (pixels, biomes, Features...)
  */
@@ -32,8 +36,11 @@ public final class TileCache<K, T> {
     private final Function<K, T> renderer;
     private final int capacity;
     private final ExecutorService workers;
+    /** Ready tiles, least recently used first. Guarded by itself, like {@link #wanted}. */
     private final Map<K, T> ready;
     private final Map<K, Future<?>> pending = new ConcurrentHashMap<>();
+    /** The tiles last named wanted: never evicted. */
+    private Set<K> wanted = Set.of();
 
     public TileCache(Function<K, T> renderer, int capacity, ExecutorService workers) {
         if (capacity <= 0) {
@@ -42,12 +49,7 @@ public final class TileCache<K, T> {
         this.renderer = renderer;
         this.capacity = capacity;
         this.workers = workers;
-        this.ready = new LinkedHashMap<>(capacity * 2, 0.75f, true) {
-            @Override
-            protected boolean removeEldestEntry(Map.Entry<K, T> eldest) {
-                return size() > TileCache.this.capacity;
-            }
-        };
+        this.ready = new LinkedHashMap<>(capacity * 2, 0.75f, true);
     }
 
     /**
@@ -96,6 +98,7 @@ public final class TileCache<K, T> {
                     T tile = renderer.apply(key);
                     synchronized (ready) {
                         ready.put(key, tile);
+                        evictBeyondCapacity();
                     }
                 } finally {
                     pending.remove(key);
@@ -106,9 +109,16 @@ public final class TileCache<K, T> {
         }
     }
 
-    /** Cancels queued tiles that are not in {@code wanted} (for example tiles that scrolled out of view). */
+    /**
+     * Names the tiles wanted now (for example those on screen): they are never evicted until no longer named, and
+     * queued tiles that are not in {@code wanted} are cancelled (for example tiles that scrolled out of view).
+     */
     public void retainOnly(Collection<? extends K> wanted) {
         Set<K> keep = new HashSet<>(wanted);
+        synchronized (ready) {
+            this.wanted = keep;
+            evictBeyondCapacity();
+        }
         pending.forEach((key, future) -> {
             if (!keep.contains(key) && future.cancel(false)) {
                 pending.remove(key, future);
@@ -116,7 +126,21 @@ public final class TileCache<K, T> {
         });
     }
 
-    /** Number of ready tiles held. Never more than the capacity. */
+    /**
+     * Evicts the least recently used tiles that are not wanted until at most {@link #capacity} are held, or only
+     * wanted ones remain. Caller holds the lock on {@link #ready}.
+     */
+    private void evictBeyondCapacity() {
+        int excess = ready.size() - capacity;
+        for (var it = ready.keySet().iterator(); excess > 0 && it.hasNext(); ) {
+            if (!wanted.contains(it.next())) {
+                it.remove();
+                excess--;
+            }
+        }
+    }
+
+    /** Number of ready tiles held: at most the capacity, or the tiles wanted if they are more. */
     public int size() {
         synchronized (ready) {
             return ready.size();

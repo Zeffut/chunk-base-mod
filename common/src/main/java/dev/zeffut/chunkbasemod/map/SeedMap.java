@@ -38,9 +38,16 @@ public final class SeedMap {
      * players travel). The End's biomes do not depend on height.
      */
     public static final int SAMPLE_Y = 64;
-    /** Ready tiles kept in memory, about 130 KB each. */
+    /**
+     * Ready tiles kept in memory besides those on screen, about 130 KB each. The tiles on screen are always kept,
+     * however many: up to about 960 for a 2060 x 1780 pixel map, 560 at 1920 x 1080, 2 140 at 3840 x 2160 (a tile is
+     * 64 to 128 real pixels wide), so at most about 125, 73 and 280 MB.
+     */
     static final int TILE_CAPACITY = 256;
-    /** Feature lists kept per stage (one per Feature Kind and region, a few Features each). */
+    /**
+     * Feature lists kept per stage (one per Feature Kind and region, a few Features each) besides those of the view,
+     * always kept (up to 1 024 regions times the Feature Kinds shown).
+     */
     static final int FEATURE_CAPACITY = 16384;
 
     /** Slime chunk regions kept in memory (a 128-byte bit set each). */
@@ -174,7 +181,10 @@ public final class SeedMap {
         return isReady() ? tiles.get(key) : Optional.empty();
     }
 
-    /** Drops queued tiles that are no longer on screen. */
+    /**
+     * Names the tiles on screen: they stay in memory until no longer named, however many, and queued tiles not
+     * among them are dropped. Pass the tiles on screen each frame, and an empty list once none are.
+     */
     public void retainOnly(Collection<TileKey> visible) {
         tiles.retainOnly(visible);
     }
