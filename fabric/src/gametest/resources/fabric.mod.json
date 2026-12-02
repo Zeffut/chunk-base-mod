@@ -14,6 +14,7 @@
             "dev.zeffut.seedatlas.fabric.gametest.FeatureViewTimingGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.CrackKnownAnswerGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.StructureFindersGameTest",
+            "dev.zeffut.seedatlas.fabric.gametest.EndPillarsFinderGameTest",
             "dev.zeffut.seedatlas.fabric.gametest.prototype.WorldgenPrototypeGameTest"
         ],
         "fabric-client-gametest": [

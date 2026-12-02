@@ -4,6 +4,7 @@ import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.Settings;
 import dev.zeffut.seedatlas.SettingsStore;
 import dev.zeffut.seedatlas.crack.CrackSession;
+import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import dev.zeffut.seedatlas.fabric.crack.StructureObserver;
 import dev.zeffut.seedatlas.fabric.map.SingleplayerSeed;
@@ -91,7 +92,7 @@ public final class SeedSession {
     public static void chunkReceived(ClientLevel level, int chunkX, int chunkZ) {
         CrackSession session = crack;
         if (session != null && wantsStructures(session)) {
-            STRUCTURES.chunkReceived(level, chunkX, chunkZ, SeedSession::structureFound);
+            STRUCTURES.chunkReceived(level, chunkX, chunkZ, SeedSession::structureFound, SeedSession::pillarsFound);
         }
     }
 
@@ -100,6 +101,13 @@ public final class SeedSession {
         if (session != null && session.observe(observation)) {
             Constants.LOG.info("Seed Atlas: {} recorded for the Crack (start chunk {}, {})", observation.kind(),
                 observation.chunkX(), observation.chunkZ());
+        }
+    }
+
+    private static void pillarsFound(PillarObservation pillars) {
+        CrackSession session = crack;
+        if (session != null && session.observe(pillars)) {
+            Constants.LOG.info("Seed Atlas: End pillars {} recorded for the Crack", pillars.heights());
         }
     }
 

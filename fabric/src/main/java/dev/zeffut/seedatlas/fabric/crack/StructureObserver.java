@@ -1,6 +1,7 @@
 package dev.zeffut.seedatlas.fabric.crack;
 
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
@@ -16,7 +17,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Runs the {@link StructureFinders} on the Overworld and End chunks the client receives (end cities are only looked for
- * in the End, every other structure only in the Overworld), off the render thread: one daemon
+ * in the End, every other structure only in the Overworld), and the {@link EndPillarsFinder} on the End's chunks that
+ * hold a pillar's top (the last of them to arrive completes the pillars), off the render thread: one daemon
  * thread of minimum priority with a bounded queue (a full queue drops the chunk, which is scanned again if it is
  * sent again). Each chunk of a dimension is scanned once per session; {@link #clear()} forgets them (new session, Crack reset).
  * Reading the client level from that thread is what SeedcrackerX does: chunk lookups go through an atomic array and
@@ -28,6 +30,7 @@ public final class StructureObserver {
     public static final String THREAD_NAME = "Seed Atlas structure finder";
 
     private final StructureFinders finders = new StructureFinders();
+    private final EndPillarsFinder pillarsFinder = new EndPillarsFinder();
     private final ThreadPoolExecutor pool = new ThreadPoolExecutor(1, 1, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<>(QUEUE),
         task -> {
             Thread thread = new Thread(task, THREAD_NAME);
@@ -47,9 +50,11 @@ public final class StructureObserver {
 
     /**
      * A chunk was received (on the client thread): queues its scan unless it was scanned already or the queue is
-     * full; the structures recognised go to {@code observations}, on the finder thread.
+     * full; the structures recognised go to {@code observations}, the End's pillars to {@code pillars}, on the finder
+     * thread.
      */
-    public void chunkReceived(ClientLevel level, int chunkX, int chunkZ, Consumer<StructureObservation> observations) {
+    public void chunkReceived(ClientLevel level, int chunkX, int chunkZ, Consumer<StructureObservation> observations,
+                              Consumer<PillarObservation> pillars) {
         boolean end = Level.END.equals(level.dimension());
         if (!end && !Level.OVERWORLD.equals(level.dimension()) || pool.getQueue().remainingCapacity() == 0) {
             return;
@@ -72,6 +77,9 @@ public final class StructureObserver {
                     if (generation.get() == queuedIn) {
                         observations.accept(found);
                     }
+                }
+                if (end && EndPillarsFinder.pillarChunk(chunkX, chunkZ)) {
+                    pillarsFinder.find(level).filter(p -> generation.get() == queuedIn).ifPresent(pillars);
                 }
                 chunksScanned.incrementAndGet();
             } catch (RuntimeException e) {

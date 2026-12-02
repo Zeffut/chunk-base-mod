@@ -4,6 +4,7 @@ import dev.zeffut.seedatlas.Constants;
 import dev.zeffut.seedatlas.crack.Crack;
 import dev.zeffut.seedatlas.crack.CrackProgress;
 import dev.zeffut.seedatlas.crack.CrackState;
+import dev.zeffut.seedatlas.crack.PillarObservation;
 import dev.zeffut.seedatlas.crack.StructureObservation;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -46,7 +47,9 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemp
  * Seed the server computes ({@link BiomeManager#obfuscateSeed}) are given to the Crack, which must find exactly that
  * World Seed. Structures are collected region by region around the origin, as a player exploring would see them. The
  * filters (buried treasures, ocean monuments, trial chambers in the Overworld, end cities in the End) must narrow
- * down the Structure Seeds a few lifting structures leave, and keep the World Seed found exact.
+ * down the Structure Seeds a few lifting structures leave, and keep the World Seed found exact. With the End's pillars
+ * as vanilla computes them for the seed (ticket 18), real structures under the lifting's 40 bits but past 32 give the
+ * exact World Seed through the 2^32 search.
  */
 public class CrackKnownAnswerGameTest {
 
@@ -100,6 +103,58 @@ public class CrackKnownAnswerGameTest {
     @GameTest(maxTicks = 20 * 60 * 15)
     public void filtersNarrowDownNegativeSeed(GameTestHelper helper) {
         filtersKnownAnswer(helper, -4530634556500121041L);
+    }
+
+    @GameTest(maxTicks = 20 * 60 * 15)
+    public void pillarsCrackSeed8675309(GameTestHelper helper) {
+        pillarsKnownAnswer(helper, 8675309L);
+    }
+
+    @GameTest(maxTicks = 20 * 60 * 15)
+    public void pillarsCrackNegativeSeed(GameTestHelper helper) {
+        pillarsKnownAnswer(helper, -4530634556500121041L);
+    }
+
+    /**
+     * The pillars of the seed and the first structures really generated around the origin, taken until they carry
+     * 32 bits, under the lifting's 40: only the pillars path can find the World Seed, and it must be exactly it.
+     */
+    private static void pillarsKnownAnswer(GameTestHelper helper, long worldSeed) {
+        List<StructureObservation> few = new ArrayList<>();
+        for (StructureObservation o : new Server(helper, worldSeed, LevelStem.OVERWORLD).generatedStructures()) {
+            if (CrackProgress.liftingBits(few) >= CrackProgress.PILLAR_BITS_NEEDED) {
+                break;
+            }
+            few.add(o);
+        }
+        helper.assertTrue(CrackProgress.liftingBits(few) < CrackProgress.LIFTING_BITS_NEEDED, "seed " + worldSeed + ": " + few);
+        PillarObservation pillars = new PillarObservation(EndPillarsFinderGameTest.vanillaSpikes(worldSeed).stream()
+            .map(spike -> spike.getHeight()).toList());
+
+        List<List<Long>> proposed = new CopyOnWriteArrayList<>();
+        Crack crack = Crack.start(proposed::add);
+        few.forEach(crack::observe);
+        crack.hashedSeed(BiomeManager.obfuscateSeed(worldSeed));
+        long started = System.nanoTime();
+        crack.observe(pillars);
+        Constants.LOG.info("[SeedAtlasCrack] seed {}: pillars {} (pillar seeds {}) and {} structures ({} bits)", worldSeed,
+            pillars.heights(), crack.progress().pillarSeeds(), few, String.format("%.1f", crack.progress().baseBits()));
+
+        long[] reported = {0};
+        helper.succeedWhen(() -> {
+            CrackProgress progress = crack.progress();
+            if (progress.state() == CrackState.FAILED || progress.state() == CrackState.CANCELLED) {
+                crack.close();
+                helper.fail("seed " + worldSeed + ": crack ended " + progress);
+            }
+            helper.assertTrue(progress.state() == CrackState.FOUND, "crack still " + progress);
+            if (reported[0]++ == 0) {
+                Constants.LOG.info("[SeedAtlasCrack] seed {}: pillars path {} in {} s, proposed {}", worldSeed, progress,
+                    String.format("%.1f", (System.nanoTime() - started) / 1e9), proposed);
+            }
+            crack.close();
+            helper.assertTrue(proposed.equals(List.of(List.of(worldSeed))), "seed " + worldSeed + ": proposed " + proposed);
+        });
     }
 
     /**
