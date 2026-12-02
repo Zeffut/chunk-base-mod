@@ -2,11 +2,13 @@ package dev.zeffut.seedatlas.seed;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import dev.zeffut.seedatlas.Constants;
+import dev.zeffut.seedatlas.crack.StructureObservation;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
@@ -15,7 +17,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -23,15 +27,18 @@ import java.util.Optional;
  * The Seed Profiles of every played world: one JSON file per world in the given directory (the game's
  * {@code config/seedatlas/profiles}). Only local files, never the network.
  *
- * <p>Format (versioned by {@code "format"}): {@code {"format": 1, "world": {"kind": "server", "id": "host:port"},
- * "seed": {"worldSeed": "-123", "source": "manual", "state": "confirmed"}}}. The World Seed is a string so that
- * tools reading the file with doubles do not round it. Fields this version does not know (Pins and Completed
- * Features later) are kept as they are when the file is rewritten. Writes go to a temporary file then replace the
- * profile atomically.
+ * <p>Format (versioned by {@code "format"}): {@code {"format": 2, "world": {"kind": "server", "id": "host:port"},
+ * "seed": {"worldSeed": "-123", "source": "manual", "state": "confirmed"},
+ * "crack": {"paused": false, "observations": [{"kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40}]}}}. The World
+ * Seed is a string so that tools reading the file with doubles do not round it. Format 2 added the optional
+ * {@code "crack"} object (the Crack's structure Observations, so a Crack spans sessions); a format 1 file simply has
+ * none. Fields this version does not know (Pins and Completed Features later, Feature Kinds of later Cracks) are
+ * kept or skipped, never an error: they are kept as they are when the file is rewritten. Writes go to a temporary
+ * file then replace the profile atomically.
  */
 public final class SeedProfiles {
 
-    public static final int FORMAT = 1;
+    public static final int FORMAT = 2;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private final Path directory;
@@ -74,6 +81,54 @@ public final class SeedProfiles {
         Optional<JsonObject> profile = read(world);
         if (profile.isPresent() && profile.get().remove("seed") != null) {
             write(world, profile.get());
+        }
+    }
+
+    /** The Crack remembered for {@code world}: its structure Observations and whether the player paused it. */
+    public synchronized StoredCrack crack(PlayedWorld world) {
+        return read(world).map(profile -> {
+            JsonElement crack = profile.get("crack");
+            if (crack == null || !crack.isJsonObject()) {
+                return StoredCrack.NONE;
+            }
+            JsonObject json = crack.getAsJsonObject();
+            boolean paused = json.has("paused") && json.get("paused").isJsonPrimitive() && json.get("paused").getAsBoolean();
+            List<StructureObservation> observations = new ArrayList<>();
+            if (json.get("observations") instanceof JsonArray array) {
+                for (JsonElement element : array) {
+                    observation(element).ifPresent(observations::add);
+                }
+            }
+            return new StoredCrack(List.copyOf(observations), paused);
+        }).orElse(StoredCrack.NONE);
+    }
+
+    /** Remembers the Crack of {@code world}, keeping the rest of its profile (unknown crack fields included). */
+    public synchronized void saveCrack(PlayedWorld world, StoredCrack crack) {
+        JsonObject profile = read(world).orElseGet(JsonObject::new);
+        JsonObject json = profile.get("crack") instanceof JsonObject existing ? existing : new JsonObject();
+        json.addProperty("paused", crack.paused());
+        JsonArray observations = new JsonArray();
+        for (StructureObservation observation : crack.observations()) {
+            JsonObject entry = new JsonObject();
+            entry.addProperty("kind", observation.kind().name().toLowerCase(Locale.ROOT));
+            entry.addProperty("chunkX", observation.chunkX());
+            entry.addProperty("chunkZ", observation.chunkZ());
+            observations.add(entry);
+        }
+        json.add("observations", observations);
+        profile.add("crack", json);
+        write(world, profile);
+    }
+
+    /** An Observation of this version, or none (a Feature Kind added later, a damaged entry). */
+    private static Optional<StructureObservation> observation(JsonElement element) {
+        try {
+            JsonObject json = element.getAsJsonObject();
+            return Optional.of(new StructureObservation(enumValue(StructureObservation.Kind.class, json.get("kind").getAsString()),
+                json.get("chunkX").getAsInt(), json.get("chunkZ").getAsInt()));
+        } catch (RuntimeException e) {
+            return Optional.empty();
         }
     }
 
@@ -144,6 +199,15 @@ public final class SeedProfiles {
 
     private static <E extends Enum<E>> E enumValue(Class<E> type, String name) {
         return Enum.valueOf(type, name.toUpperCase(Locale.ROOT));
+    }
+
+    /** A Crack as remembered in a Seed Profile: its structure Observations, in the order they were made. */
+    public record StoredCrack(List<StructureObservation> observations, boolean paused) {
+        public static final StoredCrack NONE = new StoredCrack(List.of(), false);
+
+        public StoredCrack {
+            observations = List.copyOf(observations);
+        }
     }
 
     /** A World Seed as remembered in a Seed Profile. */

@@ -2,6 +2,7 @@ package dev.zeffut.seedatlas.seed;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.zeffut.seedatlas.crack.StructureObservation;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -38,7 +39,7 @@ class SeedProfilesTest {
         new SeedProfiles(dir).saveSeed(SERVER, STORED);
 
         JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
-        assertEquals(1, json.get("format").getAsInt());
+        assertEquals(SeedProfiles.FORMAT, json.get("format").getAsInt());
         assertEquals("server", json.getAsJsonObject("world").get("kind").getAsString());
         assertEquals("play.example.net:25565", json.getAsJsonObject("world").get("id").getAsString());
         assertEquals("-4172144997902289642", json.getAsJsonObject("seed").get("worldSeed").getAsString());
@@ -94,6 +95,63 @@ class SeedProfilesTest {
 
         assertEquals(1L, profiles.seed(a).orElseThrow().worldSeed());
         assertEquals(2L, profiles.seed(b).orElseThrow().worldSeed());
+    }
+
+    private static final SeedProfiles.StoredCrack CRACK = new SeedProfiles.StoredCrack(List.of(
+        new StructureObservation(StructureObservation.Kind.DESERT_PYRAMID, 12, -40),
+        new StructureObservation(StructureObservation.Kind.SHIPWRECK, -103, 7)), true);
+
+    @Test
+    void theCrackObservationsAndPauseAreReadBackByAnotherInstanceAlongTheSeed() {
+        SeedProfiles profiles = new SeedProfiles(dir);
+        profiles.saveSeed(SERVER, STORED);
+        profiles.saveCrack(SERVER, CRACK);
+
+        assertEquals(CRACK, new SeedProfiles(dir).crack(SERVER));
+        assertEquals(Optional.of(STORED), new SeedProfiles(dir).seed(SERVER));
+        assertEquals(SeedProfiles.StoredCrack.NONE, new SeedProfiles(dir).crack(PlayedWorld.server("other.example.net")));
+    }
+
+    @Test
+    void theCrackIsStoredInFormat2AsReadableKindsAndChunks() throws IOException {
+        new SeedProfiles(dir).saveCrack(SERVER, CRACK);
+
+        JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
+        assertEquals(2, json.get("format").getAsInt());
+        JsonObject crack = json.getAsJsonObject("crack");
+        assertTrue(crack.get("paused").getAsBoolean());
+        JsonObject first = crack.getAsJsonArray("observations").get(0).getAsJsonObject();
+        assertEquals("desert_pyramid", first.get("kind").getAsString());
+        assertEquals(12, first.get("chunkX").getAsInt());
+        assertEquals(-40, first.get("chunkZ").getAsInt());
+    }
+
+    @Test
+    void aFormat1ProfileHasNoCrackAndObservationsOfUnknownKindsAreSkipped() throws IOException {
+        Files.createDirectories(dir);
+        SeedProfiles profiles = new SeedProfiles(dir);
+        profiles.saveSeed(SERVER, STORED);
+        Path file = onlyFile();
+        JsonObject v1 = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        v1.addProperty("format", 1);
+        Files.writeString(file, v1.toString());
+        assertEquals(SeedProfiles.StoredCrack.NONE, profiles.crack(SERVER));
+
+        v1.add("crack", JsonParser.parseString("{\"observations\": [{\"kind\": \"end_city\", \"chunkX\": 1, \"chunkZ\": 2},"
+            + "{\"kind\": \"igloo\", \"chunkX\": 3, \"chunkZ\": 4}], \"future\": 1}"));
+        Files.writeString(file, v1.toString());
+        assertEquals(new SeedProfiles.StoredCrack(List.of(new StructureObservation(StructureObservation.Kind.IGLOO, 3, 4)), false),
+            profiles.crack(SERVER));
+    }
+
+    @Test
+    void forgettingTheSeedKeepsTheCrack() {
+        SeedProfiles profiles = new SeedProfiles(dir);
+        profiles.saveSeed(SERVER, STORED);
+        profiles.saveCrack(SERVER, CRACK);
+        profiles.forgetSeed(SERVER);
+
+        assertEquals(CRACK, profiles.crack(SERVER));
     }
 
     private Path onlyFile() throws IOException {
