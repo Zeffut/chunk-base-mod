@@ -2,7 +2,7 @@
 
 Chunk Base Mod is an independent project, not affiliated with or endorsed by ChunkBase (chunkbase.com).
 
-A client-side Minecraft Java mod (Fabric and NeoForge, Minecraft 26.3) that finds a world's seed while you play, shows an in-game map of the biomes and structures that seed generates, and exports points to map mods (Xaero's, JourneyMap…).
+A client-side Minecraft Java mod (Fabric for Minecraft 26.3, 26.2 and 26.1.2; NeoForge for 26.3) that finds a world's seed while you play, shows an in-game map of the biomes and structures that seed generates, and exports points to map mods (Xaero's, JourneyMap…).
 
 **Status:** early development, nothing usable yet.
 
@@ -10,10 +10,25 @@ A client-side Minecraft Java mod (Fabric and NeoForge, Minecraft 26.3) that find
 
 Client only: put the jar in your `mods` folder, nothing on the server.
 
-- **Fabric**: `chunkbasemod-fabric-26.3-<version>.jar`, with Fabric Loader 0.20+ and Fabric API. Mod Menu (optional) opens its settings.
+- **Fabric**: `chunkbasemod-fabric-<minecraft>-<version>.jar` for your Minecraft version, with Fabric Loader 0.20+ and Fabric API. Mod Menu (optional) opens its settings.
 - **NeoForge**: `chunkbasemod-neoforge-26.3-<version>.jar`, with NeoForge 26.3. The "Config" button of the mods list opens its settings.
 
-Build both with `./gradlew build` (Java 25): the jars land in `fabric/build/libs/` and `neoforge/build/libs/`.
+| Minecraft | Fabric jar | Fabric API | NeoForge jar |
+| --- | --- | --- | --- |
+| 26.3 | `chunkbasemod-fabric-26.3-<version>.jar` | 0.168.0+26.3 | `chunkbasemod-neoforge-26.3-<version>.jar` (NeoForge 26.3) |
+| 26.2 | `chunkbasemod-fabric-26.2-<version>.jar` | 0.161.0+26.2 | no |
+| 26.1.2 | `chunkbasemod-fabric-26.1.2-<version>.jar` (not 26.1 or 26.1.1) | 0.155.3+26.1.2 | no |
+
+The seed map uses the worldgen of the Minecraft version it runs in, so each jar shows what that version generates.
+
+## Build
+
+Java 25. One build targets one Minecraft version, picked with `-Pmc=<minecraft>` (26.3 by default); the versions of each
+are in `versions/<minecraft>.properties`.
+
+- `./gradlew build`: Minecraft 26.3, Fabric and NeoForge, with all tests; jars in `fabric/build/libs/` and `neoforge/build/libs/`.
+- `./gradlew -Pmc=26.2 build` (or `-Pmc=26.1.2`): the Fabric jar of that version and its tests, in `fabric/build/mc/<minecraft>/libs/`.
+- `./gradlew buildAllVersions`: every version in turn (`assembleAllVersions` for the jars alone), all jars copied to `build/allVersions/`.
 
 ## Commands
 
@@ -36,8 +51,8 @@ Settings tab). None is required, none is shipped with Chunk Base Mod.
 
 | Map mod | Tested versions | How |
 | --- | --- | --- |
-| JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3); on NeoForge compiled against `journeymap-api-neoforge 26.3-2.0.0`, not yet run with JourneyMap | Its official client API: one persistent waypoint per pin, in a "Chunk Base Mod" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint deleted inside JourneyMap is not made again. |
-| Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3); on NeoForge compiled against `neoforge-26.3-26.6.2` (same classes), not yet run with Xaero's | Third-party waypoints of origin `chunkbasemod:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
+| JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3), `26.2-6.0.11+fabric` (Minecraft 26.2) and `26.1.2-6.0.11+fabric` (Minecraft 26.1.2), both compiled against client API `26.2-2.0.0` (none is published for 26.1); on NeoForge compiled against `journeymap-api-neoforge 26.3-2.0.0`, not yet run with JourneyMap | Its official client API: one persistent waypoint per pin, in a "Chunk Base Mod" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint deleted inside JourneyMap is not made again. |
+| Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3); on Minecraft 26.2 and 26.1.2 compiled against their `fabric-<minecraft>-26.6.2` Minimap, not yet run with Xaero's; on NeoForge compiled against `neoforge-26.3-26.6.2` (same classes), not yet run with Xaero's | Third-party waypoints of origin `chunkbasemod:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
 
 ## Icon
 

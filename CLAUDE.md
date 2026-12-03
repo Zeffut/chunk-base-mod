@@ -4,14 +4,17 @@ Mod client Minecraft Java (mod id `chunkbasemod`, package `dev.zeffut.chunkbasem
 
 ## Stack
 
-- Minecraft **26.3** (non obfusqué), **Java 25**, Gradle 9.8 (wrapper), Fabric Loader 0.20 + Fabric API, Fabric Loom 1.19 (`net.fabricmc.fabric-loom`, pas de mappings), NeoForge 26.3 par ModDevGradle 2 (`net.neoforged.moddev`).
+- Minecraft **26.3** (non obfusqué), plus Fabric en **26.2** et **26.1.2** (ADR-0008), **Java 25**, Gradle 9.8 (wrapper), Fabric Loader 0.20 + Fabric API, Fabric Loom 1.19 (`net.fabricmc.fabric-loom`, pas de mappings), NeoForge 26.3 par ModDevGradle 2 (`net.neoforged.moddev`).
 - Layout MultiLoader : `common/` (toute la logique, y compris le code client et le mixin des paquets, sous `dev.zeffut.chunkbasemod.client`), `fabric/` et `neoforge/` (branchement seulement : entrypoint, touche, tick, connexion, commandes, écran de config). ADR-0007.
+- Multi-versions (ADR-0008) : un build = une version, `-Pmc=<mc>` (défaut `mc=26.3` dans `gradle.properties`) ; versions propres à chaque Minecraft dans `versions/<mc>.properties` ; code propre à des versions dans `<module>/src/mc/<versions>/<source set>/java` (`26.3`, `26.1.2-26.2`…), regroupé dans des classes `Versioned*`. Hors 26.3, sorties dans `<module>/build/mc/<mc>/` ; NeoForge seulement en 26.3.
 - Mods de cartes en `compileOnly` uniquement, jamais embarqués (ADR-0004).
 - Libs SeedFinding du Crack compilées depuis GitHub aux commits de SeedcrackerX (`seedfinding/`, empreinte des sources épinglée), Jar-in-Jar dans `fabric` et `neoforge` (ADR-0006).
 
 ## Commandes
 
-Versions exactes dans `gradle.properties`, `build.gradle` (plugins) et `gradle/wrapper/gradle-wrapper.properties`.
+Versions exactes dans `versions/<mc>.properties`, `gradle.properties`, `build.gradle` (plugins) et `gradle/wrapper/gradle-wrapper.properties`. Toute commande ci-dessous vise la 26.3 ; `-Pmc=26.2` ou `-Pmc=26.1.2` la fait sur une autre version (Fabric seulement, chemins sous `fabric/build/mc/<mc>/`).
+
+- Jars de toutes les versions : `./gradlew buildAllVersions` (build et tests de chaque version, un Gradle par version) ou `assembleAllVersions` (jars seuls), copiés dans `build/allVersions/`.
 
 - Build complet (compile, tests JUnit **et** GameTests) : `./gradlew build`
 - Tests unitaires JUnit 5 (`common/src/test`) : `./gradlew test`. Minecraft vanilla est sur leur classpath : `SharedConstants.tryDetectVersion(); Bootstrap.bootStrap();` suffit pour tester le World Model ou la Seed Map.
