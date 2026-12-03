@@ -6,6 +6,7 @@
     "client": [
         "HiddenTestWindowMixin",
         "HiddenTestWindowShowMixin",
+        "IntegratedServerHaltMixin",
         "SpoofedHashedSeedMixin"
     ],
     "injectors": {
