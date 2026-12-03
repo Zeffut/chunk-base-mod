@@ -68,9 +68,12 @@ final class VersionedWorldgen {
         return randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
     }
 
-    /** A climate sampler without caches, the cheapest to build (one per World Seed). */
-    static Climate.Sampler uncachedSampler(RandomState randomState) {
-        return randomState.createClimateSampler(SamplerContext.EMPTY_UNCACHED);
+    /**
+     * The climate sampler of {@code settings} for a World Seed, the cheapest to build (about 0.1 ms): the game's
+     * RandomState, which only compiles what is asked, and a sampler without caches.
+     */
+    static Climate.Sampler climateSampler(RegistryAccess registries, NoiseGeneratorSettings settings, long worldSeed) {
+        return randomState(registries, settings, worldSeed).createClimateSampler(SamplerContext.EMPTY_UNCACHED);
     }
 
     /** The biomes of {@code biomeSource} with {@code sampler}. */

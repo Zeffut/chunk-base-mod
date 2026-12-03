@@ -33,8 +33,7 @@ public final class OverworldBiomes {
 
     /** The Overworld's biomes for {@code worldSeed}. The first call in a session loads the vanilla registries. */
     public static OverworldBiomes of(long worldSeed) {
-        RandomState randomState = VersionedWorldgen.randomState(Shared.REGISTRIES, Shared.SETTINGS, worldSeed);
-        return new OverworldBiomes(VersionedWorldgen.uncachedSampler(randomState));
+        return new OverworldBiomes(VersionedWorldgen.climateSampler(Shared.REGISTRIES, Shared.SETTINGS, worldSeed));
     }
 
     /** The biome generated at a block, per quart (4 x 4 x 4 blocks) like the game. */
