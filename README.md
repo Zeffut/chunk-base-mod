@@ -4,20 +4,20 @@ Chunk Base Mod is an independent project, not affiliated with or endorsed by Chu
 
 A client-side Minecraft Java mod (Fabric for Minecraft 26.3, 26.2 and 26.1.2; NeoForge for 26.3) that finds a world's seed while you play, shows an in-game map of the biomes and structures that seed generates, and exports points to map mods (Xaero's, JourneyMap…).
 
-**Status:** early development, nothing usable yet.
+The current release is **0.1.0**: the seed map, seed sources (singleplayer, manual entry, and the built-in cracker) and waypoint export are usable. Open the seed map with the **Open Seed Map** key (default: the key left of `1`, `` ` `` on QWERTY / `²` on AZERTY).
 
 ## Install
 
-Client only: put the jar in your `mods` folder, nothing on the server.
+Client only: put the jar in your `mods` folder, nothing on the server. Java 25.
 
-- **Fabric**: `chunkbasemod-fabric-<minecraft>-<version>.jar` for your Minecraft version, with Fabric Loader 0.20+ and Fabric API. Mod Menu (optional) opens its settings.
-- **NeoForge**: `chunkbasemod-neoforge-26.3-<version>.jar`, with NeoForge 26.3. The "Config" button of the mods list opens its settings.
+- **Fabric**: `chunkbasemod-fabric-<minecraft>-0.1.0.jar` for your Minecraft version, with Fabric Loader 0.20+ and Fabric API. Mod Menu (optional) opens its settings.
+- **NeoForge**: `chunkbasemod-neoforge-26.3-0.1.0.jar`, with NeoForge 26.3. The "Config" button of the mods list opens its settings.
 
 | Minecraft | Fabric jar | Fabric API | NeoForge jar |
 | --- | --- | --- | --- |
-| 26.3 | `chunkbasemod-fabric-26.3-<version>.jar` | 0.168.0+26.3 | `chunkbasemod-neoforge-26.3-<version>.jar` (NeoForge 26.3) |
-| 26.2 | `chunkbasemod-fabric-26.2-<version>.jar` | 0.161.0+26.2 | no |
-| 26.1.2 | `chunkbasemod-fabric-26.1.2-<version>.jar` (not 26.1 or 26.1.1) | 0.155.3+26.1.2 | no |
+| 26.3 | `chunkbasemod-fabric-26.3-0.1.0.jar` | 0.168.0+26.3 | `chunkbasemod-neoforge-26.3-0.1.0.jar` (NeoForge 26.3) |
+| 26.2 | `chunkbasemod-fabric-26.2-0.1.0.jar` | 0.161.0+26.2 | no |
+| 26.1.2 | `chunkbasemod-fabric-26.1.2-0.1.0.jar` (not 26.1 or 26.1.1) | 0.155.3+26.1.2 | no |
 
 The seed map uses the worldgen of the Minecraft version it runs in, so each jar shows what that version generates.
 
@@ -58,6 +58,10 @@ Settings tab). None is required, none is shipped with Chunk Base Mod.
 
 The icon is pixel art drawn by `tools/icon/draw_icon.py` from plain shapes (no image model, no third-party art). Run `python tools/icon/draw_icon.py` (needs Pillow) to redraw `common/src/main/resources/assets/chunkbasemod/icon.png`.
 
+## Development
+
+The mod's code, and the script that draws its icon, were written with [Claude](https://www.anthropic.com/claude) (an AI assistant).
+
 ## Disclaimer
 
 - Chunk Base Mod is an independent project, **not affiliated with, endorsed by, or connected to ChunkBase (chunkbase.com)** in any way. It does not use ChunkBase's logo, visuals or code.
@@ -65,4 +69,4 @@ The icon is pixel art drawn by `tools/icon/draw_icon.py` from plain shapes (no i
 
 ## License
 
-MIT, see [LICENSE](LICENSE). Third-party code is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+MIT, see [LICENSE](LICENSE). The built-in seed cracker ports and adapts logic from [SeedcrackerX](https://github.com/19MisterX98/SeedcrackerX) (MIT) and ships [SeedFinding](https://github.com/SeedFinding) libraries (MIT); full attribution is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
