@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.client.map;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.SettingsStore;
@@ -537,7 +538,7 @@ public final class SeedMapScreen extends Screen {
             next.shownLayers.addAll(shownLayers);
             seedEntry.statusChanged();
             next.seedEntry = seedEntry;
-            minecraft.gui.setScreen(next);
+            VersionedScreens.set(minecraft, next);
             return;
         }
         // Same seed, new status (verified, forgotten...): the World Seed rows and the entry's message follow.
@@ -655,7 +656,7 @@ public final class SeedMapScreen extends Screen {
     @Override
     public void onClose() {
         if (parent != null) {
-            minecraft.gui.setScreen(parent);
+            VersionedScreens.set(minecraft, parent);
         } else {
             super.onClose();
         }

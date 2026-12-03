@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.client.mixin;
 
+import dev.zeffut.chunkbasemod.client.VersionedPackets;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
@@ -41,6 +42,6 @@ abstract class ClientPacketListenerMixin {
 
     @Inject(method = "handleLevelChunkWithLight", at = @At("TAIL"))
     private void chunkbasemod$scanReceivedChunk(ClientboundLevelChunkWithLightPacket packet, CallbackInfo ci) {
-        SeedSession.chunkReceived(this.level, packet.x(), packet.z());
+        SeedSession.chunkReceived(this.level, VersionedPackets.chunkX(packet), VersionedPackets.chunkZ(packet));
     }
 }

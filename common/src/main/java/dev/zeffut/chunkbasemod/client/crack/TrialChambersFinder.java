@@ -104,16 +104,16 @@ final class TrialChambersFinder {
             .setValue(VaultBlock.STATE, VaultState.INACTIVE);
         var tuffBricks = Blocks.TUFF_BRICKS.defaultBlockState();
         var chiseledTuff = Blocks.CHISELED_TUFF.defaultBlockState();
-        var redGlazedTerracotta = Blocks.GLAZED_TERRACOTTA.red().defaultBlockState();
-        var waxedCopperBulbOn = Blocks.COPPER_BULB.waxed().unaffected().defaultBlockState()
+        var redGlazedTerracotta = VanillaBlocks.defaultState("red_glazed_terracotta");
+        var waxedCopperBulbOn = VanillaBlocks.defaultState("waxed_copper_bulb")
             .setValue(CopperBulbBlock.LIT, true);
-        var redCandle3 = Blocks.DYED_CANDLE.red().defaultBlockState()
+        var redCandle3 = VanillaBlocks.defaultState("red_candle")
             .setValue(CandleBlock.CANDLES, 3)
             .setValue(CandleBlock.LIT, true);
-        var redCandle4 = Blocks.DYED_CANDLE.red().defaultBlockState()
+        var redCandle4 = VanillaBlocks.defaultState("red_candle")
             .setValue(CandleBlock.CANDLES, 4)
             .setValue(CandleBlock.LIT, true);
-        var waxedOxidizedCopperGrate = Blocks.COPPER_GRATE.waxed().oxidized().defaultBlockState();
+        var waxedOxidizedCopperGrate = VanillaBlocks.defaultState("waxed_oxidized_copper_grate");
 
         finder.fillWithOutline(x, y, z, x + 2, y, z + 1, waxedOxidizedCopperGrate, waxedOxidizedCopperGrate, false);
         finder.addBlock(redCandle3, x, y + 1, z);
@@ -134,8 +134,8 @@ final class TrialChambersFinder {
     private static void buildEnd1(JigsawFinder finder) {
         var air = Blocks.AIR.defaultBlockState();
         var tuffBricks = Blocks.TUFF_BRICKS.defaultBlockState();
-        var waxedOxidizedCutCopper = Blocks.CUT_COPPER.waxed().oxidized().defaultBlockState();
-        var waxedCopperBlock = Blocks.COPPER_BLOCK.waxed().unaffected().defaultBlockState();
+        var waxedOxidizedCutCopper = VanillaBlocks.defaultState("waxed_oxidized_cut_copper");
+        var waxedCopperBlock = VanillaBlocks.defaultState("waxed_copper_block");
         var chiseledTuff = Blocks.CHISELED_TUFF.defaultBlockState();
         var chiseledTuffBricks = Blocks.CHISELED_TUFF_BRICKS.defaultBlockState();
         var polishedTuff = Blocks.POLISHED_TUFF.defaultBlockState();
@@ -184,8 +184,8 @@ final class TrialChambersFinder {
     private static void buildEnd2(JigsawFinder finder) {
         var water = Blocks.WATER.defaultBlockState();
         var tuffBricks = Blocks.TUFF_BRICKS.defaultBlockState();
-        var waxedOxidizedCopper = Blocks.COPPER_BLOCK.waxed().oxidized().defaultBlockState();
-        var waxedCopperGrate = Blocks.COPPER_GRATE.waxed().unaffected().defaultBlockState();
+        var waxedOxidizedCopper = VanillaBlocks.defaultState("waxed_oxidized_copper");
+        var waxedCopperGrate = VanillaBlocks.defaultState("waxed_copper_grate");
         var diamondChest = Blocks.CHEST.defaultBlockState()
             .setValue(ChestBlock.FACING, Direction.SOUTH)
             .setValue(ChestBlock.TYPE, ChestType.SINGLE);

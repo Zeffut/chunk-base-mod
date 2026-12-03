@@ -110,7 +110,7 @@ final class EndCityFinder {
         BlockState endstoneBricks = Blocks.END_STONE_BRICKS.defaultBlockState();
         BlockState purpur = Blocks.PURPUR_BLOCK.defaultBlockState();
         BlockState purpurPillar = Blocks.PURPUR_PILLAR.defaultBlockState();
-        BlockState purpleGlass = Blocks.STAINED_GLASS.magenta().defaultBlockState();
+        BlockState purpleGlass = VanillaBlocks.defaultState("magenta_stained_glass");
 
         //Walls
         finder.fillWithOutline(0, 0, 0, 7, 4, 7, endstoneBricks, null, false);

@@ -63,8 +63,8 @@ public final class ChunkBaseModClient {
         BIOMES.tick(minecraft);
         SeedSession.tick(minecraft);
         while (openSeedMap != null && openSeedMap.consumeClick()) {
-            if (minecraft.gui.screen() == null && minecraft.level != null) {
-                minecraft.gui.setScreen(SeedMapScreen.open(minecraft));
+            if (VersionedScreens.current(minecraft) == null && minecraft.level != null) {
+                VersionedScreens.set(minecraft, SeedMapScreen.open(minecraft));
             }
         }
     }

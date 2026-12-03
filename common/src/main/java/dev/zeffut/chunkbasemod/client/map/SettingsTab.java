@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.client.map;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import dev.zeffut.chunkbasemod.Setting;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.SettingsStore;
@@ -106,7 +107,7 @@ final class SettingsTab {
         rows.add(new Row(Section.CONTROLS,
             () -> Component.translatable("chunkbasemod.settings.key", ChunkBaseModClient.openSeedMapKey().getTranslatedKeyMessage()),
             context -> Button.builder(Component.translatable("chunkbasemod.settings.key.change"),
-                    button -> context.minecraft().gui.setScreen(new KeyBindsScreen(context.screen(), context.minecraft().options)))
+                    button -> VersionedScreens.set(context.minecraft(), new KeyBindsScreen(context.screen(), context.minecraft().options)))
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.settings.key.change.tooltip")))
                 .build()));
         // One row per registered Waypoint exporter (tickets 11 and 12); no section without any.
