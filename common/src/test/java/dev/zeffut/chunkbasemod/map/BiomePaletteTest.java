@@ -2,7 +2,7 @@ package dev.zeffut.chunkbasemod.map;
 
 import net.minecraft.SharedConstants;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.data.registries.VanillaRegistries;
+import dev.zeffut.chunkbasemod.world.VanillaWorldgen;
 import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -25,7 +25,7 @@ class BiomePaletteTest {
     static void vanillaBiomes() {
         SharedConstants.tryDetectVersion();
         Bootstrap.bootStrap();
-        vanillaBiomes = VanillaRegistries.createWorldLookup().lookupOrThrow(Registries.BIOME).listElementIds()
+        vanillaBiomes = VanillaWorldgen.registries().lookupOrThrow(Registries.BIOME).listElementIds()
             .map(key -> key.identifier().toString())
             .toList();
     }

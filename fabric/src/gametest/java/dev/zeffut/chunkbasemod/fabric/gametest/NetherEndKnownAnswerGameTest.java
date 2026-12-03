@@ -14,6 +14,7 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeSet;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
@@ -34,7 +35,6 @@ import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
@@ -215,6 +215,7 @@ public class NetherEndKnownAnswerGameTest {
         private final RandomState randomState;
         private final ChunkGeneratorStructureState structureState;
         private final LevelHeightAccessor height;
+        private final MinecraftServer server;
         private final StructureManager structureManager;
         private final Set<Holder<StructureSet>> featureSets = new HashSet<>();
 
@@ -229,6 +230,7 @@ public class NetherEndKnownAnswerGameTest {
             this.randomState = VersionedVanilla.randomState(registries, generator, seed);
             this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, seed);
             this.height = LevelHeightAccessor.create(stem.type().value().minY(), stem.type().value().height());
+            this.server = helper.getLevel().getServer();
             this.structureManager = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);
             for (FeatureKind kind : FeatureKind.values()) {
                 if (kind.dimension() == dimension) {
@@ -239,7 +241,7 @@ public class NetherEndKnownAnswerGameTest {
 
         ProtoChunk generateBiomes(ChunkPos pos) {
             ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, PalettedContainerFactory.create(registries), null);
-            generator.createBiomes(randomState, Blender.empty(), structureManager, chunk).join();
+            GeneratedBiomes.fill(server, generator, randomState, structureManager, chunk);
             chunk.setPersistedStatus(ChunkStatus.BIOMES);
             return chunk;
         }

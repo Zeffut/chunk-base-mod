@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
@@ -24,7 +25,6 @@ import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 /**
@@ -92,6 +92,7 @@ public class WorldModelKnownAnswerGameTest {
         private final NoiseBasedChunkGenerator generator;
         private final RandomState randomState;
         private final LevelHeightAccessor height;
+        private final MinecraftServer server;
         private final StructureManager structureManager;
 
         Reference(RegistryAccess registries, long seed, GameTestHelper helper) {
@@ -100,12 +101,13 @@ public class WorldModelKnownAnswerGameTest {
             this.generator = (NoiseBasedChunkGenerator) stem.generator();
             this.randomState = VersionedVanilla.randomState(registries, generator, seed);
             this.height = LevelHeightAccessor.create(stem.type().value().minY(), stem.type().value().height());
+            this.server = helper.getLevel().getServer();
             this.structureManager = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);
         }
 
         ProtoChunk generateBiomes(ChunkPos pos) {
             ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, PalettedContainerFactory.create(registries), null);
-            generator.createBiomes(randomState, Blender.empty(), structureManager, chunk).join();
+            GeneratedBiomes.fill(server, generator, randomState, structureManager, chunk);
             chunk.setPersistedStatus(ChunkStatus.BIOMES);
             return chunk;
         }

@@ -28,6 +28,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import net.fabricmc.fabric.api.gametest.v1.GameTest;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
@@ -47,7 +48,6 @@ import net.minecraft.world.level.dimension.LevelStem;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructureSets;
 import net.minecraft.world.level.levelgen.structure.BuiltinStructures;
@@ -338,6 +338,7 @@ public class CrackKnownAnswerGameTest {
         private final RandomState randomState;
         private final ChunkGeneratorStructureState structureState;
         private final LevelHeightAccessor height;
+        private final MinecraftServer server;
         private final StructureManager structureManager;
         private final StructureTemplateManager templates;
         private final ResourceKey<Level> dimension;
@@ -353,6 +354,7 @@ public class CrackKnownAnswerGameTest {
             this.randomState = VersionedVanilla.randomState(registries, generator, seed);
             this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, seed);
             this.height = LevelHeightAccessor.create(stem.type().value().minY(), stem.type().value().height());
+            this.server = helper.getLevel().getServer();
             this.structureManager = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);
             this.templates = VersionedVanilla.templates(helper.getLevel().getServer());
         }
@@ -429,7 +431,7 @@ public class CrackKnownAnswerGameTest {
         ResourceKey<Biome> generatedBiome(int x, int y, int z) {
             ProtoChunk chunk = new ProtoChunk(new ChunkPos(x >> 4, z >> 4), UpgradeData.EMPTY, height,
                 PalettedContainerFactory.create(registries), null);
-            generator.createBiomes(randomState, Blender.empty(), structureManager, chunk).join();
+            GeneratedBiomes.fill(server, generator, randomState, structureManager, chunk);
             chunk.setPersistedStatus(ChunkStatus.BIOMES);
             return chunk.getNoiseBiome(x >> 2, y >> 2, z >> 2).unwrapKey().orElseThrow();
         }
