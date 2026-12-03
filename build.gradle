@@ -19,7 +19,7 @@ def allMinecraftVersions = file('versions').list().findAll { it.endsWith('.prope
             group = 'build'
             description = "Runs `${step}` for Minecraft ${mc} in its own Gradle run (-Pmc=${mc})."
             workingDir = rootDir
-            def wrapper = System.getProperty('os.name').toLowerCase().contains('windows') ? ['cmd', '/c', 'gradlew.bat'] : ['./gradlew']
+            def wrapper = System.getProperty('os.name').toLowerCase().contains('windows') ? ['cmd', '/c', file('gradlew.bat').absolutePath] : [file('gradlew').absolutePath]
             commandLine(wrapper + ["-Pmc=${mc}", step, '--console=plain'])
         }
     }
