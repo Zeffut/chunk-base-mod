@@ -12,19 +12,12 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.core.LayeredRegistryAccess;
-import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
-import net.minecraft.resources.RegistryDataLoader;
-import net.minecraft.server.RegistryLayer;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.packs.resources.CloseableResourceManager;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
-import net.minecraft.tags.TagLoader;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
@@ -70,7 +63,7 @@ public final class VanillaWorldgen {
      * data of the mods installed (tags, worldgen, templates) would reach the Seed Map (ticket 25).
      */
     private static CloseableResourceManager vanillaData() {
-        return new MultiPackResourceManager(PackType.SERVER_DATA, List.of(ServerPacksSource.createVanillaPackSource().fullResources()));
+        return new MultiPackResourceManager(PackType.SERVER_DATA, List.of(VersionedWorldgen.vanillaPack()));
     }
 
     /**
@@ -85,13 +78,7 @@ public final class VanillaWorldgen {
 
     private static RegistryAccess.Frozen load() {
         try (CloseableResourceManager resources = vanillaData()) {
-            LayeredRegistryAccess<RegistryLayer> layers = RegistryLayer.createRegistryAccess();
-            List<Registry.PendingTags<?>> staticTags = TagLoader.loadTagsForExistingRegistries(resources, layers.getLayer(RegistryLayer.STATIC));
-            List<HolderLookup.RegistryLookup<?>> context =
-                TagLoader.buildUpdatedLookups(layers.getAccessForLoading(RegistryLayer.WORLD), staticTags);
-            RegistryAccess.Frozen world =
-                RegistryDataLoader.load(resources, context, RegistryDataLoader.WORLD_REGISTRIES, Runnable::run).join();
-            return layers.replaceFrom(RegistryLayer.WORLD, world).compositeAccess();
+            return VersionedWorldgen.loadRegistries(resources);
         }
     }
 

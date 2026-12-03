@@ -11,7 +11,6 @@ import org.jspecify.annotations.Nullable;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.RegistryAccess;
-import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -19,7 +18,6 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
@@ -34,9 +32,6 @@ import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
-import net.minecraft.world.level.levelgen.densityfunction.DensityBuffer;
-import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
-import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
@@ -131,7 +126,7 @@ public final class WorldModel {
         Holder<NoiseGeneratorSettings> settings = registries.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(settingsKey);
         NoiseBasedChunkGenerator generator = new NoiseBasedChunkGenerator(biomeSource, settings);
         // Same call as ChunkMap's constructor.
-        RandomState randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), worldSeed, settings.value());
+        RandomState randomState = VersionedWorldgen.randomState(registries, settings.value(), worldSeed);
         DimensionType type = registries.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(typeKey).value();
         return new WorldModel(worldSeed, dimension, registries, biomeSource, generator, randomState,
             LevelHeightAccessor.create(type.minY(), type.height()), templates);
@@ -157,7 +152,7 @@ public final class WorldModel {
 
     /** The biome generated at a block. Biomes are stored per quart (4 x 4 x 4 blocks), like the game does. */
     public ResourceKey<Biome> biomeAt(int blockX, int blockY, int blockZ) {
-        Holder<Biome> biome = biomeSource.createResolver(newSampler()).getNoiseBiome(blockX >> 2, blockY >> 2, blockZ >> 2);
+        Holder<Biome> biome = VersionedWorldgen.biomes(biomeSource, newSampler()).at(blockX >> 2, blockY >> 2, blockZ >> 2);
         return key(biome);
     }
 
@@ -178,35 +173,18 @@ public final class WorldModel {
         if (!(biomeSource instanceof MultiNoiseBiomeSource multiNoise)) {
             return sampleOneByOne(minBlockX, minBlockZ, size, sampleStep, blockY, sampler);
         }
-        int quartY = blockY & ~3;
-        DensityVolume volume = new DensityVolume(size, 1, size, minBlockX, quartY, minBlockZ, sampleStep, 1, sampleStep);
         // Same batched sampling as MultiNoiseBiomeSource#createResolverForChunk, with a free horizontal step.
-        DensityBuffer temperature = DensityBuffer.createUnpooled(volume.size());
-        DensityBuffer humidity = DensityBuffer.createUnpooled(volume.size());
-        DensityBuffer continentalness = DensityBuffer.createUnpooled(volume.size());
-        DensityBuffer erosion = DensityBuffer.createUnpooled(volume.size());
-        DensityBuffer depth = DensityBuffer.createUnpooled(volume.size());
-        DensityBuffer weirdness = DensityBuffer.createUnpooled(volume.size());
-        sampler.temperature().sampleVolume(temperature, volume);
-        sampler.humidity().sampleVolume(humidity, volume);
-        sampler.continentalness().sampleVolume(continentalness, volume);
-        sampler.erosion().sampleVolume(erosion, volume);
-        sampler.depth().sampleVolume(depth, volume);
-        sampler.weirdness().sampleVolume(weirdness, volume);
+        Climate.TargetPoint[] climate = VersionedWorldgen.sampleClimate(sampler, minBlockX, blockY & ~3, minBlockZ, size, sampleStep);
         @SuppressWarnings("unchecked")
         ResourceKey<Biome>[] biomes = new ResourceKey[size * size];
-        for (int z = 0; z < size; z++) {
-            for (int x = 0; x < size; x++) {
-                int i = volume.indexUnchecked(x, 0, z);
-                biomes[z * size + x] = key(multiNoise.getNoiseBiome(Climate.target(temperature.get(i), humidity.get(i),
-                    continentalness.get(i), erosion.get(i), depth.get(i), weirdness.get(i))));
-            }
+        for (int i = 0; i < biomes.length; i++) {
+            biomes[i] = key(multiNoise.getNoiseBiome(climate[i]));
         }
         return new BiomeGrid(minBlockX, minBlockZ, size, sampleStep, biomes);
     }
 
     private BiomeGrid sampleOneByOne(int minBlockX, int minBlockZ, int size, int sampleStep, int blockY, Climate.Sampler sampler) {
-        BiomeResolver resolver = biomeSource.createResolver(sampler);
+        QuartBiomes resolver = VersionedWorldgen.biomes(biomeSource, sampler);
         // TheEndBiomeSource answers per chunk: several samples of one chunk share its answer.
         boolean perChunk = biomeSource instanceof TheEndBiomeSource;
         HashMap<Long, Holder<Biome>> chunks = new HashMap<>();
@@ -216,8 +194,8 @@ public final class WorldModel {
             for (int x = 0; x < size; x++) {
                 int bx = minBlockX + x * sampleStep, bz = minBlockZ + z * sampleStep;
                 Holder<Biome> biome = perChunk
-                    ? chunks.computeIfAbsent(ChunkPos.pack(bx >> 4, bz >> 4), c -> resolver.getNoiseBiome(bx >> 2, blockY >> 2, bz >> 2))
-                    : resolver.getNoiseBiome(bx >> 2, blockY >> 2, bz >> 2);
+                    ? chunks.computeIfAbsent(ChunkPos.pack(bx >> 4, bz >> 4), c -> resolver.at(bx >> 2, blockY >> 2, bz >> 2))
+                    : resolver.at(bx >> 2, blockY >> 2, bz >> 2);
                 biomes[z * size + x] = key(biome);
             }
         }
@@ -236,7 +214,7 @@ public final class WorldModel {
             return List.of();
         }
         Climate.Sampler sampler = newSampler();
-        BiomeResolver resolver = biomeSource.createResolver(sampler);
+        QuartBiomes resolver = VersionedWorldgen.biomes(biomeSource, sampler);
         List<Feature> features = new ArrayList<>();
         for (ChunkPos chunk : placementCandidates(set.value().placement(), region)) {
             int x = chunk.getMiddleBlockX(), z = chunk.getMiddleBlockZ();
@@ -244,10 +222,11 @@ public final class WorldModel {
                 endCityStart(set.value(), chunk, sampler).ifPresent(features::add);
                 continue;
             }
-            Holder<Biome> biome = resolver.getNoiseBiome(x >> 2, kind.probeY() >> 2, z >> 2);
+            Holder<Biome> biome = resolver.at(x >> 2, kind.probeY() >> 2, z >> 2);
             select(set.value(), chunk, structure -> structure.value().biomes().contains(biome)).filter(kind::keeps).ifPresent(structure -> {
                 BlockPos locate = set.value().placement().getLocatePos(chunk);
-                boolean offset = !set.value().placement().locateOffset().equals(Vec3i.ZERO);
+                // The placement's locate offset (protected before Minecraft 26.3) moves the locate position off the chunk's corner.
+                boolean offset = locate.getX() != chunk.getMinBlockX() || locate.getY() != 0 || locate.getZ() != chunk.getMinBlockZ();
                 features.add(new Feature(kind, id(structure), chunk.x(), chunk.z(),
                     offset ? locate.getX() : x, offset ? locate.getZ() : z, false));
             });
@@ -272,8 +251,8 @@ public final class WorldModel {
         for (ChunkPos chunk : placementCandidates(set.value().placement(), region)) {
             StructureStart[] generated = new StructureStart[1];
             select(set.value(), chunk, structure -> {
-                StructureStart start = structure.value().generate(structure, dimension, registries, generator, biomeSource, sampler,
-                    randomState, templates, worldSeed, chunk, 0, height, structure.value().biomes()::contains);
+                StructureStart start = VersionedWorldgen.generate(structure, dimension, registries, generator, biomeSource, sampler,
+                    randomState, templates, worldSeed, chunk, height, structure.value().biomes()::contains);
                 generated[0] = start;
                 return start.isValid();
             }).filter(kind::keeps).ifPresent(structure -> {
@@ -303,7 +282,7 @@ public final class WorldModel {
      */
     private Optional<Feature> endCityStart(StructureSet set, ChunkPos chunk, Climate.Sampler sampler) {
         Holder<Structure> city = set.structures().getFirst().structure();
-        Structure.GenerationContext context = new Structure.GenerationContext(registries, generator, biomeSource, sampler, randomState,
+        Structure.GenerationContext context = VersionedWorldgen.context(registries, generator, biomeSource, sampler, randomState,
             templates, worldSeed, chunk, height, city.value().biomes()::contains);
         return city.value().findValidGenerationPoint(context).map(stub ->
             new Feature(FeatureKind.END_CITY, id(city), chunk.x(), chunk.z(), stub.position().getX(), stub.position().getZ(), false));
@@ -333,7 +312,7 @@ public final class WorldModel {
         if (!Level.OVERWORLD.equals(dimension)) {
             throw new IllegalStateException("No world spawn in " + dimension.identifier());
         }
-        ChunkPos origin = structureState.getDimensionOrigin();
+        ChunkPos origin = VersionedWorldgen.worldSpawnChunk(structureState, randomState);
         return new WorldSpawn(origin.x(), origin.z());
     }
 
@@ -431,7 +410,7 @@ public final class WorldModel {
 
     /** A fresh sampler per query: samplers carry per-call caches and are not shared between threads. */
     private Climate.Sampler newSampler() {
-        return randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
+        return VersionedWorldgen.cachedSampler(randomState);
     }
 
     private static Identifier id(Holder<Structure> structure) {

@@ -1,7 +1,6 @@
 package dev.zeffut.chunkbasemod.world;
 
 import net.minecraft.core.Holder;
-import net.minecraft.core.HolderGetter;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceKey;
@@ -11,8 +10,6 @@ import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
-import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
 /**
  * The Overworld's biomes of one World Seed, and nothing else: the game's {@link RandomState} with only its climate
@@ -36,8 +33,8 @@ public final class OverworldBiomes {
 
     /** The Overworld's biomes for {@code worldSeed}. The first call in a session loads the vanilla registries. */
     public static OverworldBiomes of(long worldSeed) {
-        RandomState randomState = RandomState.create(Shared.NOISES, worldSeed, Shared.SETTINGS);
-        return new OverworldBiomes(randomState.createClimateSampler(SamplerContext.EMPTY_UNCACHED));
+        RandomState randomState = VersionedWorldgen.randomState(Shared.REGISTRIES, Shared.SETTINGS, worldSeed);
+        return new OverworldBiomes(VersionedWorldgen.uncachedSampler(randomState));
     }
 
     /** The biome generated at a block, per quart (4 x 4 x 4 blocks) like the game. */
@@ -48,7 +45,6 @@ public final class OverworldBiomes {
 
     private static final class Shared {
         private static final RegistryAccess REGISTRIES = VanillaWorldgen.registries();
-        private static final HolderGetter<NormalNoise> NOISES = REGISTRIES.lookupOrThrow(Registries.NOISE);
         private static final NoiseGeneratorSettings SETTINGS =
             REGISTRIES.lookupOrThrow(Registries.NOISE_SETTINGS).getOrThrow(NoiseGeneratorSettings.OVERWORLD).value();
         private static final MultiNoiseBiomeSource SOURCE = MultiNoiseBiomeSource.createFromPreset(
