@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
@@ -201,7 +202,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
 
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
 
         // Reconnect: the world closed and opened again.
@@ -236,7 +237,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
             LOGGER.info("[ChunkBaseModPins] Settings tab with the Export section: {}", shot.toAbsolutePath());
             // On the Settings tab, Esc closes the screen at once.
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
     }
 
@@ -341,7 +342,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        return (SeedMapScreen) mc.gui.screen();
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static BufferedImage read(Path path) {

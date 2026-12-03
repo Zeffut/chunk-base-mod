@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
@@ -56,7 +57,7 @@ public class ZoomedOutSeedMapClientGameTest implements FabricClientGameTest {
             input.scroll(-12);
             context.waitTick();
             double blocksPerPixel = context.computeOnClient(mc -> {
-                SeedMapScreen screen = (SeedMapScreen) mc.gui.screen();
+                SeedMapScreen screen = (SeedMapScreen) VersionedScreens.current(mc);
                 return 10_000 / (screen.screenPosition(10_000, 0)[0] - screen.screenPosition(0, 0)[0]);
             });
             int guiWidth = context.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
@@ -93,7 +94,7 @@ public class ZoomedOutSeedMapClientGameTest implements FabricClientGameTest {
             context.takeScreenshot("zoomed_out_settled");
 
             context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         } finally {
             context.restoreDefaultGameOptions();
             context.getInput().resizeWindow(window[0], window[1]);

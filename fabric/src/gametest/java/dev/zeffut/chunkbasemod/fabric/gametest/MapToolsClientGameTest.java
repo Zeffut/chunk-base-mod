@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
@@ -72,10 +73,10 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
             // Esc closes the open tool first, then the screen.
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
             context.waitTicks(2);
-            assertThat(context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen
+            assertThat(context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen
                 && exact(mc, "chunkbasemod.tool.nearest.find").isEmpty()), "Esc closes the Nearest panel, the map stays open");
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
     }
 
@@ -132,10 +133,10 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         // Esc clears the measurement, a second Esc leaves the tool, the screen stays open.
         context.getInput().pressKey(InputConstants.KEY_ESCAPE);
         context.waitTicks(2);
-        assertThat(context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen s && s.measurement().isEmpty()), "Esc clears the measurement");
+        assertThat(context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen s && s.measurement().isEmpty()), "Esc clears the measurement");
         context.getInput().pressKey(InputConstants.KEY_ESCAPE);
         context.waitTicks(2);
-        assertThat(context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen s
+        assertThat(context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen s
             && !s.statusLines().contains(I18n.get("chunkbasemod.tool.measure.start"))), "Esc leaves the tool");
         // Without the tool, a click marks a point again.
         clickGui(context, 30, 40);
@@ -247,7 +248,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
     private static void clickExact(ClientGameTestContext context, String key) {
         double[] at = context.computeOnClient(mc -> {
             AbstractWidget widget = exact(mc, key).orElseThrow(() -> new AssertionError("expected: a widget " + I18n.get(key) + " on "
-                + mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance)
+                + VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance)
                 .map(w -> ((AbstractWidget) w).getMessage().getString()).toList()));
             double scale = mc.getWindow().getGuiScale();
             return new double[] {(widget.getX() + widget.getWidth() / 2.0) * scale, (widget.getY() + widget.getHeight() / 2.0) * scale};
@@ -260,7 +261,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
 
     private static Optional<AbstractWidget> exact(Minecraft mc, String key) {
         String text = I18n.get(key);
-        return mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
+        return VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
             .filter(widget -> widget.visible && widget.getMessage().getString().equals(text)).findFirst();
     }
 
@@ -328,7 +329,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        return (SeedMapScreen) mc.gui.screen();
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static BufferedImage read(Path path) {

@@ -6,6 +6,7 @@
     "environment": "*",
     "entrypoints": {
         "fabric-gametest": [
+            "dev.zeffut.chunkbasemod.fabric.gametest.prototype.WorldgenPrototypeGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.SmokeGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.VanillaDataPackGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.WorldModelKnownAnswerGameTest",
@@ -17,8 +18,7 @@
             "dev.zeffut.chunkbasemod.fabric.gametest.NearestFeatureTimingGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.CrackKnownAnswerGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.StructureFindersGameTest",
-            "dev.zeffut.chunkbasemod.fabric.gametest.EndPillarsFinderGameTest",
-            "dev.zeffut.chunkbasemod.fabric.gametest.prototype.WorldgenPrototypeGameTest"
+            "dev.zeffut.chunkbasemod.fabric.gametest.EndPillarsFinderGameTest"
         ],
         "fabric-client-gametest": [
             "dev.zeffut.chunkbasemod.fabric.gametest.SeedMapScreenClientGameTest",

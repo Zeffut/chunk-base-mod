@@ -55,7 +55,6 @@ public class EndPillarsFinderGameTest {
             List<Integer> heights = spikes.stream().map(EndSpikeFeature.EndSpike::getHeight).toList();
             List<EndSpikeFeature.EndSpike> moved = spikes.stream().map(spike -> new EndSpikeFeature.EndSpike(spike.getCenterX() + originX,
                 spike.getCenterZ() + originZ, spike.getRadius(), spike.getHeight(), spike.isGuarded())).toList();
-            EndSpikeFeature feature = new EndSpikeFeature(moved, false, Optional.empty());
             RandomSource random = RandomSource.create(seed);
             for (EndSpikeFeature.EndSpike spike : moved) {
                 BlockPos chunkOrigin = new BlockPos(spike.getCenterX() & ~15, 0, spike.getCenterZ() & ~15);
@@ -64,7 +63,7 @@ public class EndPillarsFinderGameTest {
                         level.getChunk((spike.getCenterX() >> 4) + dx, (spike.getCenterZ() >> 4) + dz);
                     }
                 }
-                feature.place(level, level.getChunkSource().getGenerator(), random, chunkOrigin);
+                VersionedVanilla.placeEndSpikes(moved, level, random, chunkOrigin);
             }
             // The crystals are entities of the kept GameTest world: only the blocks matter here.
             level.getEntitiesOfClass(EndCrystal.class, new AABB(originX - 64, level.getMinY(), originZ - 64, originX + 64, level.getMaxY(), originZ + 64))

@@ -98,7 +98,7 @@ public class WorldModelKnownAnswerGameTest {
             this.registries = registries;
             LevelStem stem = registries.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value().overworld().orElseThrow();
             this.generator = (NoiseBasedChunkGenerator) stem.generator();
-            this.randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), seed, generator.generatorSettings().value());
+            this.randomState = VersionedVanilla.randomState(registries, generator, seed);
             this.height = LevelHeightAccessor.create(stem.type().value().minY(), stem.type().value().height());
             this.structureManager = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);
         }

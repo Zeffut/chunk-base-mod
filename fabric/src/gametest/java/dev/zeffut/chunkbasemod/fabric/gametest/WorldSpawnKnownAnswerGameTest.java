@@ -33,9 +33,9 @@ public class WorldSpawnKnownAnswerGameTest {
         NoiseBasedChunkGenerator generator = (NoiseBasedChunkGenerator) stem.generator();
         StringBuilder failures = new StringBuilder();
         for (long seed : SEEDS) {
-            RandomState randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), seed, generator.generatorSettings().value());
+            RandomState randomState = VersionedVanilla.randomState(registries, generator, seed);
             long t0 = System.nanoTime();
-            ChunkPos server = generator.getOrigin(randomState);
+            ChunkPos server = VersionedVanilla.worldSpawnChunk(generator, randomState);
             long t1 = System.nanoTime();
             WorldSpawn ours = WorldModel.create(seed, Level.OVERWORLD).worldSpawn();
             LOGGER.info("[ChunkBaseModSpawn] seed {}: server spawn chunk {}, ours {} (block {}, {}); server search {} ms",

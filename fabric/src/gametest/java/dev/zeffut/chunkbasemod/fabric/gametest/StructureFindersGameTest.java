@@ -200,7 +200,7 @@ public class StructureFindersGameTest {
                 .createWorldDimensions().dimensions().get(stemKey);
             this.dimension = stemKey == LevelStem.END ? Level.END : Level.OVERWORLD;
             this.generator = (NoiseBasedChunkGenerator) stem.generator();
-            this.randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), seed, generator.generatorSettings().value());
+            this.randomState = VersionedVanilla.randomState(registries, generator, seed);
             this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, seed);
             this.height = LevelHeightAccessor.create(stem.type().value().minY(), stem.type().value().height());
             this.structureManager = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);
@@ -220,7 +220,7 @@ public class StructureFindersGameTest {
         }
 
         Holder<Biome> noiseBiome(int quartX, int quartY, int quartZ) {
-            return generator.getBiomeSource().createUncachedResolver(randomState).getNoiseBiome(quartX, quartY, quartZ);
+            return VersionedVanilla.noiseBiome(generator.getBiomeSource(), randomState, quartX, quartY, quartZ);
         }
 
         private RandomSpreadStructurePlacement placement(StructureObservation.Kind kind) {
@@ -263,7 +263,7 @@ public class StructureFindersGameTest {
         private Map<StructureObservation, StructureStart> startsIn(ChunkPos pos, StructureObservation.Kind kind) {
             ProtoChunk chunk = new ProtoChunk(pos, UpgradeData.EMPTY, height, PalettedContainerFactory.create(registries), null);
             generator.createStructures(registries, structureState, structureManager, chunk,
-                helper.getLevel().getServer().getStructureTemplateManager(), dimension);
+                VersionedVanilla.templates(helper.getLevel().getServer()), dimension);
             chunk.setPersistedStatus(ChunkStatus.STRUCTURE_STARTS);
             Map<StructureObservation, StructureStart> starts = new LinkedHashMap<>();
             chunk.getAllStarts().forEach((structure, start) -> {

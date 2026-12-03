@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import com.terraformersmc.modmenu.ModMenu;
@@ -110,7 +111,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             // Key reminder: the current key is named, and its button leads to the vanilla controls and back here.
             String keyName = context.computeOnClient(mc -> KeyMapping.get("key.chunkbasemod.open_seed_map").getTranslatedKeyMessage().getString());
             String reminder = context.computeOnClient(mc -> I18n.get("chunkbasemod.settings.key", keyName));
-            assertThat(context.computeOnClient(mc -> mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance)
+            assertThat(context.computeOnClient(mc -> VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance)
                 .anyMatch(w -> ((AbstractWidget) w).getMessage().getString().equals(reminder))), "the Settings tab shows " + reminder);
             clickWidget(context, "chunkbasemod.settings.key.change");
             context.waitForScreen(KeyBindsScreen.class);
@@ -119,7 +120,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             assertThat(screen(context).tab() == SeedMapScreen.Tab.SETTINGS, "back on the Settings tab after the controls");
 
             input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
 
             // Mod Menu, in game: its configuration button opens the Settings tab, and closing goes back to its list.
             assertThat(ModMenu.hasConfigScreen(Constants.MOD_ID), "Mod Menu sees the configuration entrypoint");
@@ -133,9 +134,9 @@ public class SettingsClientGameTest implements FabricClientGameTest {
     }
 
     private static void openFromModMenu(ClientGameTestContext context, String screenshot) {
-        context.setScreen(() -> ModMenuApi.createModsScreen(Minecraft.getInstance().gui.screen()));
-        Class<? extends Screen> modsScreen = context.computeOnClient(mc -> mc.gui.screen().getClass());
-        context.setScreen(() -> ModMenu.getConfigScreen(Constants.MOD_ID, Minecraft.getInstance().gui.screen()));
+        context.setScreen(() -> ModMenuApi.createModsScreen(VersionedScreens.current(Minecraft.getInstance())));
+        Class<? extends Screen> modsScreen = context.computeOnClient(mc -> VersionedScreens.current(mc).getClass());
+        context.setScreen(() -> ModMenu.getConfigScreen(Constants.MOD_ID, VersionedScreens.current(Minecraft.getInstance())));
         context.waitForScreen(SeedMapScreen.class);
         assertThat(screen(context).tab() == SeedMapScreen.Tab.SETTINGS, "Mod Menu opens the Settings tab");
         context.waitTicks(5);
@@ -153,7 +154,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
         KeyMapping key = ours.getFirst();
         assertThat(key.getName().equals("key.chunkbasemod.open_seed_map"), "the key opens the Seed Map: " + key.getName());
         assertThat(key.getCategory().id().getPath().equals(Constants.MOD_ID), "category Chunk Base Mod: " + key.getCategory());
-        assertThat(key.getDefaultKey().equals(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_GRAVE)),
+        assertThat(key.getDefaultKey().equals(VersionedVanilla.keyboardKey(InputConstants.KEY_GRAVE)),
             "default key left of 1: " + key.getDefaultKey());
     }
 
@@ -167,16 +168,16 @@ public class SettingsClientGameTest implements FabricClientGameTest {
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        if (mc.gui.screen() instanceof SeedMapScreen screen) {
+        if (VersionedScreens.current(mc) instanceof SeedMapScreen screen) {
             return screen;
         }
-        throw new AssertionError("expected: the Seed Map screen, got " + mc.gui.screen());
+        throw new AssertionError("expected: the Seed Map screen, got " + VersionedScreens.current(mc));
     }
 
     /** The widget of the current screen whose text starts with the translation of {@code key}. */
     private static Optional<AbstractWidget> widget(Minecraft mc, String key) {
         String text = I18n.get(key);
-        return mc.gui.screen().children().stream()
+        return VersionedScreens.current(mc).children().stream()
             .filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
             .filter(widget -> widget.getMessage().getString().startsWith(text))
             .findFirst();
@@ -203,7 +204,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
         }
         double[] at = context.computeOnClient(mc -> {
             AbstractWidget widget = widget(mc, key).orElseThrow(() -> new AssertionError("expected: a widget " + key + " on "
-                + mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance)
+                + VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance)
                 .map(w -> ((AbstractWidget) w).getMessage().getString()).toList()));
             assertThat(widget.active, key + " can be clicked");
             double scale = mc.getWindow().getGuiScale();

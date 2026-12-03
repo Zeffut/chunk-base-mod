@@ -350,11 +350,11 @@ public class CrackKnownAnswerGameTest {
                 .createWorldDimensions().dimensions().get(stemKey);
             this.dimension = stemKey == LevelStem.END ? Level.END : Level.OVERWORLD;
             this.generator = (NoiseBasedChunkGenerator) stem.generator();
-            this.randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), seed, generator.generatorSettings().value());
+            this.randomState = VersionedVanilla.randomState(registries, generator, seed);
             this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, seed);
             this.height = LevelHeightAccessor.create(stem.type().value().minY(), stem.type().value().height());
             this.structureManager = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);
-            this.templates = helper.getLevel().getServer().getStructureTemplateManager();
+            this.templates = VersionedVanilla.templates(helper.getLevel().getServer());
         }
 
         /**

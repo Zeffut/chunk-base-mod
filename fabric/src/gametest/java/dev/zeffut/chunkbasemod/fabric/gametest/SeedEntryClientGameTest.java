@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
@@ -13,7 +14,6 @@ import java.util.OptionalLong;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -52,8 +52,8 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
             .setUseConsistentSettings(false)
             .adjustSettings(settings -> settings.setSeed(Long.toString(SEED)))
             .createServer();
-             TestDedicatedServerConnection connection = server.connect()) {
-            connection.waitForChunksRender();
+             var connection = server.connect()) {
+            VersionedClientTests.chunks(connection).waitForChunksRender();
             assertThat(SeedSession.status().state() == SeedState.UNKNOWN, "no seed on a new server");
 
             // The "World Seed unknown" page has the entry.
@@ -85,7 +85,7 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
             typeInFocusedField(context, Long.toString(SEED));
             clickWidget(context, "screen.chunkbasemod.seed_entry.use");
             awaitStatus(context, s -> s.state() == SeedState.CONFIRMED && s.worldSeed().equals(OptionalLong.of(SEED)), "seed confirmed");
-            context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() != null
+            context.waitFor(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen && screen.map() != null
                 && screen.map().worldSeed() == SEED, MultiplayerSeedClientGameTest.TIMEOUT_TICKS);
             awaitMapDrawn(context, "seed_entry_confirmed");
 
@@ -105,7 +105,7 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
             SeedStatus hello = awaitStatus(context, s -> s.worldSeed().equals(OptionalLong.of(HELLO)) && s.state() == SeedState.REJECTED,
                 "text seed hello rejected");
             LOGGER.info("[ChunkBaseModSeedEntryTest] text seed: {}", hello);
-            context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() == null
+            context.waitFor(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen && screen.map() == null
                 && screen.tab() == SeedMapScreen.Tab.SETTINGS, MultiplayerSeedClientGameTest.TIMEOUT_TICKS);
 
             // Change brings the right seed back.
@@ -118,7 +118,7 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
             context.waitTicks(3);
             clickWidget(context, "chunkbasemod.settings.seed.forget");
             awaitStatus(context, s -> s.state() == SeedState.UNKNOWN, "seed forgotten");
-            context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() == null,
+            context.waitFor(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen && screen.map() == null,
                 MultiplayerSeedClientGameTest.TIMEOUT_TICKS);
             context.takeScreenshot("seed_entry_forgotten");
             closeScreen(context);
@@ -126,14 +126,14 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        if (mc.gui.screen() instanceof SeedMapScreen screen) {
+        if (VersionedScreens.current(mc) instanceof SeedMapScreen screen) {
             return screen;
         }
-        throw new AssertionError("expected: the Seed Map screen, got " + mc.gui.screen());
+        throw new AssertionError("expected: the Seed Map screen, got " + VersionedScreens.current(mc));
     }
 
     private static java.util.List<String> texts(Minecraft mc) {
-        return mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance)
+        return VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance)
             .map(w -> ((AbstractWidget) w).getMessage().getString()).toList();
     }
 

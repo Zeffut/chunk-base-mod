@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
 import dev.zeffut.chunkbasemod.map.Layer;
@@ -124,19 +125,19 @@ public class StrongholdsSpawnSlimeClientGameTest implements FabricClientGameTest
             .allMatch(Feature::checked)), "every stronghold checked");
 
         input.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> mc.gui.screen() == null);
+        context.waitFor(mc -> VersionedScreens.current(mc) == null);
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        return (SeedMapScreen) mc.gui.screen();
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static SeedMap.@Nullable SlimeChunkView slime(Minecraft mc) {
-        return mc.gui.screen() instanceof SeedMapScreen screen ? screen.slimeChunkView() : null;
+        return VersionedScreens.current(mc) instanceof SeedMapScreen screen ? screen.slimeChunkView() : null;
     }
 
     private static SeedMap.@Nullable FeatureView view(Minecraft mc) {
-        return mc.gui.screen() instanceof SeedMapScreen screen ? screen.featureView() : null;
+        return VersionedScreens.current(mc) instanceof SeedMapScreen screen ? screen.featureView() : null;
     }
 
     private static double changedShare(BufferedImage a, BufferedImage b) {

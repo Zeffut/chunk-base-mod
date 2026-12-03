@@ -55,7 +55,7 @@ public class StrongholdsKnownAnswerGameTest {
 
             LevelStem stem = registries.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value().overworld().orElseThrow();
             NoiseBasedChunkGenerator generator = (NoiseBasedChunkGenerator) stem.generator();
-            RandomState randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), seed, generator.generatorSettings().value());
+            RandomState randomState = VersionedVanilla.randomState(registries, generator, seed);
             ChunkGeneratorStructureState state = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, seed);
             ConcentricRingsStructurePlacement placement = (ConcentricRingsStructurePlacement)
                 registries.lookupOrThrow(Registries.STRUCTURE_SET).getOrThrow(BuiltinStructureSets.STRONGHOLDS).value().placement();
@@ -73,7 +73,7 @@ public class StrongholdsKnownAnswerGameTest {
             StructureManager structures = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);
             for (ChunkPos chunk : ours.subList(0, GENERATED)) {
                 ProtoChunk proto = new ProtoChunk(chunk, UpgradeData.EMPTY, height, PalettedContainerFactory.create(registries), null);
-                generator.createStructures(registries, state, structures, proto, helper.getLevel().getServer().getStructureTemplateManager(), Level.OVERWORLD);
+                generator.createStructures(registries, state, structures, proto, VersionedVanilla.templates(helper.getLevel().getServer()), Level.OVERWORLD);
                 boolean generated = proto.getAllStarts().keySet().stream()
                     .map(structure -> registries.lookupOrThrow(Registries.STRUCTURE).getKey(structure))
                     .anyMatch(Identifier.withDefaultNamespace("stronghold")::equals);

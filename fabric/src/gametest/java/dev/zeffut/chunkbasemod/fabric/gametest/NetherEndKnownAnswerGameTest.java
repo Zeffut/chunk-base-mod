@@ -113,7 +113,7 @@ public class NetherEndKnownAnswerGameTest {
     @GameTest(maxTicks = 2400)
     public void checkedNetherAndEndFeaturesEqualGeneratedStructureStarts(GameTestHelper helper) {
         RegistryAccess serverRegistries = helper.getLevel().getServer().registryAccess();
-        StructureTemplateManager serverTemplates = helper.getLevel().getServer().getStructureTemplateManager();
+        StructureTemplateManager serverTemplates = VersionedVanilla.templates(helper.getLevel().getServer());
         StringBuilder failures = new StringBuilder();
         for (long seed : SEEDS) {
             for (ResourceKey<Level> dimension : List.of(Level.NETHER, Level.END)) {
@@ -226,7 +226,7 @@ public class NetherEndKnownAnswerGameTest {
             LevelStem stem = registries.lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL).value()
                 .createWorldDimensions().get(stemKey).orElseThrow();
             this.generator = (NoiseBasedChunkGenerator) stem.generator();
-            this.randomState = RandomState.create(registries.lookupOrThrow(Registries.NOISE), seed, generator.generatorSettings().value());
+            this.randomState = VersionedVanilla.randomState(registries, generator, seed);
             this.structureState = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, seed);
             this.height = LevelHeightAccessor.create(stem.type().value().minY(), stem.type().value().height());
             this.structureManager = new StructureManager(helper.getLevel(), new WorldOptions(seed, true, false), null);

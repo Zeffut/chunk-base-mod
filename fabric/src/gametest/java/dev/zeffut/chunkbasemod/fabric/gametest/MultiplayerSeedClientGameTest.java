@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.logging.LogUtils;
@@ -27,7 +28,6 @@ import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
@@ -57,11 +57,11 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
             .adjustSettings(settings -> settings.setSeed(Long.toString(SEED)))
             .createServer()) {
 
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 assertThat(SeedSession.status().state() == SeedState.UNKNOWN, "no seed on a new server");
                 openSeedMap(context);
-                assertThat(context.computeOnClient(mc -> ((SeedMapScreen) mc.gui.screen()).map() == null),
+                assertThat(context.computeOnClient(mc -> ((SeedMapScreen) VersionedScreens.current(mc)).map() == null),
                     "no map without a World Seed");
                 double coverage = biomeCoverage(read(context.takeScreenshot("multiplayer_seed_unknown")),
                     Set.of(0x2C5FC8, 0x91BD59, 0x1D3F8A)); // ocean, plains, deep ocean: common map colours
@@ -106,7 +106,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
 
                 openSeedMap(context);
                 assertThat(context.computeOnClient(mc -> {
-                    SeedMapScreen screen = (SeedMapScreen) mc.gui.screen();
+                    SeedMapScreen screen = (SeedMapScreen) VersionedScreens.current(mc);
                     return screen.map() != null && screen.map().worldSeed() == SEED;
                 }), "the Seed Map uses the resolved seed");
                 awaitMapDrawn(context, "multiplayer_seed_confirmed");
@@ -114,8 +114,8 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
             }
 
             // Reconnect: the Seed Profile brings the seed back, verified again against the new Login packet.
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 SeedStatus again = awaitStatus(context, s -> s.state() == SeedState.CONFIRMED, "seed confirmed after reconnect");
                 assertThat(again.worldSeed().equals(OptionalLong.of(SEED)), "same seed after reconnect: " + again);
                 assertThat(again.source().equals(Optional.of(SeedSource.MANUAL)), "source kept after reconnect: " + again);
@@ -125,7 +125,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
                 // Forgetting while the map is open turns the screen into the explanation.
                 command(context, "chunkbasemod seed forget");
                 awaitStatus(context, s -> s.state() == SeedState.UNKNOWN, "seed forgotten");
-                context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() == null, TIMEOUT_TICKS);
+                context.waitFor(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen && screen.map() == null, TIMEOUT_TICKS);
                 closeScreen(context);
             }
         }
@@ -165,7 +165,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
 
     static void closeScreen(ClientGameTestContext context) {
         context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> mc.gui.screen() == null);
+        context.waitFor(mc -> VersionedScreens.current(mc) == null);
     }
 
     static void awaitMapDrawn(ClientGameTestContext context, String name) {

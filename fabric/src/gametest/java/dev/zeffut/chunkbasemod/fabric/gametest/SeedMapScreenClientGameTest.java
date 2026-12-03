@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
@@ -46,7 +47,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
 
             KeyMapping openSeedMap = KeyMapping.get("key.chunkbasemod.open_seed_map");
             assertThat(openSeedMap != null, "the Chunk Base Mod key mapping is registered");
-            assertThat(openSeedMap.getDefaultKey().equals(InputConstants.Type.KEYBOARD.getOrCreate(InputConstants.KEY_GRAVE)),
+            assertThat(openSeedMap.getDefaultKey().equals(VersionedVanilla.keyboardKey(InputConstants.KEY_GRAVE)),
                 "the Seed Map opens by default with the key left of 1 (` in QWERTY, ² in AZERTY): " + openSeedMap.getDefaultKey());
             input.pressKey(openSeedMap);
             long openedAt = System.nanoTime();
@@ -78,7 +79,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
             toggleFeatureLayersInTheSidebar(context);
 
             input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
         // Multiplayer is covered by MultiplayerSeedClientGameTest.
     }
@@ -149,18 +150,18 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        return (SeedMapScreen) mc.gui.screen();
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static SeedMap.@Nullable FeatureView view(Minecraft mc) {
-        return mc.gui.screen() instanceof SeedMapScreen screen ? screen.featureView() : null;
+        return VersionedScreens.current(mc) instanceof SeedMapScreen screen ? screen.featureView() : null;
     }
 
     /** The screenshot left of the Layer sidebar: the part where the map is drawn. */
     static BufferedImage mapArea(ClientGameTestContext context, BufferedImage image) {
-        int left = context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
+        int left = context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen
             ? (int) (screen.sidebarLeft() * mc.getWindow().getGuiScale()) - 4 : image.getWidth());
-        int bottom = context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
+        int bottom = context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen
             ? (int) (screen.bottomControlsTop() * mc.getWindow().getGuiScale()) : image.getHeight());
         return image.getSubimage(0, 0, Math.clamp(left, 1, image.getWidth()), Math.clamp(bottom, 1, image.getHeight()));
     }

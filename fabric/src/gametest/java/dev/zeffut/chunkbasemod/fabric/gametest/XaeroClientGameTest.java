@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.client.compat.xaero.XaeroCompat;
@@ -82,10 +83,10 @@ public class XaeroClientGameTest implements FabricClientGameTest {
             pressWorldMapKey(context);
             context.waitTicks(40);
             Path worldMap = context.takeScreenshot("xaero_world_map");
-            String worldMapScreen = context.computeOnClient(mc -> mc.gui.screen() == null ? "none" : mc.gui.screen().getClass().getName());
+            String worldMapScreen = context.computeOnClient(mc -> VersionedScreens.current(mc) == null ? "none" : VersionedScreens.current(mc).getClass().getName());
             LOGGER.info("[ChunkBaseModXaero] screen opened by the World Map key: {}", worldMapScreen);
             assertThat(worldMapScreen.startsWith("xaero.map."), "Xaero's World Map opened: " + worldMapScreen);
-            context.runOnClient(mc -> mc.gui.setScreen(null));
+            context.runOnClient(mc -> VersionedScreens.set(mc, null));
             LOGGER.info("[ChunkBaseModXaero] screenshots {} {}", minimap.toAbsolutePath(), worldMap.toAbsolutePath());
         }
 

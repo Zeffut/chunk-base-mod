@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Settings;
@@ -105,7 +106,7 @@ public class CompletedFeaturesClientGameTest implements FabricClientGameTest {
             context.runOnClient(mc -> SeedSession.settings().update(s -> s.withHideCompleted(false)));
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
 
         // Reconnect: the world closed and opened again.
@@ -131,7 +132,7 @@ public class CompletedFeaturesClientGameTest implements FabricClientGameTest {
                 "the button now offers to mark it again");
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
         context.runOnClient(mc -> SeedSession.settings().update(s -> s.with(Settings.HIDE_COMPLETED, false)));
     }
@@ -220,7 +221,7 @@ public class CompletedFeaturesClientGameTest implements FabricClientGameTest {
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        return (SeedMapScreen) mc.gui.screen();
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static BufferedImage read(Path path) {

@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.crack.CrackSession;
@@ -25,7 +26,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.TestInput;
 import net.minecraft.client.Minecraft;
@@ -97,15 +97,15 @@ public class CrackClientGameTest implements FabricClientGameTest {
             // First session: off by default, started from the Seed Map; a few structures, too few bits to crack.
             List<StructureObservation> recorded;
             long firstSession = System.nanoTime();
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 server.runCommand("gamemode spectator @a");
                 assertThat(SeedSession.status().state() == SeedState.UNKNOWN, "no seed on a new server");
                 assertThat(SeedSession.crack().isPresent(), "the Crack exists in multiplayer");
                 assertThat(!crack(context).status().collecting(), "the Crack is off by default");
                 Target first = targets.getFirst();
                 server.runCommand("tp @a " + first.x() + " " + first.y() + " " + first.z());
-                connection.waitForChunksDownload();
+                VersionedClientTests.chunks(connection).waitForChunksDownload();
                 context.waitTicks(40);
                 assertThat(crack(context).observations().isEmpty(), "no Observation before the start: " + crack(context).observations());
 
@@ -120,7 +120,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
                 awaitRecorded(context, first);
                 closeScreen(context);
                 for (Target target : targets.subList(1, BEFORE_RECONNECT)) {
-                    visit(context, server, connection, target);
+                    visit(context, server, VersionedClientTests.chunks(connection), target);
                 }
                 recorded = crack(context).observations();
                 assertThat(recorded.containsAll(targets.subList(0, BEFORE_RECONNECT).stream().map(Target::observation).toList()),
@@ -141,13 +141,13 @@ public class CrackClientGameTest implements FabricClientGameTest {
             // Reconnect: the Observations and the collection come back from the Seed Profile; once the lifting has its
             // bits, nothing is computed until "Crack the seed" is pressed.
             long secondSession = System.nanoTime();
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 List<StructureObservation> reloaded = crack(context).observations();
                 assertThat(reloaded.containsAll(recorded), "Observations kept across the reconnect: " + reloaded + " vs " + recorded);
                 assertThat(crack(context).status().collecting(), "the collection kept across the reconnect");
                 for (Target target : targets.subList(BEFORE_RECONNECT, targets.size())) {
-                    visit(context, server, connection, target);
+                    visit(context, server, VersionedClientTests.chunks(connection), target);
                 }
                 CrackStatus ready = crack(context).status();
                 assertThat(ready.requirements().liftingReady() && !ready.computing() && ready.hint() == CrackStatus.Hint.READY,
@@ -184,7 +184,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
                     "scans on the finder thread, last on " + SeedSession.structures().lastScanThread());
 
                 // The open Seed Map switches to the map by itself once the seed is confirmed.
-                context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() != null
+                context.waitFor(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen && screen.map() != null
                     && screen.map().worldSeed() == SEED, MultiplayerSeedClientGameTest.TIMEOUT_TICKS);
                 awaitMapDrawn(context, "crack_seed_confirmed");
                 closeScreen(context);
@@ -192,8 +192,8 @@ public class CrackClientGameTest implements FabricClientGameTest {
             }
 
             // Final reconnect: the seed is remembered (and verified again), the Observations stay.
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 SeedStatus again = awaitStatus(context, s -> s.state() == SeedState.CONFIRMED, "seed confirmed after reconnect");
                 assertThat(again.worldSeed().equals(OptionalLong.of(SEED)) && again.source().equals(Optional.of(SeedSource.CRACK)),
                     "cracked seed remembered: " + again);
@@ -206,10 +206,10 @@ public class CrackClientGameTest implements FabricClientGameTest {
     }
 
     static SeedMapScreen screen(Minecraft mc) {
-        if (mc.gui.screen() instanceof SeedMapScreen screen) {
+        if (VersionedScreens.current(mc) instanceof SeedMapScreen screen) {
             return screen;
         }
-        throw new AssertionError("expected: the Seed Map screen, got " + mc.gui.screen());
+        throw new AssertionError("expected: the Seed Map screen, got " + VersionedScreens.current(mc));
     }
 
     /**
@@ -247,10 +247,10 @@ public class CrackClientGameTest implements FabricClientGameTest {
 
     /** Teleports the player to the structure and waits until the Crack recorded it (or the seed is confirmed). */
     static void visit(ClientGameTestContext context, TestDedicatedServerContext server,
-                              TestDedicatedServerConnection connection, Target target) {
+                              ChunkWaits chunks, Target target) {
         long started = System.nanoTime();
         server.runCommand("tp @a " + target.x() + " " + target.y() + " " + target.z());
-        connection.waitForChunksDownload();
+        chunks.waitForChunksDownload();
         awaitRecorded(context, target);
         LOGGER.info("[ChunkBaseModCrackTest] {} recognised in {} s, Crack {}", target.observation(), seconds(started),
             crack(context).status().progress());

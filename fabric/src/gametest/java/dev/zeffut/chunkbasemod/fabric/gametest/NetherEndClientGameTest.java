@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
@@ -71,7 +72,7 @@ public class NetherEndClientGameTest implements FabricClientGameTest {
             assertThat(context.computeOnClient(mc -> screen(mc).markedPoint() == null), "an End point has no Overworld counterpart");
 
             input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
     }
 
@@ -179,16 +180,16 @@ public class NetherEndClientGameTest implements FabricClientGameTest {
 
     private static boolean hasWidget(Minecraft mc, String key) {
         String text = I18n.get(key);
-        return mc.gui.screen().children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
+        return VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
             .anyMatch(widget -> widget.getMessage().getString().startsWith(text));
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        return (SeedMapScreen) mc.gui.screen();
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static SeedMap.@Nullable FeatureView view(Minecraft mc) {
-        return mc.gui.screen() instanceof SeedMapScreen screen ? screen.featureView() : null;
+        return VersionedScreens.current(mc) instanceof SeedMapScreen screen ? screen.featureView() : null;
     }
 
     private static BufferedImage read(Path path) {

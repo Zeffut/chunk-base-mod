@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.crack.CrackProgress;
@@ -18,7 +19,6 @@ import java.util.OptionalLong;
 import java.util.Properties;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.world.level.Level;
@@ -64,15 +64,15 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
 
             // First session: the End's central island.
             PillarObservation pillars;
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 server.runCommand("gamemode spectator @a");
                 MultiplayerSeedClientGameTest.command(context, "cbm crack start");
                 context.waitFor(mc -> crack(context).status().collecting(), 40);
                 long end = System.nanoTime();
                 server.runCommand("execute in minecraft:the_end run tp @a 0 120 0");
                 context.waitFor(mc -> mc.level != null && Level.END.equals(mc.level.dimension()), PILLARS_TIMEOUT_TICKS);
-                connection.waitForChunksDownload();
+                VersionedClientTests.chunks(connection).waitForChunksDownload();
                 try {
                     context.waitFor(mc -> crack(context).pillarsSeen(), PILLARS_TIMEOUT_TICKS);
                 } catch (AssertionError | RuntimeException e) {
@@ -88,13 +88,13 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
             }
 
             // Reconnect: the pillars come back from the Seed Profile; a few Overworld structures finish the Crack.
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 server.runCommand("execute in minecraft:overworld run tp @a 0 120 0");
                 context.waitFor(mc -> mc.level != null && Level.OVERWORLD.equals(mc.level.dimension()), PILLARS_TIMEOUT_TICKS);
                 assertThat(crack(context).pillarsSeen(), "the pillars kept across the reconnect: " + crack(context).status());
                 for (CrackClientGameTest.Target target : targets) {
-                    visit(context, server, connection, target);
+                    visit(context, server, VersionedClientTests.chunks(connection), target);
                 }
                 CrackProgress fed = crack(context).status().progress();
                 assertThat(fed.liftingBits() < CrackProgress.LIFTING_BITS_NEEDED && fed.baseBits() >= CrackProgress.PILLAR_BITS_NEEDED,
@@ -120,8 +120,8 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
                     Path bar = context.takeScreenshot("crack_progress_bar");
                     LOGGER.info("[ChunkBaseModCrackTest] progress bar at {}: {}", search, bar.toAbsolutePath());
                     assertThat(!search.known() || search.fraction() < 1 && search.eta().isPresent(), "a search with its time left: " + search);
-                    int[] bottom = context.computeOnClient(mc -> new int[] {((SeedMapScreen) mc.gui.screen()).crackPanelBottom(),
-                        mc.gui.screen().height});
+                    int[] bottom = context.computeOnClient(mc -> new int[] {((SeedMapScreen) VersionedScreens.current(mc)).crackPanelBottom(),
+                        VersionedScreens.current(mc).height});
                     assertThat(bottom[0] <= bottom[1], "the progress bar on screen: panel ends at " + bottom[0] + " of " + bottom[1]);
                 }
                 try {
@@ -137,7 +137,7 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
                 assertThat(confirmed.source().equals(Optional.of(SeedSource.CRACK)), "found by the Crack: " + confirmed);
                 assertThat(CrackProgress.liftingBits(observations) < CrackProgress.LIFTING_BITS_NEEDED,
                     "found through the pillars, the lifting never had its bits: " + observations);
-                context.waitFor(mc -> mc.gui.screen() instanceof SeedMapScreen screen && screen.map() != null,
+                context.waitFor(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen && screen.map() != null,
                     MultiplayerSeedClientGameTest.TIMEOUT_TICKS);
                 MultiplayerSeedClientGameTest.closeScreen(context);
             }

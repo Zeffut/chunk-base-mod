@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.crack.CrackProgress;
 import dev.zeffut.chunkbasemod.crack.CrackState;
@@ -15,7 +16,6 @@ import java.util.OptionalLong;
 import java.util.Properties;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
-import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerConnection;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestDedicatedServerContext;
 import org.slf4j.Logger;
 
@@ -60,15 +60,15 @@ public class CrackSpoofedHashedSeedClientGameTest implements FabricClientGameTes
             .createServer(properties)) {
 
             List<CrackClientGameTest.Target> targets = server.computeOnServer(CrackClientGameTest::liftingStarts);
-            try (TestDedicatedServerConnection connection = server.connect()) {
-                connection.waitForChunksRender();
+            try (var connection = server.connect()) {
+                VersionedClientTests.chunks(connection).waitForChunksRender();
                 server.runCommand("gamemode spectator @a");
                 assertThat(SeedSession.crack().isPresent(), "the Crack exists in multiplayer");
                 MultiplayerSeedClientGameTest.command(context, "chunkbasemod crack start");
                 context.waitFor(mc -> crack(context).status().collecting(), 40);
                 int visited = 0;
                 for (CrackClientGameTest.Target target : targets) {
-                    visit(context, server, connection, target);
+                    visit(context, server, VersionedClientTests.chunks(connection), target);
                     visited++;
                 }
                 assertThat(crack(context).status().requirements().met() && SeedSession.status().worldSeed().isEmpty(),
@@ -95,7 +95,7 @@ public class CrackSpoofedHashedSeedClientGameTest implements FabricClientGameTes
                 assertThat(crackStatus.hint() == CrackStatus.Hint.DONE, "hint " + crackStatus.hint());
 
                 openSeedMap(context);
-                assertThat(context.computeOnClient(mc -> mc.gui.screen() instanceof SeedMapScreen screen
+                assertThat(context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen
                     && screen.map() != null && screen.map().worldSeed() == SEED), "the Seed Map uses the cracked seed");
                 // The status panel, with the Candidate warning and the Crack lines, covers much of the map: 15 % is enough.
                 awaitMapDrawn(context, "crack_spoofed_hashed_seed_candidate", 0.15);

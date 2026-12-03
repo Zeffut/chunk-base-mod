@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.fabric.gametest;
 
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.crack.StructureObservation;
@@ -68,7 +69,7 @@ public class ObservedFeaturesClientGameTest implements FabricClientGameTest {
             long started = System.nanoTime();
             world.getServer().runCommand("gamemode spectator @a");
             world.getServer().runCommand("tp @a " + structure.x() + " " + structure.y() + " " + structure.z());
-            world.getConnection().waitForChunksDownload();
+            VersionedClientTests.chunks(world).waitForChunksDownload();
             try {
                 context.waitFor(mc -> observed(target), 20 * 60);
             } catch (AssertionError | RuntimeException e) {
@@ -96,7 +97,7 @@ public class ObservedFeaturesClientGameTest implements FabricClientGameTest {
                 drawnObserved.size(), drawn.size(), badge, shot.toAbsolutePath());
             assertThat(badge >= 20, "its eye badge is drawn: " + badge + " pixels");
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> mc.gui.screen() == null);
+            context.waitFor(mc -> VersionedScreens.current(mc) == null);
         }
 
         // The world closed and opened again: the Observation was saved in the Seed Profile.
@@ -146,7 +147,7 @@ public class ObservedFeaturesClientGameTest implements FabricClientGameTest {
     }
 
     private static SeedMapScreen screen(Minecraft mc) {
-        return (SeedMapScreen) mc.gui.screen();
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static BufferedImage read(Path path) {
