@@ -70,7 +70,8 @@ public class CrackClientGameTest implements FabricClientGameTest {
     /** Visits before the mid-test reconnect: four structures carry fewer than the 40 bits the lifting needs. */
     private static final int BEFORE_RECONNECT = 4;
     private static final int VISIT_TIMEOUT_TICKS = 20 * 60;
-    private static final int CRACK_TIMEOUT_TICKS = 20 * 60 * 5;
+    /** 15 min: the biome check of the World Seed candidates is about twice as slow before 26.3 (26.1.2: ~5 min). */
+    private static final int CRACK_TIMEOUT_TICKS = 20 * 60 * 15;
 
     /** A structure the server started: its Observation and where to stand to receive its chunks. */
     record Target(StructureObservation observation, int x, int y, int z) {

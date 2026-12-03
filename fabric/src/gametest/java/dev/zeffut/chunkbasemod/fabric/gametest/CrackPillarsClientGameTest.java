@@ -45,7 +45,8 @@ public class CrackPillarsClientGameTest implements FabricClientGameTest {
     private static final long SEED = 8675309L;
     private static final int STRUCTURES = 4;
     private static final int PILLARS_TIMEOUT_TICKS = 20 * 60;
-    private static final int CRACK_TIMEOUT_TICKS = 20 * 60 * 5;
+    /** 15 min: the biome check of the World Seed candidates is about twice as slow before 26.3 (26.1.2: ~5 min). */
+    private static final int CRACK_TIMEOUT_TICKS = 20 * 60 * 15;
 
     @Override
     public void runTest(ClientGameTestContext context) {
