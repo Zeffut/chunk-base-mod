@@ -94,7 +94,8 @@ configurations {
 }
 
 artifacts {
-    commonJava sourceSets.main.java.sourceDirectories.singleFile
+    // src/main/java and this version's src/mc/<versions>/main/java folders: the loaders compile them with their own sources.
+    sourceSets.main.java.srcDirs.findAll { it.exists() }.each { commonJava it }
     commonResources sourceSets.main.resources.sourceDirectories.singleFile
 }
 

@@ -5,3 +5,34 @@ plugins {
     // https://projects.neoforged.net/neoforged/moddevgradle
     id 'net.neoforged.moddev' version '2.0.149' apply false
 }
+
+// Every supported Minecraft version (ADR-0008): one versions/<mc>.properties each, newest first.
+def allMinecraftVersions = file('versions').list().findAll { it.endsWith('.properties') }.collect { it - '.properties' }
+        .sort { mc -> mc.tokenize('.').collect { String.format('%05d', it as int) }.join('.').padRight(17, '.00000') }.reverse()
+
+// `./gradlew buildAllVersions` (jars, JUnit and server GameTests of each version) and `./gradlew assembleAllVersions`
+// (jars only): one Gradle run per version (`-Pmc=<mc>`), one after the other, then every mod jar is copied to
+// build/allVersions/. Each version builds in its own folders (settings.gradle), so the runs never mix.
+['build', 'assemble'].each { step ->
+    def perVersion = allMinecraftVersions.collect { mc ->
+        tasks.register("${step}Minecraft${mc.replace('.', '_')}", Exec) {
+            group = 'build'
+            description = "Runs `${step}` for Minecraft ${mc} in its own Gradle run (-Pmc=${mc})."
+            workingDir = rootDir
+            def wrapper = System.getProperty('os.name').toLowerCase().contains('windows') ? ['cmd', '/c', 'gradlew.bat'] : ['./gradlew']
+            commandLine(wrapper + ["-Pmc=${mc}", step, '--console=plain'])
+        }
+    }
+    // One version at a time, in the order of the list.
+    perVersion.eachWithIndex { task, i -> if (i > 0) task.configure { mustRunAfter(perVersion[i - 1]) } }
+    tasks.register("${step}AllVersions", Copy) {
+        group = 'build'
+        description = "Runs `${step}` for every Minecraft version (${allMinecraftVersions.join(', ')}) and gathers the mod jars."
+        dependsOn(perVersion)
+        from(['fabric', 'neoforge'].collect { fileTree(it) { include("build/libs/*-${version}.jar", "build/mc/*/libs/*-${version}.jar") } })
+        eachFile { path = name }
+        includeEmptyDirs = false
+        into(layout.buildDirectory.dir('allVersions'))
+        doFirst { delete(layout.buildDirectory.dir('allVersions')) }
+    }
+}

@@ -42,6 +42,12 @@ repositories {
     }
 }
 
+// Run folders, relative to this project: build/run/<run> for the default Minecraft version, build/mc/<mc>/run/<run> for
+// the others (their build folder, see settings.gradle), so that two versions never share a world or a config. The dev
+// client keeps runs/client for the default version, runs/client-<mc> for the others.
+def runRoot = project.relativePath(layout.buildDirectory.get().asFile).replace(File.separator, '/') + '/run'
+def devClientDir = gradle.mcIsDefault ? 'runs/client' : "runs/client-${gradle.mc}"
+
 dependencies {
     minecraft("com.mojang:minecraft:${minecraft_version}")
     implementation("net.fabricmc:fabric-loader:${fabric_loader_version}")
@@ -99,6 +105,27 @@ dependencies {
     journeyMapRuntime("maven.modrinth:journeymap:${journeymap_version}") { transitive = false }
 }
 
+// A GameTest class may exist for some Minecraft versions only (src/mc/<versions>/gametest, ADR-0008): its line is left
+// out of the GameTest mod's fabric.mod.json (entrypoints) and mixin config for the others. Such lines are never the last
+// of their list.
+tasks.matching { it.name == 'processGametestResources' }.configureEach { task ->
+    def sources = sourceSets.gametest.java.srcDirs
+    def compiled = { String className -> sources.any { new File(it, className.replace('.', '/') + '.java').exists() } }
+    task.inputs.property('minecraftVersion', minecraft_version)
+    task.filesMatching('fabric.mod.json') {
+        filter { String line ->
+            def entry = line =~ /^\s*"(dev\.zeffut\.chunkbasemod\.[\w.]+)",\s*$/
+            entry.matches() && !compiled(entry.group(1)) ? null : line
+        }
+    }
+    task.filesMatching('chunkbasemod-gametest.mixins.json') {
+        filter { String line ->
+            def mixin = line =~ /^\s*"(\w+Mixin)",\s*$/
+            mixin.matches() && !compiled('dev.zeffut.chunkbasemod.fabric.gametest.mixin.' + mixin.group(1)) ? null : line
+        }
+    }
+}
+
 // Clients started by Gradle (dev client, client GameTests) are muted: master volume 0 in their options.txt.
 // The rest of the file is kept; the game writes its defaults around this line on first start.
 def muteGameSound = { File options ->
@@ -108,7 +135,7 @@ def muteGameSound = { File options ->
     options.write(lines.join('\n') + '\n', 'UTF-8')
 }
 tasks.matching { it.name == 'runClient' }.configureEach {
-    doFirst { muteGameSound(file('runs/client/options.txt')) }
+    doFirst { muteGameSound(file("${devClientDir}/options.txt")) }
 }
 
 // Mod Menu's update checker would call Modrinth during the client GameTests: turn it off in their run folder.
@@ -123,8 +150,8 @@ tasks.matching { it.name == 'runClientGameTest' }.configureEach {
         classpath(configurations.journeyMapRuntime)
     }
     doFirst {
-        muteGameSound(file('build/run/clientGameTest/options.txt'))
-        def config = file('build/run/clientGameTest/config/modmenu.json')
+        muteGameSound(file("${runRoot}/clientGameTest/options.txt"))
+        def config = file("${runRoot}/clientGameTest/config/modmenu.json")
         if (!config.exists()) {
             config.parentFile.mkdirs()
             config.text = '{ "update_checker": false }'
@@ -133,6 +160,8 @@ tasks.matching { it.name == 'runClientGameTest' }.configureEach {
 }
 
 loom {
+    // The GameTest runs of fabricApi.configureTests, in this version's run folder.
+    runs.matching { it.name in ['gameTest', 'clientGameTest'] }.configureEach { runDir("${runRoot}/${it.name}") }
     def aw = project(':common').file("src/main/resources/${mod_id}.accesswidener")
     if (aw.exists()) {
         accessWidenerPath.set(aw)
@@ -142,7 +171,7 @@ loom {
             client()
             setConfigName('Fabric Client')
             ideConfigGenerated(true)
-            runDir('runs/client')
+            runDir(devClientDir)
         }
     }
 }
@@ -171,7 +200,7 @@ sourceSets.configureEach {
 // `-PgametestFilter=<test id pattern>` runs only the matching tests (e.g. `chunkbasemod-gametest:structure_*`).
 tasks.matching { it.name == 'runGameTest' }.configureEach {
     doFirst {
-        delete(file('build/run/gameTest/world'))
+        delete(file("${runRoot}/gameTest/world"))
     }
     // The Seed Map's workers (tiles, feature checks, nearest searches) run at the lowest priority, to spare the game;
     // here the timing tests would starve behind any other busy process (Windows runs lowest-priority threads only when
@@ -207,7 +236,7 @@ loom.runs {
         inherit(loom.runs.clientGameTest)
         setConfigName("Fabric Client GameTest with Xaero's")
         ideConfigGenerated(false)
-        runDir('build/run/xaeroClientGameTest')
+        runDir("${runRoot}/xaeroClientGameTest")
         property('fabric.client.gametest.modid', 'chunkbasemod-gametest-xaero')
     }
 }
@@ -218,8 +247,8 @@ tasks.matching { it.name == 'runXaeroClientGameTest' }.configureEach { task ->
     task.doFirst {
         def jars = mods.files + xaeroGametestMod.get().archiveFile.get().asFile
         task.systemProperty('fabric.addMods', jars.collect { it.absolutePath }.join(File.pathSeparator))
-        muteGameSound(file('build/run/xaeroClientGameTest/options.txt'))
-        def config = file('build/run/xaeroClientGameTest/config/modmenu.json')
+        muteGameSound(file("${runRoot}/xaeroClientGameTest/options.txt"))
+        def config = file("${runRoot}/xaeroClientGameTest/config/modmenu.json")
         if (!config.exists()) {
             config.parentFile.mkdirs()
             config.text = '{ "update_checker": false }'

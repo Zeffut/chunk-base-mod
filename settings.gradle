@@ -23,9 +23,48 @@ plugins {
 // Should match the folder name of the project, or IDEA may complain (https://youtrack.jetbrains.com/issue/IDEA-317606)
 rootProject.name = 'ChunkBase'
 includeBuild('build-logic')
+
+// Minecraft version of this build (ADR-0008): `-Pmc=26.2`, else `mc` of gradle.properties (26.3). Its versions (Minecraft,
+// NeoForm, Fabric API, Map Mods...) come from versions/<mc>.properties and are given to every project as properties.
+def mc = providers.gradleProperty('mc').get()
+def mcFile = file("versions/${mc}.properties")
+if (!mcFile.exists()) {
+    throw new GradleException("No versions/${mc}.properties: supported Minecraft versions are " +
+            file('versions').list().findAll { it.endsWith('.properties') }.collect { it - '.properties' }.join(', '))
+}
+def mcProps = new Properties()
+mcFile.withReader('UTF-8') { mcProps.load(it) }
+def defaultMc = new Properties()
+file('gradle.properties').withReader('UTF-8') { defaultMc.load(it) }
+gradle.ext.mc = mc
+gradle.ext.mcIsDefault = mc == defaultMc.getProperty('mc')
+gradle.ext.mcProps = mcProps
+// True if `range` holds this build's Minecraft version: `26.2` (one version) or `26.1.2-26.2` (both ends included).
+// Used for the version-specific source folders, e.g. common/src/mc/26.1.2-26.2/java.
+gradle.ext.mcInRange = { String range ->
+    def parse = { String v -> v.tokenize('.').collect { it as int } }
+    def compare = { List a, List b ->
+        for (int i = 0; i < Math.max(a.size(), b.size()); i++) {
+            int d = (i < a.size() ? a[i] : 0) <=> (i < b.size() ? b[i] : 0)
+            if (d != 0) return d
+        }
+        return 0
+    }
+    def ends = range.split('-', 2)
+    def v = parse(mc)
+    return compare(v, parse(ends[0])) >= 0 && compare(v, parse(ends.length > 1 ? ends[1] : ends[0])) <= 0
+}
+gradle.beforeProject { project ->
+    mcProps.each { key, value -> project.ext.set(key as String, value) }
+    // The default version builds in build/ as before; the others in build/mc/<mc>/, so that their outputs, run folders
+    // and caches never mix (Minecraft-dependent projects only; the SeedFinding libraries are the same for all).
+    if (!gradle.mcIsDefault && project.path in [':common', ':fabric', ':neoforge']) {
+        project.layout.buildDirectory.set(project.file("build/mc/${mc}"))
+    }
+}
+
 include('common')
-include('fabric')
-include('neoforge')
+mcProps.getProperty('loaders').split(',').each { include(it.trim()) }
 // SeedFinding libraries built from source at SeedcrackerX's commits (ADR-0006, seedfinding/seedfinding-lib.gradle).
 // mc_noise, mc_biome and mc_terrain are only needed to compile mc_feature; they are never shipped.
 ['mc_math', 'mc_seed', 'mc_core', 'mc_noise', 'mc_biome', 'mc_terrain', 'mc_feature'].each { include("seedfinding:${it}") }

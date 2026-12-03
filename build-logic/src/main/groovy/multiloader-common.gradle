@@ -6,6 +6,15 @@ base {
     archivesName = "${mod_id}-${project.name}-${minecraft_version}"
 }
 
+// Version-specific sources (ADR-0008): each folder of src/mc/ is named after the Minecraft versions it serves (`26.3`,
+// `26.1.2-26.2`...) and holds source sets (src/mc/<versions>/<source set>/java), which join that source set when the
+// folder holds this build's Minecraft version. A class lives in exactly one folder per version; everything else stays
+// in the usual src/<source set>/java, the same for all versions.
+def mcSourceFolders = (file('src/mc').listFiles() ?: []).findAll { it.isDirectory() && gradle.mcInRange(it.name) }.sort()
+sourceSets.configureEach { set ->
+    mcSourceFolders.each { set.java.srcDir(new File(it, "${set.name}/java")) }
+}
+
 java {
     toolchain.languageVersion = JavaLanguageVersion.of(java_version)
     withSourcesJar()
