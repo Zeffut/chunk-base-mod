@@ -229,4 +229,15 @@ class SettingsTest {
 
         assertTrue(Settings.load(file).controlsHelpSeen());
     }
+
+    @Test
+    void theStatusPanelDetailsAreFoldedInANewFile_andOnceUnfoldedTheyStayUnfolded() throws IOException {
+        Path file = dir.resolve("chunkbasemod.properties");
+        assertFalse(Settings.load(file).statusExpanded());
+        assertTrue(Files.readString(file).contains("map.status_expanded=false"));
+
+        Settings.load(file).withStatusExpanded(true).save(file);
+
+        assertTrue(Settings.load(file).statusExpanded());
+    }
 }

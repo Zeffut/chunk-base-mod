@@ -55,6 +55,13 @@ public final class Settings {
      */
     public static final Setting<Boolean> CONTROLS_HELP_SEEN = Setting.bool("map.controls_help_seen", false,
         "Whether the controls help of the Seed Map was already shown by itself at its first opening (true or false)");
+    /**
+     * Whether the details of the Seed Map's status panel are unfolded (ticket 35, review item F6): folded, the panel is
+     * one line (the seed and its status) plus the marked point; a click on it unfolds or folds the details. Folded by
+     * default.
+     */
+    public static final Setting<Boolean> STATUS_EXPANDED = Setting.bool("map.status_expanded", false,
+        "Whether the details of the Seed Map's status panel are unfolded (true or false); a click on the panel switches");
     private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
     private static final String EXPORT_PREFIX = "export.";
     /**
@@ -206,6 +213,15 @@ public final class Settings {
         return with(CONTROLS_HELP_SEEN, seen);
     }
 
+    /** Whether the details of the Seed Map's status panel are unfolded (folded by default). */
+    public boolean statusExpanded() {
+        return get(STATUS_EXPANDED);
+    }
+
+    public Settings withStatusExpanded(boolean expanded) {
+        return with(STATUS_EXPANDED, expanded);
+    }
+
     /**
      * The setting {@code export.<exporterId>.enabled}: whether the Map Mod of that Waypoint exporter receives new Pins
      * (on by default). Made on demand, since exporters are registered at run time (only for the Map Mods installed);
@@ -246,6 +262,7 @@ public final class Settings {
         known.add(HIDE_COMPLETED);
         known.add(JOIN_MESSAGE);
         known.add(CONTROLS_HELP_SEEN);
+        known.add(STATUS_EXPANDED);
         known.addAll(LAYER_DEFAULTS.values());
         return List.copyOf(known);
     }
