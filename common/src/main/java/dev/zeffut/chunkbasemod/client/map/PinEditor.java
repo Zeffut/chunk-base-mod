@@ -92,6 +92,11 @@ final class PinEditor {
         return List.copyOf(swatches);
     }
 
+    /** True if Enter on {@code widget} confirms the dialog: the name field, a swatch (a click chose the colour), or none. */
+    boolean confirmsOnEnter(@Nullable Object widget) {
+        return widget == null || widget == field || widget instanceof Button button && swatches.contains(button);
+    }
+
     /** The dialog as drawn, {x, y, width, height}. */
     int[] bounds() {
         return new int[] {x, y, WIDTH, height};

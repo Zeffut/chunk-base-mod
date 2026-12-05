@@ -1464,7 +1464,7 @@ public final class SeedMapScreen extends Screen {
      * Where a new Pin went (review item F21): "sent to JourneyMap, Xaero's Minimap", or why it went to no Map Mod (none
      * installed, export turned off, not ready yet).
      */
-    static Component exportText(WaypointExport.Report report) {
+    public static Component exportText(WaypointExport.Report report) {
         if (!report.sentTo().isEmpty()) {
             return Wording.counted("chunkbasemod.export.sent", report.sentTo().size(), String.join(", ", report.sentTo()));
         }
@@ -1949,12 +1949,12 @@ public final class SeedMapScreen extends Screen {
     private boolean handleKey(KeyEvent event) {
         boolean enterKey = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
         if (pinEditor != null) {
-            // Esc cancels the dialog, Enter in its name (or with nothing focused) confirms it; Tab and the rest as usual.
+            // Esc cancels the dialog, Enter in its name or on a swatch confirms it; Tab and the rest as usual.
             if (event.key() == InputConstants.KEY_ESCAPE) {
                 pinEditor.cancel();
                 return true;
             }
-            if (enterKey && (getFocused() == null || pinEditor.field().filter(field -> field == getFocused()).isPresent())) {
+            if (enterKey && pinEditor.confirmsOnEnter(getFocused())) {
                 pinEditor.confirm();
                 return true;
             }
@@ -1964,7 +1964,7 @@ public final class SeedMapScreen extends Screen {
             return true;
         }
         // Ctrl + Z: the toast's Undo, while it shows (not while typing, where it is the field's own).
-        if (event.key() == InputConstants.KEY_Z && event.hasControlDown() && !(getFocused() instanceof EditBox) && toast.act()) {
+        if (event.key() == InputConstants.KEY_Z && (event.hasControlDown() || minecraft.hasControlDown()) && !(getFocused() instanceof EditBox) && toast.act()) {
             return true;
         }
         if (enterKey && seedEntry.isField(getFocused())) {
