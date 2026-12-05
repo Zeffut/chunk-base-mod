@@ -41,13 +41,14 @@ On the seed map (the help also shows by itself the first time the map opens; **?
 | --- | --- |
 | Drag, arrow keys, your movement keys (`W` `A` `S` `D` by default) | Move the map |
 | Mouse wheel, `+` and `-` | Zoom in and out |
-| Click | Mark a point: its coordinates, and where a Nether portal there leads |
-| Right-click | Add a pin (on a structure: named after it) |
+| Click | Mark a point: its coordinates, and where a Nether portal there leads; on a structure, select it (its name, place and distance in the status panel) |
+| Right-click | A menu: add a pin here, copy the coordinates, centre the map here; on a structure, pin it or mark it completed; on a pin, edit (name, colour) or delete it |
 | Shift + right-click on a structure | Mark it completed (or not) |
 | Shift + click | Highlight the biome under the mouse (or stop) |
 | **Me** button (bottom right), `C` | Centre the map on you, in your dimension |
 | **?** button, `H` | Show or hide the controls help |
-| Esc, the seed map key | Close the open tool, then the map |
+| Ctrl + Z | Undo the pin just added or deleted (while its message shows at the bottom of the map) |
+| Esc, the seed map key | Close the open menu or tool, then the map |
 
 The keys act while no text field has the focus. A scale bar (a round number of blocks) sits left of the **Me** button.
 
@@ -73,17 +74,20 @@ Settings and per-world data live in `config/chunkbasemod/` (`chunkbasemod.proper
 The buttons at the bottom left of the seed map:
 
 - **Go to**: type X and Z, then "Go" (or Enter) centres the map there.
-- **Nearest**: check the kinds of structure to look for in a searchable list (type part of a name to filter it, accents and case do not matter; "All" and "None" act on the rows shown), then "Find" centres the map on the nearest structure of any checked kind, from you (or from the map centre when you are in another dimension), up to 10,000 blocks away. "Mark completed" then marks it visited.
-- **Biome**: check any number of biomes in the same kind of list (with each biome's map colour): they keep their colour while the others are dimmed. "Find nearest" looks for the nearest place in one of them (up to 10,000 blocks, sampled every 16 blocks at the map's height, y 64) and centres the map on it; "Next" finds another patch further away (a patch is the area joined to the place found, followed up to 1,024 blocks around it); "Pin it" makes a pin there. **Shift + click** on the map adds or removes the biome under the mouse, panel open or not.
-- **Pins**: rename, show or delete the pins (made by right-clicking the map).
+- **Nearest**: check the kinds of structure to look for in a searchable list (type part of a name to filter it, accents and case do not matter; "All" and "None" act on the rows shown), then "Find" centres the map on the nearest structure of any checked kind, from you (or from the map centre when you are in another dimension), up to 10,000 blocks away. "Mark completed" then marks it visited, "Pin it" makes a pin on it.
+- **Biome**: check any number of biomes in the same kind of list (with each biome's map colour): they keep their colour while the others are dimmed. "Find nearest" looks for the nearest place in one of them (up to 10,000 blocks, sampled every 16 blocks at the map's height, y 64) and centres the map on it; "Next" finds another patch further away (a patch is the area joined to the place found, followed up to 1,024 blocks around it); "Pin it" makes a pin there (named after the biome). **Shift + click** on the map adds or removes the biome under the mouse, panel open or not.
+- **Pins**: the pins of the world, newest first, each with its colour, its coordinates and its distance from you; type in a name to rename it, click its colour to change it, "Show" centres the map on it, "×" deletes it ("Undo" in the message at the bottom, or Ctrl + Z, puts it back).
 - **Measure**: click two points for the distance between them.
 
 Esc empties a list's filter, then closes the open tool, then the map. The checked biomes and structures are kept per dimension until the game closes.
 
 ## Map mods
 
-Pins made on the seed map are exported as waypoints to the map mods installed, if any (each can be turned off in the
-Settings tab). None is required, none is shipped with Chunk Base Mod.
+Pins are made on the seed map with a right-click ("Add a pin here…", or "Pin …" on a structure): a small window asks
+for the name (the biome's or the structure's, ready to be replaced) and one of eight colours; Enter adds the pin, Esc
+cancels. Pins are exported as waypoints, in their colour (Xaero's: its closest colour), to the map mods installed, if
+any (each can be turned off in the Settings tab); the message at the bottom of the map, and the chat line, say which
+map mods got it, or why none did. None is required, none is shipped with Chunk Base Mod.
 
 | Map mod | Tested versions | How |
 | --- | --- | --- |

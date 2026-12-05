@@ -66,7 +66,7 @@ Marque posée par le joueur sur une Feature déjà visitée ou pillée.
 ## Export
 
 **Pin**:
-Un point choisi par le joueur sur la Seed Map, souvent posé sur une Feature, et propriété de Chunk Base Mod.
+Un point choisi par le joueur sur la Seed Map, souvent posé sur une Feature, et propriété de Chunk Base Mod. Il a un nom et une couleur (une des huit de la palette), que le joueur choisit en le posant et peut changer.
 _Avoid_: marker, bookmark
 
 **Map Mod**:

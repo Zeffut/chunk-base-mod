@@ -30,7 +30,7 @@ Chunk Base Mod est un mod client qui :
 5. As a player, I want a seed to be checked against the world before it is trusted, so that I'm never shown a wrong map presented as right.
 6. As a player on a server with anti-seedcrack protection, I want a clear "unconfirmed seed" warning, so that I know the map may be wrong.
 7. As a player, I want to see the current seed status (unknown, cracking, candidate, confirmed, and its source) in the map screen, so that I understand what the map is based on.
-8. As a player, I want to forget or replace a server's stored seed, so that I can recover from a server reset.
+8. As a player, I want to forget or replace a server's stored seed, so that I can recover from a server reset (forgetting asks a second click, ticket 34).
 9. As a player, I want per-dimension handling (Overworld, Nether, End share the World Seed), so that the map works in every dimension once the seed is known.
 10. As a player who cares about privacy, I want no seed ever sent to any online service by this mod, so that server seeds stay private.
 11. As a player, I want the crack to work without visiting the End (desert/jungle pyramids, swamp huts, igloos, shipwrecks), and faster if I have seen the End pillars, so that it fits normal early-game play.
@@ -69,8 +69,8 @@ Chunk Base Mod est un mod client qui :
 
 ### Pins & Waypoints
 
-33. As a player, I want to right-click a Feature or any point to create a Pin, so that I can remember a destination.
-34. As a player, I want Pins listed per Seed Profile with name, color, and dimension, so that I can manage them.
+33. As a player, I want to right-click a Feature or any point to create a Pin, so that I can remember a destination (ticket 34: a menu — add a Pin here, copy the coordinates, centre here; on a Feature pin it or mark it Completed; on a Pin edit or delete it — and a window naming the Pin, pre-filled with the Feature's or biome's name, with its colour; an added or deleted Pin can be undone).
+34. As a player, I want Pins listed per Seed Profile with name, color, and dimension, so that I can manage them (ticket 34: eight colours to choose from, shown on the map, in the Pins panel with coordinates and distance, and given to the Map Mods).
 35. As a player with JourneyMap, I want each Pin exported as a JourneyMap waypoint, so that my usual map guides me.
 36. As a player with Xaero's Minimap/World Map, I want each Pin exported as a Xaero waypoint, so that my usual map guides me.
 37. As a player with VoxelMap or FTB Chunks (later), I want the same, so that the mod fits my modpack.
@@ -106,7 +106,7 @@ Chunk Base Mod est un mod client qui :
 
     Il vérifie la viabilité de chaque structure par son biome. Les strongholds passent par la logique d'anneaux vanilla. Le World Model est sans état vis-à-vis de l'interface et sûr entre threads.
   - **Tile Cache** : la carte est découpée en tuiles par niveau de zoom, calculées sur un pool de threads de fond, avec un cache LRU borné. Les tuiles rendues deviennent des textures dynamiques.
-  - **Pins** : CRUD par Seed Profile, et émission d'événements (créé, renommé, supprimé) vers l'export.
+  - **Pins** : CRUD par Seed Profile (nom et couleur modifiables, un Pin supprimé peut être remis à sa place), et émission d'événements (créé ou remis, modifié, supprimé) vers l'export, qui dit à quels Map Mods un Pin est parti ou pourquoi aucun.
   - **Waypoint Export** : une interface d'export et un registre d'adaptateurs.
     - Chaque adaptateur déclare s'il est disponible (Map Mod présent et compatible).
     - Les erreurs d'un adaptateur sont isolées : log et désactivation, jamais de crash.
