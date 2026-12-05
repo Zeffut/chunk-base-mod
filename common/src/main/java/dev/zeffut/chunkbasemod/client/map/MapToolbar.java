@@ -69,6 +69,9 @@ import org.jspecify.annotations.Nullable;
  * Dragging always pans the map. The checked biomes and Feature Kinds are kept per dimension for the game session
  * (closing the map or switching dimension keeps them); results, measurement and typed coordinates are forgotten when the
  * dimension shown changes. Esc empties a picker's filter, then closes the tool.
+ * <p>The open tool's result (searching, found, nothing found, the measurement) is written next to the tool, just above
+ * its row of action buttons, where no panel covers it (ticket 35, review item F6); a closed tool's result and the
+ * highlighted biomes go to the status panel's details ({@link #statusLines()}).
  */
 final class MapToolbar {
 
@@ -83,6 +86,9 @@ final class MapToolbar {
     private static final int PULSE = 0xFFFFE040;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int ERROR = 0xFFFF7070;
+    /** The tool results' colour and backing, as in the status panel before ticket 35. */
+    private static final int RESULT_TEXT = 0xFFFFA0A0;
+    private static final int RESULT_BACKING = 0xB0101418;
 
     enum Tool {
         GO_TO("go_to"), NEAREST("nearest"), BIOME("biome"), MEASURE("measure"), PINS("pins");
@@ -195,6 +201,12 @@ final class MapToolbar {
     private final MeasureTool measure = new MeasureTool();
     private @Nullable EditBox xField, zField;
     private int top;
+    /** Height of a line of the open tool's result. */
+    static final int RESULT_LINE = 11;
+    /** The open tool's result lines as laid out (their count) and where: from {@link #resultTop}, right edge {@link #resultMaxRight}. */
+    private int resultRows, resultTop, resultMaxRight;
+    /** The result lines as last drawn, {x, y, width, height}, or null (tests and tooling). */
+    private int @Nullable [] resultBounds;
     private final PinsPanel pinsPanel;
 
     MapToolbar(Host host) {
@@ -288,7 +300,7 @@ final class MapToolbar {
         top = rowY;
         findButton = nextButton = pinButton = null;
         for (Tool tool : Tool.values()) {
-            Component label = tool == open ? tool.label().copy().withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE) : tool.label();
+            Component label = tool == open ? SeedMapScreen.selectedLabel(tool.label()) : tool.label();
             Button button = Button.builder(label, pressed -> toggle(tool))
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool." + tool.id + ".tooltip")))
                 .bounds(x, rowY, font.width(tool.label()) + 12, ROW_HEIGHT)
@@ -301,14 +313,22 @@ final class MapToolbar {
         }
         int panelY = rowY - ROW_HEIGHT - GAP;
         top = panelY;
+        // The result goes between the tool's action row and its list.
+        resultRows = resultLines().size();
+        resultTop = panelY - GAP - resultRows * RESULT_LINE;
+        resultMaxRight = maxRight - GAP;
+        int above = (resultRows > 0 ? resultTop : panelY) - GAP;
         switch (open) {
             case GO_TO -> goToPanel(font, panelY, add);
-            case NEAREST -> top = nearestPanel(font, panelY, maxRight, screenHeight, add);
-            case BIOME -> top = biomePanel(font, panelY, maxRight, screenHeight, add);
+            case NEAREST -> top = nearestPanel(font, panelY, above, maxRight, screenHeight, add);
+            case BIOME -> top = biomePanel(font, panelY, above, maxRight, screenHeight, add);
             case PINS -> top = pinsPanel.init(font, panelY, maxRight, add);
-            case MEASURE -> add.accept(Button.builder(Component.translatable("chunkbasemod.tool.measure.clear"), pressed -> measure.clear())
-                .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.measure.clear.tooltip")))
-                .bounds(GAP, panelY, font.width(Component.translatable("chunkbasemod.tool.measure.clear")) + 12, ROW_HEIGHT).build());
+            case MEASURE -> {
+                add.accept(Button.builder(Component.translatable("chunkbasemod.tool.measure.clear"), pressed -> measure.clear())
+                    .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.measure.clear.tooltip")))
+                    .bounds(GAP, panelY, font.width(Component.translatable("chunkbasemod.tool.measure.clear")) + 12, ROW_HEIGHT).build());
+                top = resultRows > 0 ? resultTop - 2 : panelY;
+            }
         }
         return rowEnd;
     }
@@ -378,7 +398,7 @@ final class MapToolbar {
      */
     private int picker(SearchablePicker<?> picker, int rowCount, Font font, int actionsY, int maxRight, int screenHeight,
                        Consumer<AbstractWidget> add) {
-        int bottom = actionsY - GAP - 2;
+        int bottom = actionsY - 2;
         int minTop = Math.max(30, screenHeight * 3 / 10);
         int wanted = SearchablePicker.height(Math.clamp(rowCount, 3, 12));
         int pickerTop = Math.max(minTop, bottom - wanted);
@@ -387,7 +407,7 @@ final class MapToolbar {
         return pickerTop - 2;
     }
 
-    private int nearestPanel(Font font, int y, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
+    private int nearestPanel(Font font, int y, int above, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
         List<SearchablePicker.Entry<FeatureKind>> kinds = kindEntries();
         if (kinds.isEmpty()) {
             return y;
@@ -417,10 +437,10 @@ final class MapToolbar {
             pinIt.active = host.pins().isPresent();
             add.accept(pinIt);
         }
-        return picker(kindPicker, kinds.size(), font, y, maxRight, screenHeight, add);
+        return picker(kindPicker, kinds.size(), font, above, maxRight, screenHeight, add);
     }
 
-    private int biomePanel(Font font, int y, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
+    private int biomePanel(Font font, int y, int above, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
         int x = GAP;
         Component find = Component.translatable("chunkbasemod.tool.biome.find");
         findButton = Button.builder(find, pressed -> findNearestBiome())
@@ -440,7 +460,7 @@ final class MapToolbar {
             .bounds(x, y, font.width(pin) + 12, ROW_HEIGHT).build();
         add.accept(pinButton);
         refreshButtons();
-        return picker(biomePicker, biomeEntries().size(), font, y, maxRight, screenHeight, add);
+        return picker(biomePicker, biomeEntries().size(), font, above, maxRight, screenHeight, add);
     }
 
     /**
@@ -561,6 +581,14 @@ final class MapToolbar {
         });
     }
 
+    /** Checks exactly {@code kinds} in the Nearest tool for the dimension shown (tests and tooling). */
+    void checkKinds(Set<FeatureKind> kinds) {
+        Set<FeatureKind> checked = nearestKinds();
+        checked.clear();
+        checked.addAll(kinds);
+        refreshButtons();
+    }
+
     /** The Feature Kinds checked in the Nearest tool for the dimension shown. */
     Set<FeatureKind> checkedKinds() {
         Set<FeatureKind> kinds = nearestKinds();
@@ -616,7 +644,7 @@ final class MapToolbar {
     /** True if ({@code x}, {@code y}) is over the open picker's panel or the Pins panel. */
     boolean overPanel(double x, double y) {
         SearchablePicker<?> picker = openPicker();
-        return picker != null && picker.contains(x, y) || overPinsPanel(x, y);
+        return picker != null && picker.contains(x, y) || overPinsPanel(x, y) || overResult(x, y);
     }
 
     boolean searching() {
@@ -715,6 +743,10 @@ final class MapToolbar {
 
     /** Each frame: takes a finished search, centring the map on its Feature. */
     void tick() {
+        if (open != null && resultLines().size() != resultRows) {
+            // A search started or ended: room for its line next to the tool.
+            host.relayout();
+        }
         tickBiomeSearch();
         CompletableFuture<NearestFeature> running = search;
         if (running == null || !running.isDone()) {
@@ -808,8 +840,55 @@ final class MapToolbar {
         return false;
     }
 
-    /** Lines for the status panel: the tools' state and results. */
+    /**
+     * Lines for the status panel's details: the result of a closed tool (the open one's is written next to it) and the
+     * highlighted biomes.
+     */
     List<Component> statusLines() {
+        List<Component> lines = new ArrayList<>();
+        if (open != Tool.NEAREST) {
+            lines.addAll(nearestLines());
+        }
+        if (open != Tool.BIOME) {
+            lines.addAll(biomeLines());
+        }
+        Set<ResourceKey<Biome>> highlighted = highlighted();
+        if (!highlighted.isEmpty()) {
+            Component names = highlighted.size() <= 3
+                ? Component.literal(String.join(", ", highlighted.stream().map(biome -> biomeName(biome).getString()).sorted().toList()))
+                : Component.translatable("chunkbasemod.tool.biome.count", highlighted.size());
+            lines.add(Component.translatable("chunkbasemod.tool.biome.highlighted", names));
+        }
+        return lines;
+    }
+
+    /** The open tool's result, written next to it: its search running, what it found, or the measurement. */
+    List<Component> resultLines() {
+        if (open == null) {
+            return List.of();
+        }
+        return switch (open) {
+            case NEAREST -> nearestLines();
+            case BIOME -> biomeLines();
+            case MEASURE -> List.of(measure.measurement().map(MapToolbar::distanceText).orElseGet(() -> Component.translatable(
+                measure.start().isPresent() ? "chunkbasemod.tool.measure.end" : "chunkbasemod.tool.measure.start")));
+            case GO_TO, PINS -> List.of();
+        };
+    }
+
+    /** The open picker's panel, {x, y, width, height}, or null without one (tests and tooling). */
+    int @Nullable [] pickerBounds() {
+        SearchablePicker<?> picker = openPicker();
+        return picker == null ? null : picker.bounds();
+    }
+
+    /** The result lines as last drawn next to the open tool, {x, y, width, height}, or null (tests and tooling). */
+    int @Nullable [] resultBounds() {
+        return resultBounds;
+    }
+
+    /** The nearest Feature search: running, failed, or what it found. */
+    private List<Component> nearestLines() {
         List<Component> lines = new ArrayList<>();
         if (searching()) {
             lines.add(searchKinds.size() == 1
@@ -826,29 +905,19 @@ final class MapToolbar {
                     ? Component.translatable("chunkbasemod.tool.nearest.none", kindName(result.kinds().iterator().next()), result.nearest().maxRadius())
                     : Component.translatable("chunkbasemod.tool.nearest.none.many", result.nearest().maxRadius())));
         }
-        if (searchingBiome()) {
-            lines.add(Component.translatable("chunkbasemod.tool.biome.searching"));
-        } else if (biomeSearchFailed) {
-            lines.add(Component.translatable("chunkbasemod.tool.nearest.failed"));
-        } else if (biomeResult != null) {
-            lines.add(biomeResultText(biomeResult));
-        }
-        Set<ResourceKey<Biome>> highlighted = highlighted();
-        if (!highlighted.isEmpty()) {
-            Component names = highlighted.size() <= 3
-                ? Component.literal(String.join(", ", highlighted.stream().map(biome -> biomeName(biome).getString()).sorted().toList()))
-                : Component.translatable("chunkbasemod.tool.biome.count", highlighted.size());
-            lines.add(Component.translatable("chunkbasemod.tool.biome.highlighted", names));
-        }
-        if (open == Tool.MEASURE) {
-            Optional<MeasureTool.Measurement> done = measure.measurement();
-            if (done.isPresent()) {
-                lines.add(distanceText(done.get()));
-            } else {
-                lines.add(Component.translatable(measure.start().isPresent() ? "chunkbasemod.tool.measure.end" : "chunkbasemod.tool.measure.start"));
-            }
-        }
         return lines;
+    }
+
+    /** The nearest biome search: running, failed, or what it found. */
+    private List<Component> biomeLines() {
+        if (searchingBiome()) {
+            return List.of(Component.translatable("chunkbasemod.tool.biome.searching"));
+        } else if (biomeSearchFailed) {
+            return List.of(Component.translatable("chunkbasemod.tool.nearest.failed"));
+        } else if (biomeResult != null) {
+            return List.of(biomeResultText(biomeResult));
+        }
+        return List.of();
     }
 
     /** "Nearest Desert: X -524  Z -1052, 1019 blocks from you", "Next Desert (#2): ...", or that there is none (further). */
@@ -888,10 +957,51 @@ final class MapToolbar {
         if (picker != null) {
             picker.extractBacking(graphics);
         }
+        extractResult(graphics, font, mouseX, mouseY);
         if (open == Tool.MEASURE) {
             int blockX = (int) Math.floor(camera.blockX(mouseX, width)), blockZ = (int) Math.floor(camera.blockZ(mouseY, height));
             measure.preview(blockX, blockZ).ifPresent(m -> drawMeasurement(graphics, font, camera, m, width, height));
         }
+    }
+
+    /**
+     * The open tool's result, on a dark backing above its action row, each line cut to the room left of the sidebar (in
+     * full in a tooltip when cut).
+     */
+    private void extractResult(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+        List<Component> lines = resultLines();
+        resultBounds = null;
+        if (lines.isEmpty() || lines.size() != resultRows) {
+            return;
+        }
+        int maxWidth = Math.max(40, resultMaxRight - GAP - 8);
+        int textWidth = lines.stream().mapToInt(font::width).max().orElse(0);
+        int width = Math.min(maxWidth, textWidth) + 8;
+        int height = resultRows * RESULT_LINE + 2;
+        graphics.fill(GAP, resultTop - 1, GAP + width, resultTop - 1 + height, RESULT_BACKING);
+        Component cut = null;
+        for (int i = 0; i < lines.size(); i++) {
+            Component line = lines.get(i);
+            int y = resultTop + 1 + i * RESULT_LINE;
+            if (font.width(line) > maxWidth) {
+                graphics.text(font, font.plainSubstrByWidth(line.getString(), maxWidth - font.width("...")) + "...", GAP + 4, y, RESULT_TEXT);
+                if (mouseX >= GAP && mouseX < GAP + width && mouseY >= y - 1 && mouseY < y + RESULT_LINE - 1) {
+                    cut = line;
+                }
+            } else {
+                graphics.text(font, line, GAP + 4, y, RESULT_TEXT);
+            }
+        }
+        if (cut != null) {
+            graphics.setComponentTooltipForNextFrame(font, List.of(cut), mouseX, mouseY);
+        }
+        resultBounds = new int[] {GAP, resultTop - 1, width, height};
+    }
+
+    /** True if ({@code x}, {@code y}) is over the open tool's result (no map tooltip or click there). */
+    boolean overResult(double x, double y) {
+        int[] box = resultBounds;
+        return box != null && x >= box[0] && x < box[0] + box[2] && y >= box[1] && y < box[1] + box[3];
     }
 
     /** Draws what goes over the tools' widgets: the Pins panel's colours. */

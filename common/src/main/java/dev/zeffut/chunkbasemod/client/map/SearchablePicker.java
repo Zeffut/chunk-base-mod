@@ -171,6 +171,11 @@ final class SearchablePicker<T> {
         return rows != null && x >= left - 2 && x < left + width + 2 && y >= top - 2 && y < bottom + 2;
     }
 
+    /** The picker's panel with its backing, {x, y, width, height}, or null before it is laid out (tests and tooling). */
+    int @Nullable [] bounds() {
+        return rows == null ? null : new int[] {left - 2, top - 2, width + 4, bottom - top + 4};
+    }
+
     /** The right edge of the picker's panel, in GUI pixels. */
     int right() {
         return left + width + 2;
