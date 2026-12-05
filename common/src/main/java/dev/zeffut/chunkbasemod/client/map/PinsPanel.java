@@ -190,7 +190,7 @@ final class PinsPanel {
         fields.put(name, pin);
         x += NAME_WIDTH + GAP;
         if (infoWidth > 0) {
-            StringWidget text = new StringWidget(x + 2, y + 4, infoWidth - 2, 9, info(pin).copy().withColor(DIM), font);
+            StringWidget text = new StringWidget(x + 2, y + 4, infoWidth - 2, 9, info(pin, font, infoWidth - 2).copy().withColor(DIM), font);
             text.setMaxWidth(infoWidth - 2);
             text.setTooltip(Tooltip.create(place(pin)));
             add.accept(text);
@@ -207,17 +207,32 @@ final class PinsPanel {
         return x + ROW_HEIGHT;
     }
 
-    /** "X 100  Z -25 · 391 blocks": the dimension when another one is shown, the distance when the player is there. */
+    /**
+     * "X 100 Z -25 · 391 blocks" if it fits in {@code width}; otherwise the distance alone, when there is one (the
+     * coordinates stay in the row's tooltip).
+     */
+    private Component info(Pin pin, Font font, int width) {
+        Component full = info(pin);
+        if (font.width(full) <= width) {
+            return full;
+        }
+        return distance(pin).<Component>map(distance -> Wording.counted("chunkbasemod.pins.distance", distance)).orElse(full);
+    }
+
+    private Optional<Long> distance(Pin pin) {
+        return host.player(pin.dimension()).map(player -> Math.round(Math.hypot(pin.x() + 0.5 - player[0], pin.z() + 0.5 - player[1])));
+    }
+
+    /** "X 100 Z -25 · 391 blocks": the dimension when another one is shown, the distance when the player is there. */
     private Component info(Pin pin) {
         Component text = Component.translatable("chunkbasemod.pins.info", pin.x(), pin.z());
         if (!pin.dimension().equals(host.dimension())) {
             text = Component.translatable("chunkbasemod.pins.info.dimension", text,
                 Component.translatable("chunkbasemod.dimension." + pin.dimension().identifier().getPath()));
         }
-        Optional<double[]> player = host.player(pin.dimension());
-        if (player.isPresent()) {
-            long distance = Math.round(Math.hypot(pin.x() + 0.5 - player.get()[0], pin.z() + 0.5 - player.get()[1]));
-            text = Component.translatable("chunkbasemod.pins.info.distance", text, Wording.counted("chunkbasemod.pins.distance", distance));
+        Optional<Long> distance = distance(pin);
+        if (distance.isPresent()) {
+            text = Component.translatable("chunkbasemod.pins.info.distance", text, Wording.counted("chunkbasemod.pins.distance", distance.get()));
         }
         return text;
     }
