@@ -10,9 +10,13 @@ import dev.zeffut.chunkbasemod.client.seed.BiomeObserver;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import java.nio.file.Path;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Predicate;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
@@ -31,12 +35,29 @@ public final class ChunkBaseModClient {
 
     private static final BiomeObserver BIOMES = new BiomeObserver();
 
+    /** Set by {@code /chunkbasemod map}: the Seed Map opens at the next tick, once the chat is closed. */
+    private static volatile boolean seedMapRequested;
+
     private ChunkBaseModClient() {
     }
 
     /** The mod's only key, which opens the Seed Map (its Settings tab shows it and links to the vanilla controls). */
     public static KeyMapping openSeedMapKey() {
         return Objects.requireNonNull(openSeedMap, "the Seed Map key is made at client start");
+    }
+
+    /**
+     * The name of the key bound to the Seed Map, as the vanilla controls show it ("²", "`", "M"...), if the key is made
+     * and bound to something.
+     */
+    public static Optional<Component> openSeedMapKeyName() {
+        KeyMapping key = openSeedMap;
+        return key == null || key.isUnbound() ? Optional.empty() : Optional.of(key.getTranslatedKeyMessage());
+    }
+
+    /** Opens the Seed Map at the next client tick ({@code /chunkbasemod map}, typed in the chat). */
+    public static void requestSeedMap() {
+        seedMapRequested = true;
     }
 
     /** Makes the Seed Map key in the loader's registered {@code category}, once, for the loader to register. */
@@ -64,6 +85,13 @@ public final class ChunkBaseModClient {
         SeedSession.tick(minecraft);
         while (openSeedMap != null && openSeedMap.consumeClick()) {
             if (VersionedScreens.current(minecraft) == null && minecraft.level != null) {
+                VersionedScreens.set(minecraft, SeedMapScreen.open(minecraft));
+            }
+        }
+        if (seedMapRequested) {
+            seedMapRequested = false;
+            Screen current = VersionedScreens.current(minecraft);
+            if ((current == null || current instanceof ChatScreen) && minecraft.level != null) {
                 VersionedScreens.set(minecraft, SeedMapScreen.open(minecraft));
             }
         }
