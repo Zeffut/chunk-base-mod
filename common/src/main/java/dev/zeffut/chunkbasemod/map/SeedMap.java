@@ -4,6 +4,7 @@ import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.world.Feature;
 import dev.zeffut.chunkbasemod.world.FeatureKind;
 import dev.zeffut.chunkbasemod.world.FeatureRegion;
+import dev.zeffut.chunkbasemod.world.NearestBiome;
 import dev.zeffut.chunkbasemod.world.NearestFeature;
 import dev.zeffut.chunkbasemod.world.SlimeChunks;
 import dev.zeffut.chunkbasemod.world.WorldModel;
@@ -109,6 +110,8 @@ public final class SeedMap {
     private final FeatureSource featureSource;
     /** The nearest Feature search running or last run, cancelled when a new one starts. */
     private @Nullable CompletableFuture<NearestFeature> search;
+    /** The nearest biome search running or last run, cancelled when a new one starts. */
+    private @Nullable CompletableFuture<NearestBiome> biomeSearch;
     /** The stronghold ring positions, started the first time strongholds are asked for. */
     private volatile @Nullable CompletableFuture<?> strongholdRings;
 
@@ -268,6 +271,35 @@ public final class SeedMap {
                     region -> checks.peek(new FeatureKey(kind, region)).orElseGet(() -> featureSource.check(kind, region)).stream()
                         .filter(skipped.negate()).toList(),
                     blockX, blockZ, maxRadius, SEARCH_WORKERS, result::isDone));
+            } catch (Throwable error) {
+                result.completeExceptionally(error);
+            }
+        });
+        return result;
+    }
+
+    /**
+     * Searches the nearest block from ({@code blockX}, {@code blockZ}) whose biome, at the map's height
+     * ({@link #SAMPLE_Y}), is one of {@code biomes}, within {@code maxRadius} blocks, leaving out {@code excluded}
+     * ({@link NearestBiome}: pass the last answer's {@link NearestBiome#excluding()} for the next patch further away).
+     * Runs in the background: returns at once. Starting a biome search cancels the one before, if still running.
+     */
+    public synchronized CompletableFuture<NearestBiome> nearestBiome(Set<ResourceKey<Biome>> biomes, double blockX, double blockZ, int maxRadius,
+                                                                     NearestBiome.Exclusions excluded) {
+        if (biomeSearch != null) {
+            biomeSearch.cancel(false);
+        }
+        Set<ResourceKey<Biome>> wanted = Set.copyOf(biomes);
+        CompletableFuture<NearestBiome> result = new CompletableFuture<>();
+        biomeSearch = result;
+        SEARCHES.execute(() -> {
+            if (result.isDone()) {
+                return;
+            }
+            try {
+                WorldModel worldModel = model.join();
+                result.complete(NearestBiome.search((minX, minZ, size, step) -> worldModel.sampleBiomes(minX, minZ, size, step, SAMPLE_Y),
+                    wanted, blockX, blockZ, maxRadius, excluded, SEARCH_WORKERS, result::isDone));
             } catch (Throwable error) {
                 result.completeExceptionally(error);
             }
