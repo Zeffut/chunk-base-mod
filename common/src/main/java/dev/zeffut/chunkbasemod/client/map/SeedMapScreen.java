@@ -1823,6 +1823,9 @@ public final class SeedMapScreen extends Screen {
         graphics.text(font, arrow, x, y, TEXT_DIM);
         int headerRoom = panelWidth - arrowWidth;
         Component seedLine = Component.empty().append(header).append(warnings);
+        List<String> drawn = new ArrayList<>(statusDrawn);
+        drawn.set(0, seedLine.getString());
+        statusDrawn = List.copyOf(drawn);
         if (font.width(seedLine) > headerRoom) {
             graphics.text(font, font.plainSubstrByWidth(seedLine.getString(), headerRoom - font.width("...")) + "...", x + arrowWidth, y, TEXT);
         } else {
