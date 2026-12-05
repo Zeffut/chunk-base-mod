@@ -75,8 +75,8 @@ public final class ObservedFeatures {
         profiles.saveObserved(world, snapshot);
     }
 
-    /** The Seed Map's Feature Kind of a structure the finders recognise. */
-    private static FeatureKind featureKind(StructureObservation.Kind kind) {
+    /** The Seed Map's Feature Kind of a structure the finders recognise: its name too, on the map and in the cracker. */
+    public static FeatureKind featureKind(StructureObservation.Kind kind) {
         return switch (kind) {
             case DESERT_PYRAMID -> FeatureKind.DESERT_PYRAMID;
             case JUNGLE_PYRAMID -> FeatureKind.JUNGLE_TEMPLE;
