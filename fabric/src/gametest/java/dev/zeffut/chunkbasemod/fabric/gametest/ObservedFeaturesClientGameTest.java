@@ -96,8 +96,7 @@ public class ObservedFeaturesClientGameTest implements FabricClientGameTest {
             LOGGER.info("[ChunkBaseModObserved] {} drawn Observed, {} of {} drawn Features Observed, {} badge pixels: {}", target,
                 drawnObserved.size(), drawn.size(), badge, shot.toAbsolutePath());
             assertThat(badge >= 20, "its eye badge is drawn: " + badge + " pixels");
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         }
 
         // The world closed and opened again: the Observation was saved in the Seed Profile.

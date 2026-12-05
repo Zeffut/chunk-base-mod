@@ -105,8 +105,7 @@ public class CompletedFeaturesClientGameTest implements FabricClientGameTest {
             // Shown again (dimmed) for the rest of the test.
             context.runOnClient(mc -> SeedSession.settings().update(s -> s.withHideCompleted(false)));
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         }
 
         // Reconnect: the world closed and opened again.
@@ -131,8 +130,7 @@ public class CompletedFeaturesClientGameTest implements FabricClientGameTest {
             assertThat(context.computeOnClient(mc -> visibleLabels(mc)).contains(I18n.get("chunkbasemod.tool.nearest.mark")),
                 "the button now offers to mark it again");
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         }
         context.runOnClient(mc -> SeedSession.settings().update(s -> s.with(Settings.HIDE_COMPLETED, false)));
     }

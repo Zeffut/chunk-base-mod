@@ -164,8 +164,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
     }
 
     static void closeScreen(ClientGameTestContext context) {
-        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> VersionedScreens.current(mc) == null);
+        SeedMapScreenClientGameTest.escapeToGame(context);
     }
 
     static void awaitMapDrawn(ClientGameTestContext context, String name) {

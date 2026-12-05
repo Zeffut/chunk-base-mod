@@ -148,8 +148,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
 
             // The Pins panel is open: Esc closes it, then the map.
             context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         }
 
         // Reconnect: the world closed and opened again.
@@ -184,8 +183,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
             assertThat(rows.stream().anyMatch(row -> row.startsWith("Fake Map Mod")), "a row for the Fake Map Mod (" + title + "): " + rows);
             shot = context.takeScreenshot("pins_settings_export");
             LOGGER.info("[ChunkBaseModPins] Settings tab with the Export section: {}", shot.toAbsolutePath());
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         }
     }
 
@@ -451,8 +449,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
     /** The same screens in French, for the screenshots; copying, a delete and its Undo there too. Leaves the Pins panel open. */
     private static void french(ClientGameTestContext context, Pin village) {
         context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> VersionedScreens.current(mc) == null);
+        SeedMapScreenClientGameTest.escapeToGame(context);
         OnboardingClientGameTest.setLanguage(context, "fr_fr");
         openMap(context);
         context.runOnClient(mc -> screen(mc).centreOn(village.x() + 0.5, village.z() + 0.5));

@@ -124,8 +124,7 @@ public class StrongholdsSpawnSlimeClientGameTest implements FabricClientGameTest
         assertThat(context.computeOnClient(mc -> view(mc).features().stream().filter(f -> f.kind() == FeatureKind.STRONGHOLD)
             .allMatch(Feature::checked)), "every stronghold checked");
 
-        input.pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> VersionedScreens.current(mc) == null);
+        SeedMapScreenClientGameTest.escapeToGame(context);
     }
 
     private static SeedMapScreen screen(Minecraft mc) {

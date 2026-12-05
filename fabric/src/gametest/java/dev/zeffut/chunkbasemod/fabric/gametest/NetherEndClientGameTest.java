@@ -71,8 +71,7 @@ public class NetherEndClientGameTest implements FabricClientGameTest {
             context.waitFor(mc -> screen(mc).dimension() == Level.OVERWORLD && screen(mc).map().isReady(), 600);
             assertThat(context.computeOnClient(mc -> screen(mc).markedPoint() == null), "an End point has no Overworld counterpart");
 
-            input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         }
     }
 

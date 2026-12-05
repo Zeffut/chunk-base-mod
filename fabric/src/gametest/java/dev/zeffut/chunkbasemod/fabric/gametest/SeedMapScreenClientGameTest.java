@@ -84,8 +84,7 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
 
             toggleFeatureLayersInTheSidebar(context);
 
-            input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            escapeToGame(context);
         }
         // Multiplayer is covered by MultiplayerSeedClientGameTest.
     }
@@ -164,6 +163,23 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
     }
 
     /** The screenshot left of the Layer sidebar: the part where the map is drawn. */
+    /**
+     * Presses Esc until no screen is left (back in game): on the map, Esc first clears the marked point (ticket 35), so a
+     * test that marked one needs a second press.
+     */
+    static void escapeToGame(ClientGameTestContext context) {
+        for (int press = 0; press < 4; press++) {
+            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+            for (int tick = 0; tick < 10; tick++) {
+                context.waitTick();
+                if (context.computeOnClient(mc -> VersionedScreens.current(mc) == null)) {
+                    return;
+                }
+            }
+        }
+        context.waitFor(mc -> VersionedScreens.current(mc) == null);
+    }
+
     static BufferedImage mapArea(ClientGameTestContext context, BufferedImage image) {
         int left = context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen
             ? (int) (screen.sidebarLeft() * mc.getWindow().getGuiScale()) - 4 : image.getWidth());

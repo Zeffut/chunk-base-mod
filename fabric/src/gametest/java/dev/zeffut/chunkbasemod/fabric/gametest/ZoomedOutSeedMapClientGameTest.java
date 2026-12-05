@@ -4,9 +4,14 @@ import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
+import dev.zeffut.chunkbasemod.map.FeatureBudget;
+import dev.zeffut.chunkbasemod.map.SeedMap;
+import dev.zeffut.chunkbasemod.world.Feature;
+import dev.zeffut.chunkbasemod.world.FeatureRegion;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
@@ -91,14 +96,86 @@ public class ZoomedOutSeedMapClientGameTest implements FabricClientGameTest {
                 LOGGER.info("[ChunkBaseModClientTest] zoomed out frame {}: {}% dark pixels", frame, String.format("%.3f", frameDark * 100));
             }
             assertThat(worstDark <= MAX_DARK_SHARE, "once filled, no tile turns dark again: worst frame " + worstDark * 100 + "% dark");
+            structuresCoverTheView(context);
             context.takeScreenshot("zoomed_out_settled");
 
-            context.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         } finally {
             context.restoreDefaultGameOptions();
             context.getInput().resizeWindow(window[0], window[1]);
         }
+    }
+
+    /**
+     * Ticket 35 (review item F5): the structures drawn cover the whole view, not a disc around its centre. Waits for
+     * every estimate of the view, then measures the share of an 8 x 8 grid over the map area (left of the sidebar)
+     * holding at least one icon, against the same measure for the Features of the 1 024 regions nearest the centre
+     * (what the view asked for before), the share of the view the asked regions cover, the time the Features take per
+     * frame and the memory in use.
+     */
+    private static void structuresCoverTheView(ClientGameTestContext context) {
+        long start = System.nanoTime();
+        int waiting = -1;
+        for (int attempt = 0; attempt < 240; attempt++) {
+            context.waitTicks(5);
+            waiting = context.computeOnClient(mc -> {
+                SeedMap.FeatureView view = screen(mc).featureView();
+                return view == null ? -1 : view.waiting();
+            });
+            if (waiting == 0) {
+                break;
+            }
+        }
+        long seconds = (System.nanoTime() - start) / 1_000_000_000L;
+        assertThat(waiting == 0, "every estimate of the view computed (still waiting: " + waiting + ")");
+        context.waitTicks(40);
+        double[] measures = context.computeOnClient(mc -> {
+            SeedMapScreen screen = screen(mc);
+            int right = screen.sidebarLeft(), bottom = screen.height;
+            double minX = screen.blockAt(0, 0)[0], minZ = screen.blockAt(0, 0)[1];
+            double maxX = screen.blockAt(screen.width, bottom)[0], maxZ = screen.blockAt(screen.width, bottom)[1];
+            List<FeatureRegion> all = FeatureRegion.covering(minX, minZ, maxX, maxZ);
+            Set<FeatureRegion> nearest = Set.copyOf(all.subList(0, Math.min(1024, all.size())));
+            boolean[] after = new boolean[64], before = new boolean[64];
+            for (Feature feature : screen.drawnFeatures()) {
+                double[] at = screen.screenPosition(feature.blockX() + 0.5, feature.blockZ() + 0.5);
+                if (at[0] < 0 || at[0] >= right || at[1] < 0 || at[1] >= bottom) {
+                    continue;
+                }
+                int cell = (int) (at[1] * 8 / bottom) * 8 + (int) (at[0] * 8 / right);
+                after[cell] = true;
+                if (nearest.contains(FeatureRegion.ofChunk(feature.blockX() >> 4, feature.blockZ() >> 4))) {
+                    before[cell] = true;
+                }
+            }
+            Runtime runtime = Runtime.getRuntime();
+            double[] frame = screen.featureFrameMillis();
+            return new double[] {cells(after) / 64.0, cells(before) / 64.0, FeatureBudget.coverage(all, minX, minZ, maxX, maxZ),
+                FeatureBudget.coverage(nearest, minX, minZ, maxX, maxZ), frame[0], frame[1], screen.drawnFeatures().size(),
+                screen.askedFeaturePairs(), (runtime.totalMemory() - runtime.freeMemory()) / 1e6, runtime.maxMemory() / 1e6, all.size()};
+        });
+        String kinds = context.computeOnClient(mc -> screen(mc).askedFeatureKinds() + ", too dense: " + screen(mc).tooDenseFeatureKinds());
+        LOGGER.info("[ChunkBaseModClientTest] zoomed out structures: estimates in {} s; icons over {}% of an 8 x 8 grid (the old 1 024-region cap: {}%); "
+                + "regions asked cover {}% of the view (old cap: {}%, {} regions in view); {} icons, {} (kind, region) pairs; kinds {}; "
+                + "Features {} ms per frame on average, {} ms at worst; {} MB in use of {} MB",
+            seconds, Math.round(measures[0] * 100), Math.round(measures[1] * 100), Math.round(measures[2] * 100), Math.round(measures[3] * 100),
+            (int) measures[10], (int) measures[6], (int) measures[7], kinds, String.format("%.2f", measures[4]), String.format("%.2f", measures[5]),
+            Math.round(measures[8]), Math.round(measures[9]));
+        assertThat(measures[2] > 0.99, "every region of the view is asked for: " + measures[2]);
+        assertThat(measures[0] > measures[1], "the icons cover more of the view than the old disc: " + measures[0] + " vs " + measures[1]);
+        assertThat(measures[0] >= 0.6, "the icons cover the view: " + measures[0]);
+    }
+
+    private static int cells(boolean[] cells) {
+        int count = 0;
+        for (boolean cell : cells) {
+            count += cell ? 1 : 0;
+        }
+        return count;
+    }
+
+    private static SeedMapScreen screen(net.minecraft.client.Minecraft mc) {
+        return (SeedMapScreen) VersionedScreens.current(mc);
     }
 
     private static BufferedImage mapArea(ClientGameTestContext context, BufferedImage image) {

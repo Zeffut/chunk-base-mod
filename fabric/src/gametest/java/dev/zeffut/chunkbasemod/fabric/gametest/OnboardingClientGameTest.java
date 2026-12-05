@@ -133,8 +133,7 @@ public class OnboardingClientGameTest implements FabricClientGameTest {
             commands(context, "en");
 
             // /cbm map opens the map, the Seed Map key closes it.
-            input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null, 40);
+            SeedMapScreenClientGameTest.escapeToGame(context);
             MultiplayerSeedClientGameTest.command(context, "cbm map");
             context.waitForScreen(SeedMapScreen.class);
             input.pressKey(KeyMapping.get("key.chunkbasemod.open_seed_map"));
@@ -159,8 +158,7 @@ public class OnboardingClientGameTest implements FabricClientGameTest {
         input.pressKey(InputConstants.KEY_H);
         context.waitTicks(2);
         assertThat(context.computeOnClient(mc -> !screen(mc).controlsHelpShown()), "H hides the help");
-        input.pressKey(InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> VersionedScreens.current(mc) == null, 40);
+        SeedMapScreenClientGameTest.escapeToGame(context);
         openMap(context);
         context.waitTicks(5);
         assertThat(context.computeOnClient(mc -> !screen(mc).controlsHelpShown()), "the help does not show by itself again");
@@ -300,8 +298,7 @@ public class OnboardingClientGameTest implements FabricClientGameTest {
 
     /** {@code /cbm help} and {@code /cbm} list the commands in the chat. */
     private static void commands(ClientGameTestContext context, String language) {
-        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> VersionedScreens.current(mc) == null, 40);
+        SeedMapScreenClientGameTest.escapeToGame(context);
         ChatLog.clear();
         MultiplayerSeedClientGameTest.command(context, language.equals("fr") ? "cbm help" : "cbm");
         context.waitFor(mc -> ChatLog.lines().size() >= 7, 40);

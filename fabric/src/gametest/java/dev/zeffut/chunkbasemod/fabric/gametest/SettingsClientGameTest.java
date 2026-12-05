@@ -90,12 +90,12 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             double hidden = coverage(SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot("settings_map_biomes_hidden"))), colours(context, BiomePalette.CLASSIC));
             assertThat(hidden < 0.05, "no biome drawn with the biome Layer hidden, got " + hidden);
 
-            // The seed cracker's automatic collection (off by default, ticket 25), saved at once.
+            // The seed cracker's automatic collection (off by default, ticket 25) is for servers: greyed out in a
+            // singleplayer world (ticket 35); MultiplayerSeedClientGameTest turns it on and off on a server.
             clickWidget(context, "screen.chunkbasemod.tab.settings");
             context.waitFor(mc -> screen(mc).tab() == SeedMapScreen.Tab.SETTINGS);
-            clickWidget(context, "chunkbasemod.settings.crack_auto");
-            awaitSetting(context, Settings::crackAutoCollect, "automatic collection on");
-            assertFile("crack.auto_collect=true");
+            assertThat(context.computeOnClient(mc -> widget(mc, "chunkbasemod.settings.crack_auto").map(w -> !w.active).orElse(false)),
+                "the seed cracker's setting is greyed out in singleplayer");
 
             // Keyboard: Tab reaches the settings, Enter changes the focused one.
             focusWithTab(context, "chunkbasemod.settings.palette");
@@ -106,7 +106,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             Settings expected = SeedSession.settings().get();
             Settings afterRestart = new SettingsStore(FILE).get();
             assertThat(afterRestart.equals(expected), "settings read back after a restart: " + afterRestart + " vs " + expected);
-            assertThat(afterRestart.crackAutoCollect() && !afterRestart.shownByDefault(Layer.BIOMES), "changes kept: " + afterRestart);
+            assertThat(!afterRestart.shownByDefault(Layer.BIOMES), "changes kept: " + afterRestart);
 
             // Key reminder: the current key is named, and its button leads to the vanilla controls and back here.
             String keyName = context.computeOnClient(mc -> KeyMapping.get("key.chunkbasemod.open_seed_map").getTranslatedKeyMessage().getString());
@@ -119,8 +119,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             context.waitForScreen(SeedMapScreen.class);
             assertThat(screen(context).tab() == SeedMapScreen.Tab.SETTINGS, "back on the Settings tab after the controls");
 
-            input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
 
             // Mod Menu, in game: its configuration button opens the Settings tab, and closing goes back to its list.
             assertThat(ModMenu.hasConfigScreen(Constants.MOD_ID), "Mod Menu sees the configuration entrypoint");

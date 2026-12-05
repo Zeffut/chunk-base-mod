@@ -81,8 +81,7 @@ public class LayerSidebarClientGameTest implements FabricClientGameTest {
             context.waitTicks(5);
             context.takeScreenshot("layers_fr_854x480_tooltip");
 
-            input.pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         } finally {
             setLanguage(context, "en_us");
             context.restoreDefaultGameOptions();

@@ -82,8 +82,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
             context.waitTicks(2);
             assertThat(context.computeOnClient(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen
                 && exact(mc, "chunkbasemod.tool.nearest.find").isEmpty()), "Esc closes the Nearest panel, the map stays open");
-            context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-            context.waitFor(mc -> VersionedScreens.current(mc) == null);
+            SeedMapScreenClientGameTest.escapeToGame(context);
         }
     }
 
@@ -209,8 +208,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         assertThat(othersBefore > 0.05 && othersAfter < othersBefore / 5, "the other biomes are dimmed: " + othersBefore + " -> " + othersAfter);
 
         // Closing and opening the map again keeps the highlighted biomes.
-        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        context.waitFor(mc -> VersionedScreens.current(mc) == null);
+        SeedMapScreenClientGameTest.escapeToGame(context);
         context.getInput().pressKey(KeyMapping.get("key.chunkbasemod.open_seed_map"));
         context.waitForScreen(SeedMapScreen.class);
         context.waitFor(mc -> screen(mc).map() != null && screen(mc).map().isReady(), 600);
