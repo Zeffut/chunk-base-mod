@@ -62,8 +62,8 @@ Every answer starts with `[Chunk Base Mod]`.
 - `/chunkbasemod status` tells where the world seed stands.
 - `/chunkbasemod crack ...` drives the built-in seed cracker (multiplayer). It is **off by default**: nothing is recorded or computed until you start it, from the seed map ("Start the seed cracker", then "Crack the seed") or with these commands:
   - `start` records the structures you meet (kept per server across reconnects); `stop` stops recording and any computation, keeping what was recorded. `resume` and `pause` are aliases of `start` and `stop`.
-  - `compute` cracks the seed once one path has what it needs (40 bits of lifting structures, or the End pillars and 32 bits of any structures); it never starts on its own. `cancel` stops a computation.
-  - `status` shows the checklist of each path; `reset` forgets every structure recorded.
+  - `compute` cracks the seed once one of its two methods is ready: the **structures method** (desert pyramids, jungle temples, swamp huts, igloos and shipwrecks: about five of them), or the **End pillars method** (the pillars of the End's central island, then a few structures of any kind); it never starts on its own. `cancel` stops a computation.
+  - `status` shows the structures found and where each method stands, in % with what is left to find (hover a method for its technical details: bits, seed hash, pillar seed); `reset` forgets every structure recorded.
   - The "Seed cracker: collect automatically" setting (off by default) starts recording on every server without the button.
 
 Settings and per-world data live in `config/chunkbasemod/` (`chunkbasemod.properties`, `profiles/`). A `config/seedatlas/` folder left by the mod's former working name is moved there once.

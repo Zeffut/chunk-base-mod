@@ -75,3 +75,23 @@ Un mod de cartes tiers (Xaero's, JourneyMap, VoxelMap, FTB Chunks…).
 **Waypoint**:
 Le point créé dans un Map Mod à partir d'un Pin.
 _Avoid_: utiliser « waypoint » pour un Pin
+
+## Textes du joueur
+
+Les textes du jeu (`lang/fr_fr.json`, `lang/en_us.json`) disent les termes ci-dessus avec les mots du joueur, toujours
+les mêmes (ticket 33, vérifié par `LanguageFilesTest`) :
+
+| Terme | Français | Anglais |
+|---|---|---|
+| World Seed | seed du monde | world seed |
+| Seed Map | Seed Map | Seed Map |
+| Layer | calque (« Calques ») | layer (« Layers ») |
+| Pin | Pin (masculin, avec majuscule) | pin |
+| Crack | cracker de seed ; cracker la seed | seed cracker; crack the seed |
+| chemin du lifting | méthode des structures | structures method |
+| chemin des piliers de l'End | méthode des piliers de l'End | End pillars method |
+| Hashed Seed | empreinte de la seed | seed hash |
+| Feature Kind | nom de la carte (`chunkbasemod.feature.*`, `chunkbasemod.layer.*`), partout le même | idem |
+
+Bits, Hashed Seed et Pillar Seed ne se montrent que dans les détails (infobulles) du cracker. Jamais de pluriel entre
+parenthèses : une clé `.one` et une clé `.other` (`Wording`).
