@@ -19,7 +19,10 @@ public class VanillaDataPackGameTest {
         Set<String> namespaces = VanillaWorldgen.dataNamespaces();
         helper.assertTrue(namespaces.equals(Set.of("minecraft")), "data namespaces read: " + namespaces);
         Identifier missing = Identifier.withDefaultNamespace("ancient_city/walls/intact_horizontal_wall_stairs_5");
-        helper.assertTrue(VanillaWorldgen.templates().get(missing).isEmpty(), "a template vanilla lacks is missing");
+        // Absent, or the empty template a structure generation already created for it (getOrCreate caches it): the
+        // test order decides which, both are vanilla's behaviour.
+        helper.assertTrue(VanillaWorldgen.templates().get(missing).map(template -> template.getSize().getX() == 0).orElse(true),
+            "a template vanilla lacks is missing or empty");
         helper.assertTrue(VanillaWorldgen.templates().getOrCreate(missing).getSize().getX() == 0, "and empty when asked for");
         helper.assertTrue(VanillaWorldgen.templates().get(Identifier.withDefaultNamespace("ancient_city/walls/intact_horizontal_wall_stairs_1"))
             .isPresent(), "vanilla templates are read");
