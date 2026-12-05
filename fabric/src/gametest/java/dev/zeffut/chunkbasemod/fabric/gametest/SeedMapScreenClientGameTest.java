@@ -34,8 +34,12 @@ import org.slf4j.Logger;
 public class SeedMapScreenClientGameTest implements FabricClientGameTest {
 
     private static final Logger LOGGER = LogUtils.getLogger();
-    /** Share of screenshot pixels that must be biome colours once the map is drawn (status panel, marker, tooltip aside). */
-    private static final double MIN_MAP_COVERAGE = 0.7;
+    /**
+     * Share of screenshot pixels, left of the Layer sidebar, that must be biome colours once the map is drawn (status
+     * panel, marker, icons and tooltip aside). The sidebar is wider since ticket 31 (names whole), so the status panel and
+     * the tooltip take a bigger share of what is left: about 69 % when zoomed out, against 70 % before.
+     */
+    private static final double MIN_MAP_COVERAGE = 0.65;
 
     @Override
     public void runTest(ClientGameTestContext context) {
