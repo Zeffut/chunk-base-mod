@@ -176,6 +176,8 @@ final class MapToolbar {
     private final SearchablePicker<FeatureKind> kindPicker;
     /** The action buttons of the open picker tool, kept to follow the checked rows without rebuilding the screen. */
     private @Nullable Button findButton, nextButton, pinButton;
+    /** The right edge of the map area left free by the sidebar, and the screen width, as of the last layout. */
+    private int maxRight, screenWidth;
     private final MeasureTool measure = new MeasureTool();
     private @Nullable EditBox xField, zField;
     private int top;
@@ -238,7 +240,9 @@ final class MapToolbar {
      * Builds the tool buttons from {@code x} on the row at {@code rowY} if they fit before {@code maxRight}, on the
      * row above from the left edge otherwise, then the open tool's panel above them; adds them with {@code add}.
      */
-    void init(Font font, int x, int rowY, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
+    void init(Font font, int x, int rowY, int maxRight, int screenWidth, int screenHeight, Consumer<AbstractWidget> add) {
+        this.maxRight = maxRight;
+        this.screenWidth = screenWidth;
         int buttonsWidth = 0;
         for (Tool tool : Tool.values()) {
             buttonsWidth += font.width(tool.label()) + 12 + GAP;
@@ -393,6 +397,21 @@ final class MapToolbar {
         add.accept(pinButton);
         refreshButtons();
         return picker(biomePicker, biomeEntries().size(), font, y, maxRight, screenHeight, add);
+    }
+
+    /**
+     * With a picker open on the left, moves the view so that block ({@code blockX}, {@code blockZ}), just centred, is
+     * drawn in the middle of the map area between the picker and the sidebar instead of under the picker.
+     */
+    private void showBesidePanel(double blockX, double blockZ) {
+        SearchablePicker<?> picker = openPicker();
+        if (picker == null || screenWidth <= 0) {
+            return;
+        }
+        double shift = (picker.right() + 2 + maxRight) / 2.0 - screenWidth / 2.0;
+        if (shift > 0) {
+            host.centreOn(blockX - shift * host.camera().blocksPerPixel(), blockZ);
+        }
     }
 
     /** Greys out the action buttons that have nothing to act on (nothing checked, no result, a search running). */
@@ -673,6 +692,7 @@ final class MapToolbar {
                     // Zooms about the centre (a map area of size 0 has its centre at 0, 0).
                     camera.zoomAt(4 / camera.blocksPerPixel(), 0, 0, 0, 0);
                 }
+                showBesidePanel(feature.blockX() + 0.5, feature.blockZ() + 0.5);
             });
         } catch (CancellationException | CompletionException e) {
             if (!(e instanceof CancellationException)) {
@@ -697,7 +717,10 @@ final class MapToolbar {
                 return;
             }
             biomeResult = new BiomeResult(start.biomes(), found, start.index(), start.fromPlayer(), start.fromX(), start.fromZ());
-            found.spot().ifPresent(spot -> host.centreOn(spot.blockX() + 0.5, spot.blockZ() + 0.5));
+            found.spot().ifPresent(spot -> {
+                host.centreOn(spot.blockX() + 0.5, spot.blockZ() + 0.5);
+                showBesidePanel(spot.blockX() + 0.5, spot.blockZ() + 0.5);
+            });
         } catch (CancellationException | CompletionException e) {
             if (!(e instanceof CancellationException)) {
                 Constants.LOG.error("Nearest biome search failed", e);

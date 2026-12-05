@@ -290,7 +290,8 @@ public final class SeedMapScreen extends Screen {
 
         @Override
         public void focus(GuiEventListener widget) {
-            setFocused(widget);
+            // Given once the event that rebuilt the widgets is over: a click on a tool button focuses that button last.
+            pendingFocus = widget;
         }
     });
 
@@ -311,6 +312,9 @@ public final class SeedMapScreen extends Screen {
     /** What a right-click on an icon makes a Pin of: its name and the Feature it is. */
     private record PinTarget(Component name, Pin.FeatureRef feature) {
     }
+
+    /** A widget to give the focus to once the current input event is handled (a picker's filter as its panel opens). */
+    private @Nullable GuiEventListener pendingFocus;
 
     /** The Features drawn last frame, and those of them marked Completed (tests and tooling). */
     private final List<Feature> drawnFeatures = new ArrayList<>();
@@ -682,7 +686,7 @@ public final class SeedMapScreen extends Screen {
                 addRenderableWidget(button);
                 x += button.getWidth() + 2;
             }
-            toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, sidebar.left() - 4, height, this::addRenderableWidget);
+            toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, sidebar.left() - 4, width, height, this::addRenderableWidget);
         } else if (ManualSeed.available()) {
             // "World Seed unknown": the field and its button, centred; drawNoSeed puts them under the text.
             int buttonWidth = Math.max(60, font.width(Component.translatable("screen.chunkbasemod.seed_entry.use")) + 16);
@@ -753,6 +757,7 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+        applyPendingFocus();
         boolean mapTab = tab == Tab.MAP;
         if (map == null) {
             if (mapTab) {
@@ -1385,6 +1390,7 @@ public final class SeedMapScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         boolean handled = super.mouseClicked(event, doubleClick);
+        applyPendingFocus();
         if (!handled) {
             // A click on the map leaves the Go to fields, so typing no longer goes there.
             setFocused(null);
@@ -1431,8 +1437,24 @@ public final class SeedMapScreen extends Screen {
         return super.mouseReleased(event);
     }
 
+    private void applyPendingFocus() {
+        GuiEventListener widget = pendingFocus;
+        pendingFocus = null;
+        if (widget != null && children().contains(widget)) {
+            setFocused(widget);
+        }
+    }
+
     @Override
     public boolean keyPressed(KeyEvent event) {
+        try {
+            return handleKey(event);
+        } finally {
+            applyPendingFocus();
+        }
+    }
+
+    private boolean handleKey(KeyEvent event) {
         boolean enterKey = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
         if (enterKey && seedEntry.isField(getFocused())) {
             seedEntry.submit();

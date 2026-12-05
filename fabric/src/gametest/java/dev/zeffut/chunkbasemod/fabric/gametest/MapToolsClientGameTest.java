@@ -248,8 +248,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         NearestBiome first = context.computeOnClient(mc -> screen(mc).nearestBiome().orElseThrow());
         NearestBiome.Spot spot = first.spot().orElseThrow(() -> new AssertionError("expected: one of " + biomes + " near the player"));
         assertThat(biomes.contains(model.biomeAt(spot.blockX(), SeedMap.SAMPLE_Y, spot.blockZ())), "the block found is in a highlighted biome: " + spot);
-        double[] centre = context.computeOnClient(mc -> screen(mc).centre());
-        assertThat(centre[0] == spot.blockX() + 0.5 && centre[1] == spot.blockZ() + 0.5, "the map centred on the block found");
+        assertShownBesidePanel(context, spot.blockX() + 0.5, spot.blockZ() + 0.5, "the block found");
         String line = I18n.get("chunkbasemod.tool.biome.found.player", I18n.get(spot.biome().identifier().toLanguageKey("biome")), spot.blockX(),
             spot.blockZ(), Math.round(first.distance()));
         assertThat(context.computeOnClient(mc -> screen(mc).statusLines()).contains(line), "status shows \"" + line + "\"");
@@ -317,7 +316,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         assertThat(context.computeOnClient(mc -> screen(mc).nearestKinds()).equals(Set.of(FeatureKind.VILLAGE)), "villages checked by default");
         assertThat(context.computeOnClient(mc -> screen(mc).pickerFilterFocused()), "the filter has the focus");
         double[] player = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
-        BufferedImage before = read(context.takeScreenshot("map_tools_nearest_before"));
+        context.takeScreenshot("map_tools_nearest_before");
         long start = System.nanoTime();
         clickExact(context, "chunkbasemod.tool.nearest.find");
         context.waitFor(mc -> !screen(mc).searchingNearest() && screen(mc).nearestFeature().isPresent(), 2400);
@@ -328,8 +327,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         assertThat(found.feature().isPresent() && found.feature().equals(expected.feature()),
             "the same village as the World Model: " + found.feature() + " vs " + expected.feature());
         Feature village = found.feature().get();
-        double[] centre = context.computeOnClient(mc -> screen(mc).centre());
-        assertThat(centre[0] == village.blockX() + 0.5 && centre[1] == village.blockZ() + 0.5, "the map centred on the village");
+        assertShownBesidePanel(context, village.blockX() + 0.5, village.blockZ() + 0.5, "the village");
         String line = I18n.get("chunkbasemod.tool.nearest.found.player", I18n.get("chunkbasemod.feature.village"), village.blockX(), village.blockZ(),
             Math.round(found.distance()));
         List<String> status = context.computeOnClient(mc -> screen(mc).statusLines());
@@ -338,7 +336,8 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         moveCursor(context, 60, -100);
         context.waitTicks(10);
         Path shot = context.takeScreenshot("map_tools_nearest");
-        long pulse = count(read(shot), Set.of(PULSE)) - count(before, Set.of(PULSE));
+        // The frame's pixels around the village (the biome found before is marked in the same yellow elsewhere).
+        long pulse = countAround(context, read(shot), village.blockX() + 0.5, village.blockZ() + 0.5, Set.of(PULSE));
         LOGGER.info("[ChunkBaseModTools] Nearest village from the player ({}, {}): {}, {} blocks, found in {} ms (from the click, in game), {} frame pixels: {}",
             Math.round(player[0]), Math.round(player[1]), village, Math.round(found.distance()), uiMillis, pulse, shot.toAbsolutePath());
         assertThat(pulse > 30, "the found village is framed: " + pulse + " frame pixels");
@@ -390,6 +389,17 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         assertThat(context.computeOnClient(mc -> screen(mc).nearestKinds()).equals(Set.of(FeatureKind.VILLAGE)), "villages alone again");
     }
 
+    /**
+     * The block is drawn halfway down the map, in the middle of the area between the open tool's list (on the left)
+     * and the Layer sidebar: the map moved there rather than leaving it under the list.
+     */
+    private static void assertShownBesidePanel(ClientGameTestContext context, double blockX, double blockZ, String what) {
+        double[] at = context.computeOnClient(mc -> screen(mc).screenPosition(blockX, blockZ));
+        int[] size = context.computeOnClient(mc -> new int[] {mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight(), screen(mc).sidebarLeft()});
+        assertThat(Math.abs(at[1] - size[1] / 2.0) < 1 && at[0] > size[0] / 2.0 + 20 && at[0] < size[2] - 20,
+            what + " shown beside the list, at " + at[0] + ", " + at[1] + " (screen " + size[0] + " x " + size[1] + ", sidebar at " + size[2] + ")");
+    }
+
     // --- Input helpers ---
 
     private static void typeInField(ClientGameTestContext context, int index, String text) {
@@ -414,7 +424,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         assertThat(values.size() == 2 && values.get(index).equals(text + "*"), "typed " + text + " in field " + index + ": " + values);
     }
 
-    /** Clicks the widget whose text is exactly the translation of {@code key}. */
+    /** Clicks the widget whose text is exactly the translation of {@code key} (the leftmost if several). */
     private static void clickExact(ClientGameTestContext context, String key) {
         double[] at = context.computeOnClient(mc -> {
             AbstractWidget widget = exact(mc, key).orElseThrow(() -> new AssertionError("expected: a widget " + I18n.get(key) + " on "
@@ -432,7 +442,9 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
     private static Optional<AbstractWidget> exact(Minecraft mc, String key) {
         String text = I18n.get(key);
         return VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance).map(AbstractWidget.class::cast)
-            .filter(widget -> widget.visible && widget.getMessage().getString().equals(text)).findFirst();
+            .filter(widget -> widget.visible && widget.getMessage().getString().equals(text))
+            // The leftmost: the tools' "None" before the Layer sidebar's.
+            .min(java.util.Comparator.comparingInt(AbstractWidget::getX));
     }
 
     private static void focusWithTab(ClientGameTestContext context, String key) {
@@ -498,6 +510,16 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
             }
         }
         return n;
+    }
+
+    /** Pixels of {@code colours} within 24 GUI pixels of the block's place on screen. */
+    private static long countAround(ClientGameTestContext context, BufferedImage image, double blockX, double blockZ, Set<Integer> colours) {
+        double[] at = context.computeOnClient(mc -> screen(mc).screenPosition(blockX, blockZ));
+        double scale = context.computeOnClient(mc -> mc.getWindow().getGuiScale());
+        int half = (int) (24 * scale), cx = (int) (at[0] * scale), cy = (int) (at[1] * scale);
+        int x0 = Math.max(0, cx - half), y0 = Math.max(0, cy - half);
+        int x1 = Math.min(image.getWidth(), cx + half), y1 = Math.min(image.getHeight(), cy + half);
+        return count(image.getSubimage(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0)), colours);
     }
 
     private static double share(BufferedImage image, Set<Integer> colours) {

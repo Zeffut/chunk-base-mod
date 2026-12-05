@@ -171,6 +171,11 @@ final class SearchablePicker<T> {
         return rows != null && x >= left - 2 && x < left + width + 2 && y >= top - 2 && y < bottom + 2;
     }
 
+    /** The right edge of the picker's panel, in GUI pixels. */
+    int right() {
+        return left + width + 2;
+    }
+
     /** The filter typed. */
     String filter() {
         return filter;
