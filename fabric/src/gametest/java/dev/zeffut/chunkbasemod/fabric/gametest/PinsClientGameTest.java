@@ -231,10 +231,10 @@ public class PinsClientGameTest implements FabricClientGameTest {
         assertThat(suggested.equals(biome), "the dialog suggests the biome's name " + biome + ": " + suggested);
         assertThat(context.computeOnClient(mc -> screen(mc).pinEditorField().orElseThrow().isFocused()
             && screen(mc).pinEditorField().orElseThrow().getHighlighted().equals(biome)), "the name has the focus, all of it selected");
-        assertThat(context.computeOnClient(mc -> screen(mc).pinEditorColour().getAsInt()) == Pin.COLOURS.getFirst(), "the first colour suggested");
+        assertThat(context.computeOnClient(mc -> screen(mc).pinEditorColour().getAsInt()).intValue() == Pin.COLOURS.getFirst(), "the first colour suggested");
         input.typeChars("Camp");
         clickSwatch(context, 6);
-        assertThat(context.computeOnClient(mc -> screen(mc).pinEditorColour().getAsInt()) == Pin.COLOURS.get(6), "teal chosen");
+        assertThat(context.computeOnClient(mc -> screen(mc).pinEditorColour().getAsInt()).intValue() == Pin.COLOURS.get(6), "teal chosen");
         screenshot(context, "pins_editor_en_854x480", null);
         input.pressKey(InputConstants.KEY_RETURN);
         context.waitTicks(2);
@@ -256,7 +256,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
             + ChatLog.lines().stream().map(Component::getString).toList());
         context.waitTicks(3);
         assertThat(context.computeOnClient(mc -> screen(mc).drawnPins()).contains(camp.id()), "the Pin is drawn");
-        Path shot = screenshot(context, "pins_toast_added_en_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        Path shot = screenshot(context, "pins_toast_added_en_854x480", quietSpot(context));
         long tealPixels = count(read(shot), camp.colour());
         assertThat(tealPixels > 30, "its marker in teal: " + tealPixels + " pixels");
 
@@ -332,7 +332,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
         List<String> status = context.computeOnClient(mc -> screen(mc).statusLines());
         assertThat(status.stream().anyMatch(line -> line.contains(kind) && line.contains("X " + feature.blockX()) && line.contains(Long.toString(distance))),
             "the status panel names it, its place and its distance " + distance + ": " + status);
-        screenshot(context, "pins_selected_en_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        screenshot(context, "pins_selected_en_854x480", quietSpot(context));
         return village;
     }
 
@@ -346,7 +346,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
 
         clickMenu(context, "edit_pin");
         assertThat(context.computeOnClient(mc -> screen(mc).pinEditorField().orElseThrow().getValue()).equals(village.name())
-            && context.computeOnClient(mc -> screen(mc).pinEditorColour().getAsInt()) == village.colour(), "the dialog starts from the Pin");
+            && context.computeOnClient(mc -> screen(mc).pinEditorColour().getAsInt()).intValue() == village.colour(), "the dialog starts from the Pin");
         context.getInput().typeChars("Village home");
         clickSwatch(context, 2);
         clickNth(context, I18n.get("chunkbasemod.pin_editor.save"), 0);
@@ -368,7 +368,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
         assertThat(pins(context).stream().noneMatch(pin -> pin.id().equals(edited.id())), "deleted: " + pins(context));
         assertThat(!mapMod.waypoints.containsValue("Village home"), "with its Waypoint: " + mapMod.waypoints);
         assertThat(toast(context).equals(Optional.of(I18n.get("chunkbasemod.toast.pin_deleted", "Village home"))), "the toast: " + toast(context));
-        screenshot(context, "pins_toast_deleted_en_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        screenshot(context, "pins_toast_deleted_en_854x480", quietSpot(context));
         clickToastAction(context);
         assertThat(get(context, edited.id()).equals(edited) && pins(context).getLast().equals(edited), "Undo puts the same Pin back: " + pins(context));
         assertThat(mapMod.waypoints.containsValue("Village home"), "exported again: " + mapMod.waypoints);
@@ -388,7 +388,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
         String place = I18n.get("chunkbasemod.pins.info", camp.x(), camp.z());
         assertThat(context.computeOnClient(mc -> labels(mc)).stream().anyMatch(label -> label.startsWith(place)),
             "a row gives the place " + place + ": " + context.computeOnClient(mc -> labels(mc)));
-        screenshot(context, "pins_panel_en_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        screenshot(context, "pins_panel_en_854x480", quietSpot(context));
 
         // Rename Camp in its row: typing and Enter.
         clickField(context, 1);
@@ -443,7 +443,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
             backing == null ? null : List.of(backing[0], backing[1], backing[2], backing[3]));
         assertThat(!message.isEmpty(), "the empty message is shown");
         assertThat(backing != null && backing[0] + backing[2] <= sidebar, "within the map, left of the Layers at " + sidebar);
-        screenshot(context, "pins_panel_empty_" + language + "_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        screenshot(context, "pins_panel_empty_" + language + "_854x480", quietSpot(context));
         context.runOnClient(mc -> screen(mc).showDimension(Level.OVERWORLD));
         context.waitFor(mc -> screen(mc).map() != null && screen(mc).map().isReady(), 600);
     }
@@ -470,13 +470,13 @@ public class PinsClientGameTest implements FabricClientGameTest {
         screenshot(context, "pins_menu_pin_fr_854x480", null);
         clickMenu(context, "copy");
         assertThat(toast(context).orElse("").startsWith("Copié : "), "copied, in French: " + toast(context));
-        screenshot(context, "pins_toast_copied_fr_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        screenshot(context, "pins_toast_copied_fr_854x480", quietSpot(context));
 
         clickExact(context, "chunkbasemod.tool.pins");
-        screenshot(context, "pins_panel_fr_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        screenshot(context, "pins_panel_fr_854x480", quietSpot(context));
         clickNth(context, "×", 0);
         assertThat(toast(context).equals(Optional.of(I18n.get("chunkbasemod.toast.pin_deleted", village.name()))), "the toast in French: " + toast(context));
-        screenshot(context, "pins_toast_deleted_fr_854x480", new double[] {guiWidth(context) / 2.0, 30});
+        screenshot(context, "pins_toast_deleted_fr_854x480", quietSpot(context));
         clickToastAction(context);
         assertThat(get(context, village.id()).equals(village), "Annuler puts it back");
         emptyPanel(context, "fr");
@@ -626,6 +626,11 @@ public class PinsClientGameTest implements FabricClientGameTest {
         setCursorGui(context, at[0], at[1]);
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         context.waitTicks(2);
+    }
+
+    /** A place for the mouse during a screenshot: on the Layers sidebar (no map tooltip, nothing covered). */
+    private static double[] quietSpot(ClientGameTestContext context) {
+        return new double[] {guiWidth(context) - 20, 50};
     }
 
     private static int guiWidth(ClientGameTestContext context) {

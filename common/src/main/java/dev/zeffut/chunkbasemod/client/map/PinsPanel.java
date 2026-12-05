@@ -37,7 +37,7 @@ final class PinsPanel {
 
     private static final int ROW_HEIGHT = MapToolbar.ROW_HEIGHT;
     private static final int GAP = 2;
-    private static final int NAME_WIDTH = 96;
+    private static final int NAME_WIDTH = 76;
     private static final int SWATCH = 12;
     private static final int MAX_ROWS = 6;
     /** Narrowest the place and distance get before they are left to the tooltips. */

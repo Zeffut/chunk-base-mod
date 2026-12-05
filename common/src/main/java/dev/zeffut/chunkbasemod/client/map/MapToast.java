@@ -83,14 +83,15 @@ final class MapToast {
         return true;
     }
 
-    /** A click: the action button runs it; the rest of the toast swallows the click. False if not on the toast. */
+    /**
+     * A click: on the action button it runs it and is swallowed; anywhere else, even on the toast, it goes on to the map
+     * (the toast never blocks the map under it). False if not on the action.
+     */
     boolean mouseClicked(double x, double y) {
-        if (!shown() || bounds == null || !inside(bounds, x, y)) {
+        if (!shown() || actionBounds == null || !inside(actionBounds, x, y)) {
             return false;
         }
-        if (actionBounds != null && inside(actionBounds, x, y)) {
-            act();
-        }
+        act();
         return true;
     }
 

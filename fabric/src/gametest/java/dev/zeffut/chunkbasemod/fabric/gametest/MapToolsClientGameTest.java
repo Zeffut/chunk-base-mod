@@ -288,7 +288,11 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
             .filter(p -> p.x() == nextSpot.blockX() && p.z() == nextSpot.blockZ()).findFirst()
             .orElseThrow(() -> new AssertionError("expected: a Pin at " + nextSpot)));
         assertThat(pin.name().equals(I18n.get(nextSpot.biome().identifier().toLanguageKey("biome"))), "the Pin is named after the biome: " + pin.name());
-        context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(pin.id()));
+        // The toast's Undo removes it (a real click).
+        int[] undo = context.computeOnClient(mc -> screen(mc).toastActionBounds());
+        assertThat(undo != null, "the toast offers Undo: " + context.computeOnClient(mc -> screen(mc).toastText()));
+        clickWidgetAt(context, mc -> undo);
+        assertThat(context.computeOnClient(mc -> SeedSession.pins().orElseThrow().get(pin.id()).isEmpty()), "Undo removes the Pin");
     }
 
     /** Shift + a real click on the map adds the biome under the mouse, a second one removes it; no point is marked. */

@@ -257,7 +257,7 @@
   "chunkbasemod.pins.name.tooltip": "%s. Type a new name, then Enter to rename the pin.",
   "chunkbasemod.pins.colour": "Colour of the pin %s",
   "chunkbasemod.pins.colour.tooltip": "Change the colour or the name of “%s”",
-  "chunkbasemod.pins.info": "X %s  Z %s",
+  "chunkbasemod.pins.info": "X %s Z %s",
   "chunkbasemod.pins.info.dimension": "%s (%s)",
   "chunkbasemod.pins.info.distance": "%s · %s",
   "chunkbasemod.pins.distance.one": "%s block",
