@@ -336,15 +336,15 @@
   "screen.chunkbasemod.me": "Me",
   "screen.chunkbasemod.me.tooltip": "Centre the map on you (C)",
   "chunkbasemod.help.controls.title": "Controls",
-  "chunkbasemod.help.controls.hint": "Click here, H or ? to hide this help",
+  "chunkbasemod.help.controls.hint": "H, ? or a click here hides this help",
   "chunkbasemod.help.controls.pan": "Drag, arrows, %s",
   "chunkbasemod.help.controls.pan.action": "Move the map",
   "chunkbasemod.help.controls.zoom": "Wheel, + and -",
   "chunkbasemod.help.controls.zoom.action": "Zoom in and out",
   "chunkbasemod.help.controls.click": "Click",
-  "chunkbasemod.help.controls.click.action": "Mark a point (coordinates, Nether portal)",
+  "chunkbasemod.help.controls.click.action": "Mark a point and its Nether portal",
   "chunkbasemod.help.controls.right_click": "Right-click",
-  "chunkbasemod.help.controls.right_click.action": "Add a Pin (on a structure: named after it)",
+  "chunkbasemod.help.controls.right_click.action": "Add a Pin here",
   "chunkbasemod.help.controls.shift_right_click": "Shift + right-click",
   "chunkbasemod.help.controls.shift_right_click.action": "Mark a structure completed",
   "chunkbasemod.help.controls.shift_click": "Shift + click",
@@ -354,5 +354,5 @@
   "chunkbasemod.help.controls.help": "H, ?",
   "chunkbasemod.help.controls.help.action": "Show or hide this help",
   "chunkbasemod.help.controls.close": "Esc, %s",
-  "chunkbasemod.help.controls.close.action": "Close the open tool, then the map"
+  "chunkbasemod.help.controls.close.action": "Close the tool, then the map"
 }

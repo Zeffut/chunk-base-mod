@@ -336,15 +336,15 @@
   "screen.chunkbasemod.me": "Moi",
   "screen.chunkbasemod.me.tooltip": "Centrer la carte sur vous (C)",
   "chunkbasemod.help.controls.title": "Contrôles",
-  "chunkbasemod.help.controls.hint": "Cliquez ici, H ou ? pour masquer cette aide",
+  "chunkbasemod.help.controls.hint": "H, ? ou un clic ici masque cette aide",
   "chunkbasemod.help.controls.pan": "Glisser, flèches, %s",
   "chunkbasemod.help.controls.pan.action": "Déplacer la carte",
   "chunkbasemod.help.controls.zoom": "Molette, + et -",
   "chunkbasemod.help.controls.zoom.action": "Zoomer et dézoomer",
   "chunkbasemod.help.controls.click": "Clic",
-  "chunkbasemod.help.controls.click.action": "Marquer un point (coordonnées, portail du Nether)",
+  "chunkbasemod.help.controls.click.action": "Marquer un point et son portail",
   "chunkbasemod.help.controls.right_click": "Clic droit",
-  "chunkbasemod.help.controls.right_click.action": "Ajouter un Pin (sur une structure : à son nom)",
+  "chunkbasemod.help.controls.right_click.action": "Ajouter un Pin ici",
   "chunkbasemod.help.controls.shift_right_click": "Maj + clic droit",
   "chunkbasemod.help.controls.shift_right_click.action": "Marquer une structure terminée",
   "chunkbasemod.help.controls.shift_click": "Maj + clic",
@@ -354,5 +354,5 @@
   "chunkbasemod.help.controls.help": "H, ?",
   "chunkbasemod.help.controls.help.action": "Afficher ou masquer cette aide",
   "chunkbasemod.help.controls.close": "Échap, %s",
-  "chunkbasemod.help.controls.close.action": "Fermer l'outil ouvert, puis la carte"
+  "chunkbasemod.help.controls.close.action": "Fermer l'outil, puis la carte"
 }

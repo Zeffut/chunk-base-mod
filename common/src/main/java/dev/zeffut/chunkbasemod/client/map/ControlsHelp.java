@@ -16,7 +16,7 @@ import net.minecraft.util.FormattedCharSequence;
  */
 final class ControlsHelp {
 
-    private static final int PANEL = 0xE0101418;
+    private static final int PANEL = 0xF0101418;
     private static final int BORDER = 0xFF505860;
     private static final int TITLE = 0xFFE0C060;
     private static final int GESTURE = 0xFFFFE080;
@@ -78,25 +78,35 @@ final class ControlsHelp {
             actions.add(wrapped);
             lines += Math.max(1, wrapped.size());
         }
-        int height = 2 * PADDING + LINE + 4 + lines * LINE + 4 + LINE;
+        int pad = PADDING;
+        int line = LINE;
+        int gap = 4;
+        int height = 2 * pad + line + gap + lines * line + gap + line;
+        if (height > lowest - top) {
+            // Compact spacing when even the room over the bottom controls is too low (French at 854 x 480).
+            pad = 4;
+            line = font.lineHeight;
+            gap = 2;
+            height = 2 * pad + line + gap + lines * line + gap + line;
+        }
         int x = left + Math.max(0, (right - left - width) / 2);
         int y = top + Math.max(0, ((height <= bottom - top ? bottom : lowest) - top - height) / 2);
         bounds = new int[] {x, y, width, height};
         graphics.fill(x, y, x + width, y + height, PANEL);
         graphics.outline(x, y, width, height, BORDER);
-        graphics.centeredText(font, title, x + width / 2, y + PADDING, TITLE);
-        int lineY = y + PADDING + LINE + 4;
+        graphics.centeredText(font, title, x + width / 2, y + pad, TITLE);
+        int lineY = y + pad + line + gap;
         for (int i = 0; i < rows.size(); i++) {
-            graphics.text(font, rows.get(i).gesture(), x + PADDING, lineY, GESTURE);
+            graphics.text(font, rows.get(i).gesture(), x + pad, lineY, GESTURE);
             for (FormattedCharSequence part : actions.get(i)) {
-                graphics.text(font, part, x + PADDING + gestureWidth + COLUMN_GAP, lineY, ACTION);
-                lineY += LINE;
+                graphics.text(font, part, x + pad + gestureWidth + COLUMN_GAP, lineY, ACTION);
+                lineY += line;
             }
             if (actions.get(i).isEmpty()) {
-                lineY += LINE;
+                lineY += line;
             }
         }
-        graphics.centeredText(font, hint, x + width / 2, lineY + 4, HINT);
+        graphics.centeredText(font, hint, x + width / 2, lineY + gap, HINT);
     }
 
     /** True if ({@code x}, {@code y}) is on the panel as last drawn. */
