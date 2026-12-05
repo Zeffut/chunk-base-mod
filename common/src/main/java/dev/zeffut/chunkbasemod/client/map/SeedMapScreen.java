@@ -13,6 +13,7 @@ import dev.zeffut.chunkbasemod.client.seed.Wording;
 import dev.zeffut.chunkbasemod.map.BiomePalette;
 import dev.zeffut.chunkbasemod.map.BiomeTile;
 import dev.zeffut.chunkbasemod.map.CompletedFeatures;
+import dev.zeffut.chunkbasemod.map.FeatureBudget;
 import dev.zeffut.chunkbasemod.map.Layer;
 import dev.zeffut.chunkbasemod.map.MapCamera;
 import dev.zeffut.chunkbasemod.map.MeasureTool;
@@ -132,14 +133,13 @@ public final class SeedMapScreen extends Screen {
     private static final int TAB_WIDTH = 80;
     /** Feature icon side, in GUI pixels (one texture pixel per GUI pixel). */
     private static final int FEATURE_ICON = FeatureIcons.TEXTURE_SIZE;
-    /** No Feature beyond this zoom: thousands of regions, and icons would cover the map. */
-    private static final double MAX_FEATURE_BLOCKS_PER_PIXEL = 32;
-    /** A Feature Kind is drawn while its Features are usually at least this many GUI pixels apart. */
-    private static final double MIN_ICON_SPACING = 16;
-    /** Regions asked for per frame, nearest to the centre first (a very large window at a far zoom). */
-    private static final int MAX_FEATURE_REGIONS = 1024;
-    /** Icons drawn per frame, at most. */
-    private static final int MAX_FEATURE_ICONS = 1500;
+    /**
+     * Feature icons drawn per frame, at most: beyond, the densest Feature Kinds of the view are left out whole
+     * ({@link FeatureBudget#drawn}), never the icons far from the centre.
+     */
+    private static final int MAX_FEATURE_ICONS = 3000;
+    /** Frames whose Feature drawing time is kept, for {@link #featureFrameMillis()}. */
+    private static final int TIMED_FRAMES = 120;
     /** Estimated Features are drawn faded until the exact check confirms them. */
     private static final int ESTIMATED_TINT = 0x99FFFFFF;
     /** Features marked Completed are drawn dimmed, with a tick in a green badge. */
@@ -166,6 +166,8 @@ public final class SeedMapScreen extends Screen {
     private static final int PORTAL_LINK = 0xFF80E0FF;
     private static final int MARK = 0xFFFFD040;
     private static final int TOOL = 0xFFFFA0A0;
+    /** The status panel's corner, line height, widest width, and the side of its "×". */
+    private static final int STATUS_TOP = 2, STATUS_LINE = 11, STATUS_MAX_WIDTH = 260, CLEAR_SIZE = 9;
     /** Half the side of a Pin's hover box, in GUI pixels. */
     private static final int PIN_HALF = 7;
 
@@ -180,6 +182,9 @@ public final class SeedMapScreen extends Screen {
     private ResourceKey<Level> dimension;
     /** Whether each dimension of the open world uses its default generator, asked once per dimension. */
     private final Map<ResourceKey<Level>, Boolean> vanillaDimensions = new HashMap<>();
+    /** The status panel as last drawn: its box, its lines and the box of its "×" (clicks and tests). */
+    private int @Nullable [] statusBounds, clearBounds;
+    private List<String> statusDrawn = List.of();
     /** The point the player clicked on the map, in {@link #dimension}, if any. */
     private int @Nullable [] markedPoint;
     /** Where the left button went down on the map, and whether it moved since (a drag, not a click). */
@@ -229,12 +234,20 @@ public final class SeedMapScreen extends Screen {
             if (layer == Layer.SLIME_CHUNKS) {
                 return camera.blocksPerPixel() > MAX_SLIME_BLOCKS_PER_PIXEL;
             }
-            return layer.featureKind().map(kind -> !visibleAtZoom(kind, camera.blocksPerPixel())).orElse(false);
+            return layer.featureKind().map(tooDenseKinds::contains).orElse(false);
         }
     };
     /** The icons drawn last frame (Features, world spawn), with their screen position, for hovering. */
     private final List<DrawnIcon> drawnIcons = new ArrayList<>();
     private SeedMap.@Nullable FeatureView featureView;
+    /** Feature Kinds shown in the sidebar but not drawn at this zoom (too dense, or beyond a frame's budget), as of last frame. */
+    private final Set<FeatureKind> tooDenseKinds = EnumSet.noneOf(FeatureKind.class);
+    /** The Feature Kinds asked for last frame, and the (kind, region) pairs that made. */
+    private List<FeatureKind> askedKinds = List.of();
+    private int askedPairs;
+    /** Nanoseconds spent asking for and drawing the Features, over the last {@link #TIMED_FRAMES} frames. */
+    private final long[] featureNanos = new long[TIMED_FRAMES];
+    private int timedFrames;
     private SeedMap.@Nullable SlimeChunkView slimeChunkView;
     /** True while a left-button drag that started on the map (not on a widget) pans it. */
     private boolean panning;
@@ -525,9 +538,17 @@ public final class SeedMapScreen extends Screen {
         return markedPoint == null ? null : markedPoint.clone();
     }
 
-    /** The lines of the status panel, as drawn last (tests and tooling). */
+    /**
+     * Every line of information the map gives besides the tooltip: the status panel's, folded or not, then the open
+     * tool's result written next to it (tests and tooling; {@link #statusPanelLines()} for what the panel shows now).
+     */
     public List<String> statusLines() {
-        return map == null ? List.of() : hudLines().stream().map(line -> line.text().getString()).toList();
+        if (map == null) {
+            return List.of();
+        }
+        List<String> lines = new ArrayList<>(statusEntries().stream().map(line -> line.text().text().getString()).toList());
+        lines.addAll(toolResultLines());
+        return lines;
     }
 
     /** The Features of the last frame and how far their computation is, if any were asked for (tests and tooling). */
@@ -715,6 +736,11 @@ public final class SeedMapScreen extends Screen {
         toolbar.open(shown ? MapToolbar.Tool.PINS : null);
     }
 
+    /** The block under GUI pixel ({@code x}, {@code y}) of the map, {x, z} (tests and tooling). */
+    public double[] blockAt(double x, double y) {
+        return new double[] {camera.blockX(x, width), camera.blockZ(y, height)};
+    }
+
     /** The screen position of a block of the dimension shown, in GUI pixels (tests and tooling). */
     public double[] screenPosition(double blockX, double blockZ) {
         return new double[] {camera.screenX(blockX, width), camera.screenY(blockZ, height)};
@@ -829,7 +855,8 @@ public final class SeedMapScreen extends Screen {
         addRenderableWidget(tabButton(Tab.MAP, "screen.chunkbasemod.tab.map", width - 2 * TAB_WIDTH - 6));
         addRenderableWidget(tabButton(Tab.SETTINGS, "screen.chunkbasemod.tab.settings", width - TAB_WIDTH - 2));
         if (tab == Tab.SETTINGS) {
-            settingsTab.init(new SettingsTab.Context(minecraft, settings(), this, seedEntry), width, height, 26, this::addRenderableWidget);
+            settingsTab.init(new SettingsTab.Context(minecraft, settings(), this, seedEntry, this::settingsDone), width, height, 26,
+                this::addRenderableWidget);
         } else if (map != null) {
             sidebar.init(minecraft, sidebarTarget, Layer.in(dimension), Layer.featureKindsIn(dimension), width, height, this::addRenderableWidget, this::rebuildWidgets);
             helpButton = addRenderableWidget(Button.builder(Component.literal("?"), pressed -> showControlsHelp(!helpShown))
@@ -846,13 +873,12 @@ public final class SeedMapScreen extends Screen {
             int x = 2;
             for (ResourceKey<Level> target : DIMENSIONS) {
                 Component name = dimensionName(target);
-                Button button = Button.builder(name, pressed -> showDimension(target))
+                Button button = Button.builder(target.equals(dimension) ? selectedLabel(name) : name, pressed -> showDimension(target))
                     .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.dimension.tooltip."
                         + target.identifier().getPath())))
                     .bounds(x, height - DIMENSION_BUTTON_HEIGHT - 2, font.width(name) + 12, DIMENSION_BUTTON_HEIGHT)
                     .build();
-                // The dimension shown is pressed in, like the current tab.
-                button.active = !target.equals(dimension);
+                // The dimension shown looks selected, like the current tab and the open tool (ticket 35, F17).
                 addRenderableWidget(button);
                 x += button.getWidth() + 2;
             }
@@ -886,12 +912,50 @@ public final class SeedMapScreen extends Screen {
     }
 
     private Button tabButton(Tab target, String key, int x) {
-        Button button = Button.builder(Component.translatable(key), pressed -> showTab(target))
+        // The current tab looks selected (yellow, underlined, as the open tool), not greyed out as if it could not be
+        // used (ticket 35, review item F17); clicking it does nothing.
+        Component label = Component.translatable(key);
+        return Button.builder(tab == target ? selectedLabel(label) : label, pressed -> showTab(target))
             .bounds(x, 2, TAB_WIDTH, SettingsTab.ROW_HEIGHT)
             .build();
-        // The current tab is shown pressed in (inactive); the other one is a button like any other.
-        button.active = tab != target;
-        return button;
+    }
+
+    /** The label of the selected tab, dimension or tool: yellow and underlined. */
+    static Component selectedLabel(Component label) {
+        return label.copy().withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE);
+    }
+
+    /** True if {@code label} is drawn as selected (tests and tooling). */
+    public static boolean looksSelected(Component label) {
+        return label.getStyle().isUnderlined() && net.minecraft.network.chat.TextColor.fromLegacyFormat(ChatFormatting.YELLOW)
+            .equals(label.getStyle().getColor());
+    }
+
+    /**
+     * The Settings tab's "Done" (ticket 35, review item F13): back to the map, or, opened from Mod Menu, back to its
+     * list.
+     */
+    private void settingsDone() {
+        if (parent != null) {
+            onClose();
+        } else {
+            showTab(Tab.MAP);
+        }
+    }
+
+    /** The Settings tab's "Done" button, while the tab is shown (tests and tooling). */
+    public Optional<Button> settingsDoneButton() {
+        return tab == Tab.SETTINGS ? settingsTab.doneButton() : Optional.empty();
+    }
+
+    /** Every section title and heading of the Settings tab, in order (tests and tooling). */
+    public List<String> settingsHeadings() {
+        return tab == Tab.SETTINGS ? settingsTab.headings() : List.of();
+    }
+
+    /** True if the Settings tab's rows do not all fit and it scrolls (tests and tooling). */
+    public boolean settingsScroll() {
+        return tab == Tab.SETTINGS && settingsTab.scrolls();
     }
 
     /** Switches to {@code target} (for the tab buttons, tests and tooling). */
@@ -963,16 +1027,17 @@ public final class SeedMapScreen extends Screen {
             drawMarkedPoint(graphics);
             drawPlayer(graphics);
             if (mapTab && pinEditor != null) {
-                drawHud(graphics);
+                drawHud(graphics, -1, -1);
                 pinEditor.extractBackground(graphics, font, width, height);
             } else if (mapTab) {
                 toolbar.extract(graphics, font, width, height, mouseX, mouseY);
-                drawHud(graphics);
+                drawHud(graphics, mouseX, mouseY);
                 drawScaleBar(graphics);
                 sidebar.extract(graphics);
                 // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map), the help, the
                 // menu or the toast.
                 if (!sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY) && !helpShown && !menu.isOpen()
+                    && !overStatus(mouseX, mouseY)
                     && !toast.contains(mouseX, mouseY) && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
                     hoverTooltip(graphics, mouseX, mouseY, sampleStep);
                 }
@@ -1101,46 +1166,61 @@ public final class SeedMapScreen extends Screen {
     }
 
     /**
-     * Feature Kinds whose icons are drawn at {@code blocksPerPixel}: none beyond {@link #MAX_FEATURE_BLOCKS_PER_PIXEL},
-     * and a kind only while its Features are usually at least {@link #MIN_ICON_SPACING} pixels apart, so icons do not
-     * pile up when zoomed far out (and nobody waits for thousands of regions).
-     */
-    private static boolean visibleAtZoom(FeatureKind kind, double blocksPerPixel) {
-        return blocksPerPixel <= MAX_FEATURE_BLOCKS_PER_PIXEL && kind.typicalSpacing() / blocksPerPixel >= MIN_ICON_SPACING;
-    }
-
-    /**
-     * Draws the icons of the shown Feature Kinds over the visible regions, as the Seed Map has them (estimated ones
-     * faded until checked). Asks for nothing when no Feature Layer is visible, which also drops queued work.
+     * Draws the icons of the shown Feature Kinds over the whole view, as the Seed Map has them (estimated ones faded
+     * until checked). Which kinds: {@link FeatureBudget} (ticket 35, review item F5): those far enough apart at this
+     * zoom, sparsest first, as many as a frame's work allows over every region of the view, then as many as a frame's
+     * icons allow; the others are "too dense at this zoom" in the sidebar. A kind is drawn whole or not at all. Asks for
+     * nothing when no Feature Layer is drawn, which also drops queued work.
      */
     private void drawFeatures(GuiGraphicsExtractor graphics) {
+        long start = System.nanoTime();
+        try {
+            drawFeaturesTimed(graphics);
+        } finally {
+            featureNanos[timedFrames++ % TIMED_FRAMES] = System.nanoTime() - start;
+        }
+    }
+
+    private void drawFeaturesTimed(GuiGraphicsExtractor graphics) {
         drawnIcons.clear();
         drawnFeatures.clear();
         drawnCompleted.clear();
         drawnObserved.clear();
+        tooDenseKinds.clear();
         double blocksPerPixel = camera.blocksPerPixel();
-        Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
+        Set<FeatureKind> shown = EnumSet.noneOf(FeatureKind.class);
         for (Layer layer : shownLayers) {
             if (layer.isIn(dimension)) {
-                layer.featureKind().filter(kind -> visibleAtZoom(kind, blocksPerPixel)).ifPresent(kinds::add);
+                layer.featureKind().ifPresent(shown::add);
             }
-        }
-        if (kinds.isEmpty()) {
-            map.features(List.of(), kinds);
-            featureView = null;
-            return;
         }
         // A margin of half an icon, so icons of Features just off screen still show their visible half.
         double margin = FEATURE_ICON / 2.0 * blocksPerPixel;
-        List<FeatureRegion> regions = FeatureRegion.covering(camera.blockX(0, width) - margin, camera.blockZ(0, height) - margin,
-            camera.blockX(width, width) + margin, camera.blockZ(height, height) + margin);
-        if (regions.size() > MAX_FEATURE_REGIONS) {
-            regions = regions.subList(0, MAX_FEATURE_REGIONS);
+        List<FeatureRegion> regions = shown.isEmpty() ? List.of() : FeatureRegion.covering(camera.blockX(0, width) - margin,
+            camera.blockZ(0, height) - margin, camera.blockX(width, width) + margin, camera.blockZ(height, height) + margin);
+        FeatureBudget.Choice choice = FeatureBudget.choose(shown, blocksPerPixel, regions.size());
+        tooDenseKinds.addAll(choice.tooDense());
+        askedKinds = choice.asked();
+        if (askedKinds.isEmpty()) {
+            map.features(List.of(), Set.of());
+            featureView = null;
+            askedPairs = 0;
+            return;
         }
-        featureView = map.features(regions, kinds);
+        askedPairs = askedKinds.size() * regions.size();
+        featureView = map.features(regions, EnumSet.copyOf(askedKinds));
         boolean hideCompleted = settings().get().hideCompleted();
+        Map<FeatureKind, Integer> counts = new HashMap<>();
+        for (Feature feature : featureView.features()) {
+            counts.merge(feature.kind(), 1, Integer::sum);
+        }
+        Set<FeatureKind> drawable = FeatureBudget.drawn(askedKinds, counts, MAX_FEATURE_ICONS);
+        askedKinds.stream().filter(kind -> !drawable.contains(kind)).forEach(tooDenseKinds::add);
         int half = FEATURE_ICON / 2;
         for (Feature feature : featureView.features()) {
+            if (!drawable.contains(feature.kind())) {
+                continue;
+            }
             boolean completed = isCompleted(feature);
             if (completed && hideCompleted) {
                 continue;
@@ -1163,10 +1243,36 @@ public final class SeedMapScreen extends Screen {
             drawnFeatures.add(feature);
             drawnIcons.add(new DrawnIcon(x, y, () -> featureTooltip(feature),
                 new PinTarget(kindName(feature.kind()), new Pin.FeatureRef(feature.kind().id(), feature.blockX(), feature.blockZ())), feature));
-            if (drawnIcons.size() >= MAX_FEATURE_ICONS) {
-                break;
-            }
         }
+    }
+
+    /** The Feature Kinds asked for last frame, sparsest first (tests and tooling). */
+    public List<FeatureKind> askedFeatureKinds() {
+        return askedKinds;
+    }
+
+    /** The Feature Kinds shown in the sidebar but not drawn last frame: too dense at this zoom (tests and tooling). */
+    public Set<FeatureKind> tooDenseFeatureKinds() {
+        return Set.copyOf(tooDenseKinds);
+    }
+
+    /** The (Feature Kind, region) pairs asked for last frame (tests and tooling). */
+    public int askedFeaturePairs() {
+        return askedPairs;
+    }
+
+    /**
+     * The time spent asking for and drawing the Features per frame over the last frames, {average, worst}, in
+     * milliseconds (tests and measurements).
+     */
+    public double[] featureFrameMillis() {
+        int frames = Math.min(timedFrames, TIMED_FRAMES);
+        long total = 0, worst = 0;
+        for (int i = 0; i < frames; i++) {
+            total += featureNanos[i];
+            worst = Math.max(worst, featureNanos[i]);
+        }
+        return frames == 0 ? new double[] {0, 0} : new double[] {total / 1e6 / frames, worst / 1e6};
     }
 
     /** An 8 × 8 green badge with a white tick, top left at ({@code x}, {@code y}): the Feature is Completed. */
@@ -1674,38 +1780,119 @@ public final class SeedMapScreen extends Screen {
     }
 
     /**
-     * Status panel on a dark backing: title, World Seed, state and Seed Source, and a warning while the seed is not
-     * confirmed.
+     * The status panel at the top left (ticket 35, review item F6), on a dark backing: one line with the seed and its
+     * status in short, then the marked point (or selected Feature) with a "×" that clears it, and its portal
+     * counterpart; unfolded, the warnings and the details too ({@link StatusPanel}). A click on the seed line folds or
+     * unfolds the details, remembered in the settings; folded, the seed line counts the warnings, listed in its tooltip.
+     * It never reaches down to the tools at the bottom left: lines that do not fit are left out. A line too long for the
+     * panel is cut, in full in its tooltip.
      */
-    private void drawHud(GuiGraphicsExtractor graphics) {
-        List<Line> lines = hudLines();
-        int maxWidth = Math.max(100, Math.min(width / 2, 260));
-        List<List<FormattedCharSequence>> wrapped = lines.stream().map(line -> font.split(line.text(), maxWidth)).toList();
-        int panelWidth = wrapped.stream().flatMap(List::stream).mapToInt(font::width).max().orElse(0);
-        int panelHeight = (int) wrapped.stream().mapToLong(List::size).sum() * 11;
-        graphics.fill(2, 2, 10 + panelWidth, 5 + panelHeight + 2, PANEL);
-        int y = 6;
-        for (int i = 0; i < lines.size(); i++) {
-            for (FormattedCharSequence part : wrapped.get(i)) {
-                graphics.text(font, part, 6, y, lines.get(i).colour());
-                y += 11;
+    private void drawHud(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+        boolean expanded = settings().get().statusExpanded();
+        List<StatusPanel.Line<Line>> all = statusEntries();
+        int maxLines = (bottomControlsTop() - 2 - STATUS_TOP - 4) / STATUS_LINE;
+        StatusPanel.Shown<Line> shown = StatusPanel.shown(all, expanded, maxLines);
+        List<StatusPanel.Line<Line>> lines = new ArrayList<>(shown.lines());
+        if (shown.clipped() > 0 && lines.size() > 1) {
+            lines.set(lines.size() - 1, new StatusPanel.Line<>(StatusPanel.Kind.DETAIL, new Line(Component.translatable(
+                "screen.chunkbasemod.status.clipped", shown.clipped() + 1), TEXT_DIM)));
+        }
+        int right = helpButton != null ? helpButton.getX() - 4 : width - 2 * TAB_WIDTH - 10;
+        int maxWidth = Math.max(80, Math.min(STATUS_MAX_WIDTH, right - STATUS_TOP - 8));
+        Component arrow = Component.literal(expanded ? "\u25BC" : "\u25B6");
+        int arrowWidth = font.width(arrow) + 3;
+        boolean pointShown = lines.stream().anyMatch(line -> line.kind() == StatusPanel.Kind.POINT);
+        int crossRoom = pointShown ? CLEAR_SIZE + 4 : 0;
+        Component header = lines.getFirst().text().text();
+        Component warnings = shown.foldedWarnings() > 0 ? Component.literal(" \u26A0 ").append(Wording.counted("screen.chunkbasemod.status.warnings",
+            shown.foldedWarnings())).withColor(SeedStatusText.WARNING_COLOUR) : Component.empty();
+        int panelWidth = arrowWidth + font.width(header) + font.width(warnings);
+        for (int i = 1; i < lines.size(); i++) {
+            panelWidth = Math.max(panelWidth, font.width(lines.get(i).text().text()) + (i == 1 && pointShown ? crossRoom : 0));
+        }
+        panelWidth = Math.min(panelWidth, maxWidth);
+        int x = STATUS_TOP + 4, y = STATUS_TOP + 4;
+        graphics.fill(STATUS_TOP, STATUS_TOP, x + panelWidth + 4, y + lines.size() * STATUS_LINE + 1, PANEL);
+        statusBounds = new int[] {STATUS_TOP, STATUS_TOP, panelWidth + 8, lines.size() * STATUS_LINE + 5};
+        statusDrawn = lines.stream().map(line -> line.text().text().getString()).toList();
+        clearBounds = null;
+        Component tooltip = null;
+        // The seed line: the arrow, the seed and its status, the folded warnings.
+        boolean overHeader = mouseX >= STATUS_TOP && mouseX < x + panelWidth + 4 && mouseY >= STATUS_TOP && mouseY < y + STATUS_LINE - 1;
+        graphics.fill(STATUS_TOP, STATUS_TOP, x + panelWidth + 4, y + STATUS_LINE - 1, overHeader ? 0x30FFFFFF : 0);
+        graphics.text(font, arrow, x, y, TEXT_DIM);
+        int headerRoom = panelWidth - arrowWidth;
+        Component seedLine = Component.empty().append(header).append(warnings);
+        if (font.width(seedLine) > headerRoom) {
+            graphics.text(font, font.plainSubstrByWidth(seedLine.getString(), headerRoom - font.width("...")) + "...", x + arrowWidth, y, TEXT);
+        } else {
+            graphics.text(font, seedLine, x + arrowWidth, y, TEXT);
+        }
+        if (overHeader) {
+            List<Component> tip = new ArrayList<>();
+            tip.add(Component.empty().append(header));
+            all.stream().filter(line -> line.kind() == StatusPanel.Kind.WARNING && !expanded)
+                .forEach(line -> tip.add(line.text().text().copy().withColor(SeedStatusText.WARNING_COLOUR)));
+            tip.add(Component.translatable(expanded ? "screen.chunkbasemod.status.fold" : "screen.chunkbasemod.status.unfold")
+                .withStyle(ChatFormatting.DARK_GRAY));
+            graphics.setComponentTooltipForNextFrame(font, tip, mouseX, mouseY);
+        }
+        for (int i = 1; i < lines.size(); i++) {
+            Line line = lines.get(i).text();
+            int lineY = y + i * STATUS_LINE;
+            int room = panelWidth - (i == 1 && pointShown ? crossRoom : 0);
+            if (font.width(line.text()) > room) {
+                graphics.text(font, font.plainSubstrByWidth(line.text().getString(), room - font.width("...")) + "...", x, lineY, line.colour());
+                if (mouseX >= x && mouseX < x + room && mouseY >= lineY - 1 && mouseY < lineY + STATUS_LINE - 1) {
+                    tooltip = line.text();
+                }
+            } else {
+                graphics.text(font, line.text(), x, lineY, line.colour());
             }
+            if (i == 1 && pointShown) {
+                // The "×" clearing the marked point (review item F19), at the end of its line.
+                int cx = x + panelWidth - CLEAR_SIZE, cy = lineY - 1;
+                boolean over = mouseX >= cx && mouseX < cx + CLEAR_SIZE && mouseY >= cy && mouseY < cy + CLEAR_SIZE;
+                graphics.fill(cx, cy, cx + CLEAR_SIZE, cy + CLEAR_SIZE, over ? 0xFFA03030 : 0xFF503030);
+                graphics.centeredText(font, Component.literal("\u00D7"), cx + CLEAR_SIZE / 2 + 1, cy + 1, TEXT);
+                clearBounds = new int[] {cx, cy, CLEAR_SIZE, CLEAR_SIZE};
+                if (over) {
+                    tooltip = Component.translatable("screen.chunkbasemod.status.clear_point");
+                }
+            }
+        }
+        if (tooltip != null) {
+            graphics.setComponentTooltipForNextFrame(font, List.of(tooltip), mouseX, mouseY);
         }
     }
 
-    private List<Line> hudLines() {
+    /**
+     * Every line of information of the status panel, by kind: the seed line, the marked point, the warnings and the
+     * details, whether the panel shows them now or not.
+     */
+    private List<StatusPanel.Line<Line>> statusEntries() {
         SeedStatus status = SeedSession.status();
-        List<Line> lines = new ArrayList<>();
-        lines.add(new Line(title, TEXT));
-        lines.add(new Line(Component.translatable("screen.chunkbasemod.seed", Long.toString(map.worldSeed())), TEXT_DIM));
-        lines.add(new Line(SeedStatusText.summary(status), SeedStatusText.colour(status.state())));
+        List<StatusPanel.Line<Line>> lines = new ArrayList<>();
+        Component state = Component.translatable("screen.chunkbasemod.status.short." + status.state().name().toLowerCase(java.util.Locale.ROOT))
+            .withColor(SeedStatusText.colour(status.state()));
+        lines.add(entry(StatusPanel.Kind.HEADER, Component.translatable("screen.chunkbasemod.status.header", Long.toString(map.worldSeed()), state), TEXT));
+        if (selected != null && markedPoint != null && markedPoint[0] == selected.blockX() && markedPoint[1] == selected.blockZ()) {
+            lines.add(entry(StatusPanel.Kind.POINT, selectedText(selected), MARK));
+        } else if (markedPoint != null) {
+            lines.add(entry(StatusPanel.Kind.POINT, Component.translatable("screen.chunkbasemod.marked_point", markedPoint[0], markedPoint[1]), MARK));
+        }
+        if (markedPoint != null) {
+            PortalLink.from(dimension, markedPoint[0], markedPoint[1])
+                .ifPresent(link -> lines.add(entry(StatusPanel.Kind.POINT, portalLinkText(link), PORTAL_LINK)));
+        }
         if (status.state() == SeedState.CANDIDATE) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.unconfirmed"), SeedStatusText.WARNING_COLOUR));
-            status.reason().ifPresent(reason -> lines.add(new Line(SeedStatusText.reason(status), SeedStatusText.WARNING_COLOUR)));
+            lines.add(entry(StatusPanel.Kind.WARNING, Component.translatable("screen.chunkbasemod.unconfirmed"), SeedStatusText.WARNING_COLOUR));
+            status.reason().ifPresent(reason -> lines.add(entry(StatusPanel.Kind.WARNING, SeedStatusText.reason(status), SeedStatusText.WARNING_COLOUR)));
         }
         if (!vanillaDimensions.computeIfAbsent(dimension, d -> SingleplayerSeed.vanillaGenerator(minecraft, d))) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.not_vanilla"), SeedStatusText.WARNING_COLOUR));
+            lines.add(entry(StatusPanel.Kind.WARNING, Component.translatable("screen.chunkbasemod.not_vanilla"), SeedStatusText.WARNING_COLOUR));
         }
+        lines.add(entry(StatusPanel.Kind.DETAIL, SeedStatusText.summary(status), SeedStatusText.colour(status.state())));
         if (status.state() != SeedState.CONFIRMED) {
             // A Candidate seed is drawn: the Crack, if the player runs it, in short (its checklist is on the unknown page).
             SeedSession.crack().map(crack -> crack.status()).filter(crack -> crack.collecting() || crack.computing()).ifPresent(crack -> {
@@ -1713,32 +1900,111 @@ public final class SeedMapScreen extends Screen {
                 crackLines.add(CrackStatusText.title(crack));
                 crackLines.addAll(CrackStatusText.computation(crack));
                 crackLines.add(CrackStatusText.hint(crack));
-                crackLines.forEach(line -> lines.add(new Line(line.text(), line.colour())));
+                crackLines.forEach(line -> lines.add(entry(StatusPanel.Kind.DETAIL, line.text(), line.colour())));
             });
         }
         LocalPlayer player = minecraft.player;
         if (player != null && !dimension.equals(player.level().dimension())) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.player_elsewhere"), TEXT_DIM));
-        }
-        if (selected != null && markedPoint != null && markedPoint[0] == selected.blockX() && markedPoint[1] == selected.blockZ()) {
-            lines.add(new Line(selectedText(selected), MARK));
-            PortalLink.from(dimension, markedPoint[0], markedPoint[1]).ifPresent(link -> lines.add(new Line(portalLinkText(link), PORTAL_LINK)));
-        } else if (markedPoint != null) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.marked_point", markedPoint[0], markedPoint[1]), MARK));
-            PortalLink.from(dimension, markedPoint[0], markedPoint[1]).ifPresent(link -> lines.add(new Line(portalLinkText(link), PORTAL_LINK)));
+            lines.add(entry(StatusPanel.Kind.DETAIL, Component.translatable("screen.chunkbasemod.player_elsewhere"), TEXT_DIM));
         }
         if (featureView != null && featureView.waiting() > 0) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.features.estimating", featureView.waiting()), TEXT_DIM));
+            lines.add(entry(StatusPanel.Kind.DETAIL, Component.translatable("screen.chunkbasemod.features.estimating", featureView.waiting()), TEXT_DIM));
         } else if (featureView != null && featureView.unchecked() > 0) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.features.checking", featureView.unchecked()), TEXT_DIM));
-        } else if (featureView == null && shownLayers.stream().anyMatch(layer -> layer.isIn(dimension) && layer.featureKind().isPresent())) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.features.zoom_in"), TEXT_DIM));
+            lines.add(entry(StatusPanel.Kind.DETAIL, Component.translatable("screen.chunkbasemod.features.checking", featureView.unchecked()), TEXT_DIM));
+        }
+        if (!tooDenseKinds.isEmpty()) {
+            lines.add(entry(StatusPanel.Kind.DETAIL, Wording.counted("screen.chunkbasemod.features.zoom_in_for", tooDenseKinds.size()), TEXT_DIM));
         }
         if (slimeChunkView == null && shownLayers.contains(Layer.SLIME_CHUNKS) && Layer.SLIME_CHUNKS.isIn(dimension)) {
-            lines.add(new Line(Component.translatable("screen.chunkbasemod.slime_chunks.zoom_in"), TEXT_DIM));
+            lines.add(entry(StatusPanel.Kind.DETAIL, Component.translatable("screen.chunkbasemod.slime_chunks.zoom_in"), TEXT_DIM));
         }
-        toolbar.statusLines().forEach(line -> lines.add(new Line(line, TOOL)));
+        toolbar.statusLines().forEach(line -> lines.add(entry(StatusPanel.Kind.DETAIL, line, TOOL)));
         return lines;
+    }
+
+    private static StatusPanel.Line<Line> entry(StatusPanel.Kind kind, Component text, int colour) {
+        return new StatusPanel.Line<>(kind, new Line(text, colour));
+    }
+
+    /** Folds or unfolds the details of the status panel, remembered in the settings (a click on its seed line, tests). */
+    public void setStatusExpanded(boolean expanded) {
+        settings().update(s -> s.withStatusExpanded(expanded));
+    }
+
+    /** True if the details of the status panel are unfolded (tests and tooling). */
+    public boolean statusExpanded() {
+        return settings().get().statusExpanded();
+    }
+
+    /** The lines of the status panel as drawn last, cut lines in full (tests and tooling). */
+    public List<String> statusPanelLines() {
+        return statusDrawn;
+    }
+
+    /** The status panel as drawn last, {x, y, width, height} (tests and tooling). */
+    public int @Nullable [] statusPanelBounds() {
+        return statusBounds;
+    }
+
+    /** The "×" that clears the marked point, as drawn last, {x, y, width, height}, or null (tests and tooling). */
+    public int @Nullable [] clearPointBounds() {
+        return clearBounds;
+    }
+
+    /** The open tool's result next to it, as drawn last, {x, y, width, height}, or null (tests and tooling). */
+    public int @Nullable [] toolResultBounds() {
+        return toolbar.resultBounds();
+    }
+
+    /** The open tool's searchable list (Nearest, Biome), {x, y, width, height}, or null (tests and tooling). */
+    public int @Nullable [] pickerBounds() {
+        return toolbar.pickerBounds();
+    }
+
+    /** Opens the Nearest tool, or closes the open tool with false (tests and tooling). */
+    public void showNearestTool(boolean shown) {
+        toolbar.open(shown ? MapToolbar.Tool.NEAREST : null);
+    }
+
+    /** Checks exactly {@code kinds} in the Nearest tool for the dimension shown (tests and tooling). */
+    public void setNearestKinds(Set<FeatureKind> kinds) {
+        toolbar.checkKinds(kinds);
+    }
+
+    /** Starts the Nearest tool's search for the kinds checked in it (its "Find" button; tests and tooling). */
+    public void findNearest() {
+        toolbar.findNearest();
+    }
+
+    /** The open tool's result lines (tests and tooling). */
+    public List<String> toolResultLines() {
+        return toolbar.resultLines().stream().map(Component::getString).toList();
+    }
+
+    /** Clears the marked point and the selected Feature (Esc, the status panel's "×", a click on the cross, tests). */
+    public void clearMarkedPoint() {
+        markedPoint = null;
+        selected = null;
+    }
+
+    /** True if ({@code x}, {@code y}) is on the status panel drawn last. */
+    private boolean overStatus(double x, double y) {
+        int[] box = statusBounds;
+        return tab == Tab.MAP && map != null && box != null && x >= box[0] && x < box[0] + box[2] && y >= box[1] && y < box[1] + box[3];
+    }
+
+    /** A click on the status panel: its "×" clears the marked point, its seed line folds or unfolds the details. */
+    private boolean statusClicked(double x, double y) {
+        if (!overStatus(x, y)) {
+            return false;
+        }
+        int[] clear = clearBounds;
+        if (clear != null && x >= clear[0] && x < clear[0] + clear[2] && y >= clear[1] && y < clear[1] + clear[3]) {
+            clearMarkedPoint();
+        } else if (y < STATUS_TOP + 4 + STATUS_LINE - 1) {
+            setStatusExpanded(!statusExpanded());
+        }
+        return true;
     }
 
     /** "Village (plains): X -268  Z 349, 391 blocks from you" (without the distance when the player is elsewhere). */
@@ -1873,6 +2139,12 @@ public final class SeedMapScreen extends Screen {
         if (tab == Tab.MAP && event.button() == InputConstants.MOUSE_BUTTON_LEFT && toast.mouseClicked(event.x(), event.y())) {
             return true;
         }
+        // The status panel: its seed line folds or unfolds the details, its "×" clears the marked point; nothing else
+        // happens there (no menu, no panning, no point).
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && statusClicked(event.x(), event.y())
+            || event.button() == InputConstants.MOUSE_BUTTON_RIGHT && overStatus(event.x(), event.y())) {
+            return true;
+        }
         boolean handled = super.mouseClicked(event, doubleClick);
         applyPendingFocus();
         if (!handled && tab == Tab.MAP && map != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT && sidebar.mouseClicked(event.x(), event.y())) {
@@ -1899,7 +2171,8 @@ public final class SeedMapScreen extends Screen {
             return true;
         }
         // Only a press on the map itself starts panning, not one on a widget, the sidebar or a tool's panel.
-        panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y()) && !toolbar.overPanel(event.x(), event.y());
+        panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y()) && !toolbar.overPanel(event.x(), event.y())
+            && !overStatus(event.x(), event.y());
         pressX = event.x();
         pressY = event.y();
         dragged = false;
@@ -1918,15 +2191,34 @@ public final class SeedMapScreen extends Screen {
             } else if (toolbar.measuring()) {
                 toolbar.measureTool().click(blockX, blockZ);
             } else {
-                // On a Feature's icon: selects it (its block is the point); elsewhere: marks the point.
+                // On a Feature's icon: selects it (its block is the point); elsewhere: marks the point. A click on the
+                // point's cross, or on the selected Feature, clears it (review item F19).
                 Optional<Feature> feature = closest(drawnIcons, (int) event.x(), (int) event.y(), FEATURE_ICON / 2).map(DrawnIcon::feature);
-                selected = feature.orElse(null);
-                markedPoint = feature.map(f -> new int[] {f.blockX(), f.blockZ()}).orElseGet(() -> new int[] {blockX, blockZ});
+                if (feature.isPresent() ? feature.get().equals(selected) : onMarkedPoint(event.x(), event.y())) {
+                    clearMarkedPoint();
+                } else {
+                    selected = feature.orElse(null);
+                    markedPoint = feature.map(f -> new int[] {f.blockX(), f.blockZ()}).orElseGet(() -> new int[] {blockX, blockZ});
+                }
             }
         }
         panning = false;
         sidebar.mouseReleased();
         return super.mouseReleased(event);
+    }
+
+    /** True if ({@code x}, {@code y}) is on the cross of the marked point. */
+    private boolean onMarkedPoint(double x, double y) {
+        if (markedPoint == null) {
+            return false;
+        }
+        double px = camera.screenX(markedPoint[0] + 0.5, width), py = camera.screenY(markedPoint[1] + 0.5, height);
+        return Math.abs(px - x) <= 4 && Math.abs(py - y) <= 4;
+    }
+
+    /** The screen position of the marked point's cross, {x, y}, or null without one (tests and tooling). */
+    public double @Nullable [] markedPointOnScreen() {
+        return markedPoint == null ? null : new double[] {camera.screenX(markedPoint[0] + 0.5, width), camera.screenY(markedPoint[1] + 0.5, height)};
     }
 
     private void applyPendingFocus() {
@@ -1976,12 +2268,18 @@ public final class SeedMapScreen extends Screen {
             // The Seed Map key closes the map like Esc (not while typing, where it may be a character).
             boolean escape = event.key() == InputConstants.KEY_ESCAPE
                 || !typing && ChunkBaseModClient.openSeedMapKeyName().isPresent() && ChunkBaseModClient.openSeedMapKey().matches(event);
-            // Esc first hides the controls help, clears the measurement, then leaves the open tool; only then closes the screen.
+            // Esc first hides the controls help, clears the measurement, leaves the open tool, clears the marked point;
+            // only then closes the screen.
             if (escape && helpShown) {
                 helpShown = false;
                 return true;
             }
             if (escape && toolbar.escape()) {
+                return true;
+            }
+            // Then Esc clears the marked point (and the selected Feature), like the measurement (review item F19).
+            if (event.key() == InputConstants.KEY_ESCAPE && markedPoint != null) {
+                clearMarkedPoint();
                 return true;
             }
             if (escape && event.key() != InputConstants.KEY_ESCAPE) {
