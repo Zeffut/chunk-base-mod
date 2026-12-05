@@ -8,12 +8,10 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.biome.Biome;
-import org.jspecify.annotations.Nullable;
 
 /**
  * GPU textures of the Seed Map tiles on screen. Render thread only. A texture lives while its tile is drawn: tiles
@@ -29,7 +27,7 @@ final class TileTextures implements AutoCloseable {
     private final Set<TileKey> usedThisFrame = new HashSet<>();
     private int uploadsThisFrame;
     private BiomePalette palette = BiomePalette.IN_GAME;
-    private @Nullable ResourceKey<Biome> highlighted;
+    private Set<ResourceKey<Biome>> highlighted = Set.of();
 
     void beginFrame() {
         usedThisFrame.clear();
@@ -37,15 +35,15 @@ final class TileTextures implements AutoCloseable {
     }
 
     /**
-     * The texture of a ready tile in {@code palette}, with {@code highlighted} standing out if not null, uploading it if
+     * The texture of a ready tile in {@code palette}, with the biomes of {@code highlighted} standing out, uploading it if
      * needed; null if this frame's upload budget is spent. A palette or highlight change drops every texture, so the
      * tiles are uploaded again in the new colours.
      */
-    DynamicTexture texture(BiomeTile tile, BiomePalette palette, @Nullable ResourceKey<Biome> highlighted) {
-        if (palette != this.palette || !Objects.equals(highlighted, this.highlighted)) {
+    DynamicTexture texture(BiomeTile tile, BiomePalette palette, Set<ResourceKey<Biome>> highlighted) {
+        if (palette != this.palette || !highlighted.equals(this.highlighted)) {
             close();
             this.palette = palette;
-            this.highlighted = highlighted;
+            this.highlighted = Set.copyOf(highlighted);
         }
         DynamicTexture texture = textures.get(tile.key());
         if (texture == null) {

@@ -930,7 +930,7 @@ public final class SeedMapScreen extends Screen {
         map.retainOnly(visible);
         textures.beginFrame();
         BiomePalette palette = settings().get().palette();
-        ResourceKey<Biome> highlighted = toolbar.highlighted().orElse(null);
+        Set<ResourceKey<Biome>> highlighted = toolbar.highlighted().map(Set::of).orElse(Set.of());
         for (TileKey key : visible) {
             // Whole GUI pixels, rounded the same way for neighbouring tiles, so tiles meet without seams.
             int x0 = (int) Math.round(camera.screenX(key.minBlockX(), width));

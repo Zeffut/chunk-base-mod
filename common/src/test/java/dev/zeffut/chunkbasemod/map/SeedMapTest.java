@@ -73,7 +73,7 @@ class SeedMapTest {
         int[] plain = tile.argb(BiomePalette.CLASSIC);
         ResourceKey<Biome> highlighted = tile.biomeAt(64, 64);
 
-        int[] argb = tile.argb(BiomePalette.CLASSIC, highlighted);
+        int[] argb = tile.argb(BiomePalette.CLASSIC, Set.of(highlighted));
 
         int kept = 0, dimmed = 0;
         for (int i = 0; i < argb.length; i++) {
@@ -88,7 +88,30 @@ class SeedMapTest {
         }
         assertTrue(kept > 0 && dimmed > 0, "the tile holds the biome and others: " + kept + " / " + dimmed);
         assertEquals(0xFF, argb[0] >>> 24, "still opaque");
-        assertArrayEquals(plain, tile.argb(BiomePalette.CLASSIC, null), "no highlight, the palette's colours");
+        assertArrayEquals(plain, tile.argb(BiomePalette.CLASSIC, Set.of()), "no highlight, the palette's colours");
+        assertEquals(tile, map.tile(key).orElseThrow(), "the same cached tile, not a new computation");
+    }
+
+    @Test
+    void highlightingSeveralBiomesKeepsEachOfTheirColoursAndDimsTheRest() {
+        SeedMap map = SeedMap.open(SEED, Level.OVERWORLD);
+        TileKey key = new TileKey(16, 5, -7);
+        BiomeTile tile = awaitTile(map, key);
+        int[] plain = tile.argb(BiomePalette.IN_GAME);
+        Set<ResourceKey<Biome>> inTile = new java.util.LinkedHashSet<>();
+        for (int i = 0; i < plain.length; i++) {
+            inTile.add(tile.biomeAt(i % TileKey.SIZE, i / TileKey.SIZE));
+        }
+        assertTrue(inTile.size() >= 3, "the tile holds at least three biomes: " + inTile);
+        Set<ResourceKey<Biome>> highlighted = inTile.stream().limit(2).collect(Collectors.toSet());
+
+        int[] argb = tile.argb(BiomePalette.IN_GAME, highlighted);
+
+        for (int i = 0; i < argb.length; i++) {
+            ResourceKey<Biome> biome = tile.biomeAt(i % TileKey.SIZE, i / TileKey.SIZE);
+            assertEquals(highlighted.contains(biome) ? plain[i] : BiomePalette.dim(plain[i]), argb[i], "pixel " + i + " (" + biome.identifier() + ")");
+        }
+        assertArrayEquals(plain, tile.argb(BiomePalette.IN_GAME, Set.of()), "an empty set highlights nothing");
         assertEquals(tile, map.tile(key).orElseThrow(), "the same cached tile, not a new computation");
     }
 
