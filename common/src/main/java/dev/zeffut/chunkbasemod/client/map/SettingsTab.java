@@ -16,6 +16,7 @@ import dev.zeffut.chunkbasemod.pin.WaypointExporter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -30,15 +31,18 @@ import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.controls.KeyBindsScreen;
-import net.minecraft.locale.Language;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 
 /**
  * The Settings tab of the Seed Map: every setting of the mod, in sections, made of vanilla widgets (so reachable
  * with Tab and Enter). Each change goes through the {@link SettingsStore}, which saves it at once and lets the game
  * apply it (the Crack collects by itself or not, the map is recoloured...). The panel scrolls with the mouse wheel when it is
- * taller than the screen.
+ * taller than the screen. Ticket 35 (review item F13): a "Done" button under the panel, never scrolled, goes back to the
+ * map; section titles are underlined, and the Layers are grouped under a heading per dimension; in a singleplayer
+ * world the seed cracker's setting is greyed out, with why (the World Seed is read from the save).
  *
  * <p>Extension point: {@link #rows()} lists the rows in display order. A later setting (hide Completed, a Map Mod
  * receiving Pins: done, one EXPORT row per registered {@link WaypointExporter}) is one more {@link Row}, usually from {@link #toggle} or {@link #choice}; a new {@link Layer}
@@ -55,17 +59,27 @@ final class SettingsTab {
         }
     }
 
-    /** What a row needs to build its widget. */
-    record Context(Minecraft minecraft, SettingsStore store, Screen screen, SeedEntry seedEntry) {
+    /** What a row needs to build its widget; {@code done} leaves the tab (the "Done" button). */
+    record Context(Minecraft minecraft, SettingsStore store, Screen screen, SeedEntry seedEntry, Runnable done) {
     }
 
     /**
      * One row: an optional label on the left (a text widget, read by the narrator), and its widget (the whole row width without a label, the right half
-     * with one). A {@code half} row takes half the width, so two of them share a line.
+     * with one). A {@code half} row takes half the width, so two of them share a line. A row with a {@code heading} and
+     * no widget is a heading inside its section (the dimension of the Layers under it).
      */
-    record Row(Section section, @Nullable Supplier<Component> label, Function<Context, AbstractWidget> widget, boolean half) {
+    record Row(Section section, @Nullable Supplier<Component> label, @Nullable Function<Context, AbstractWidget> widget, boolean half,
+               @Nullable Component heading) {
         Row(Section section, @Nullable Supplier<Component> label, Function<Context, AbstractWidget> widget) {
-            this(section, label, widget, false);
+            this(section, label, widget, false, null);
+        }
+
+        Row(Section section, @Nullable Supplier<Component> label, Function<Context, AbstractWidget> widget, boolean half) {
+            this(section, label, widget, half, null);
+        }
+
+        static Row heading(Section section, Component heading) {
+            return new Row(section, null, null, false, heading);
         }
     }
 
@@ -79,13 +93,25 @@ final class SettingsTab {
     private static final int PANEL = 0xD0101418;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int SECTION_TEXT = 0xFFE0C060;
+    private static final int SECTION_RULE = 0x80E0C060;
+    private static final int HEADING_TEXT = 0xFFB0B8C0;
+    private static final int HEADING_HEIGHT = 12;
+    /** Room under the panel for the "Done" button. */
+    static final int DONE_ROOM = 26;
+    private static final int DONE_WIDTH = 150;
 
     private final List<Placed> placed = new ArrayList<>();
     private int left, top, width, bottom, screenHeight;
+    /** The lowest y the rows are drawn at: above the "Done" button. */
+    private int viewBottom;
     private int scroll;
+    private @Nullable Button doneButton;
 
-    /** A widget (or a section title) at its unscrolled position. */
-    private record Placed(@Nullable AbstractWidget widget, int x, int y, @Nullable Section header) {
+    /** A widget, a section title or a heading, at its unscrolled position. */
+    private record Placed(@Nullable AbstractWidget widget, int x, int y, @Nullable Section header, @Nullable Component heading) {
+        Placed(@Nullable AbstractWidget widget, int x, int y, @Nullable Section header) {
+            this(widget, x, y, header, null);
+        }
     }
 
     /** The rows of the tab, in display order. */
@@ -100,7 +126,18 @@ final class SettingsTab {
                 ? "chunkbasemod.settings.seed.change" : "screen.chunkbasemod.seed_entry.use"), true));
             rows.add(new Row(Section.SEED, null, context -> context.seedEntry().forgetButton(status.worldSeed().isPresent())));
         }
-        rows.add(toggle(Section.SEED, Settings.CRACK_AUTO_COLLECT, "chunkbasemod.settings.crack_auto"));
+        if (SeedSession.current().isPresent() && SeedSession.isSingleplayer()) {
+            // The seed cracker is for servers: here it is greyed out, and says why.
+            rows.add(new Row(Section.SEED, null, context -> note(context, Component.translatable("chunkbasemod.settings.seed.singleplayer"))));
+            rows.add(new Row(Section.SEED, null, context -> {
+                AbstractWidget widget = toggle(Section.SEED, Settings.CRACK_AUTO_COLLECT, "chunkbasemod.settings.crack_auto").widget().apply(context);
+                widget.active = false;
+                widget.setTooltip(Tooltip.create(Component.translatable("chunkbasemod.settings.crack_auto.singleplayer")));
+                return widget;
+            }));
+        } else {
+            rows.add(toggle(Section.SEED, Settings.CRACK_AUTO_COLLECT, "chunkbasemod.settings.crack_auto"));
+        }
         rows.add(choice(Section.MAP, Settings.BIOME_PALETTE, List.of(BiomePalette.values()),
             palette -> Component.translatable("chunkbasemod.settings.palette." + palette.id()), "chunkbasemod.settings.palette"));
         rows.add(toggle(Section.MAP, Settings.HIDE_COMPLETED, "chunkbasemod.settings.hide_completed"));
@@ -116,10 +153,44 @@ final class SettingsTab {
         if (export != null) {
             export.registered().forEach(exporter -> rows.add(receivesPins(export, exporter)));
         }
-        for (Layer layer : Layer.values()) {
-            rows.add(layerDefault(layer));
+        // The Layers under a heading per dimension: those of every dimension (the biomes) first.
+        for (LayerGroup group : LayerGroup.values()) {
+            List<Layer> layers = java.util.Arrays.stream(Layer.values()).filter(group::contains).toList();
+            if (!layers.isEmpty()) {
+                rows.add(Row.heading(Section.LAYERS, group.title()));
+                layers.forEach(layer -> rows.add(layerDefault(layer)));
+            }
         }
         return rows;
+    }
+
+    /** The headings of the Layers section: the Layers of every dimension, then those of each dimension. */
+    enum LayerGroup {
+        ALL(null), OVERWORLD(Level.OVERWORLD), NETHER(Level.NETHER), END(Level.END);
+
+        private final @Nullable ResourceKey<Level> dimension;
+
+        LayerGroup(@Nullable ResourceKey<Level> dimension) {
+            this.dimension = dimension;
+        }
+
+        boolean contains(Layer layer) {
+            boolean everywhere = layer.isIn(Level.OVERWORLD) && layer.isIn(Level.NETHER) && layer.isIn(Level.END);
+            return dimension == null ? everywhere : !everywhere && layer.isIn(dimension);
+        }
+
+        Component title() {
+            return dimension == null ? Component.translatable("chunkbasemod.settings.layers.all")
+                : Component.translatable("chunkbasemod.dimension." + dimension.identifier().getPath());
+        }
+    }
+
+    /** A dim text over the whole row, on up to two lines. */
+    private static AbstractWidget note(Context context, Component text) {
+        MultiLineTextWidget widget = new MultiLineTextWidget(text.copy().withColor(HEADING_TEXT), context.minecraft().font);
+        widget.setMaxWidth(Math.min(MAX_WIDTH, context.screen().width - 20));
+        widget.setMaxRows(2);
+        return widget;
     }
 
     /**
@@ -157,12 +228,10 @@ final class SettingsTab {
         });
     }
 
-    /** A half-width on/off row: is {@code layer} shown when the Seed Map opens. */
+    /** A half-width on/off row: is {@code layer} shown when the Seed Map opens (under the heading of its dimension). */
     private static Row layerDefault(Layer layer) {
         Setting<Boolean> setting = Settings.shownByDefaultSetting(layer);
-        // A Layer named alike in two dimensions (ruined portals) gets a longer name here, where all dimensions are listed.
-        String settingsKey = "chunkbasemod.settings.layer." + layer.id();
-        Component name = Component.translatable(Language.getInstance().has(settingsKey) ? settingsKey : "chunkbasemod.layer." + layer.id());
+        Component name = Component.translatable("chunkbasemod.layer." + layer.id());
         return new Row(Section.LAYERS, null, context -> CycleButton.onOffBuilder(context.store().get().get(setting))
             .withTooltip(value -> Tooltip.create(Component.translatable("chunkbasemod.settings.layer.tooltip", name)))
             .create(name, (button, value) -> context.store().update(s -> s.with(setting, value))), true);
@@ -193,6 +262,13 @@ final class SettingsTab {
         this.left = (screenWidth - width) / 2;
         this.top = top;
         this.screenHeight = screenHeight;
+        this.viewBottom = screenHeight - DONE_ROOM;
+        Component done = Component.translatable("gui.done");
+        doneButton = Button.builder(done, pressed -> context.done().run())
+            .tooltip(Tooltip.create(Component.translatable("chunkbasemod.settings.done.tooltip")))
+            .bounds((screenWidth - Math.min(DONE_WIDTH, width)) / 2, screenHeight - DONE_ROOM + 3, Math.min(DONE_WIDTH, width), ROW_HEIGHT)
+            .build();
+        add.accept(doneButton);
         int y = top + 16;
         Section current = null;
         boolean rightColumnFree = false;
@@ -205,6 +281,16 @@ final class SettingsTab {
                 current = row.section();
                 y += SECTION_GAP;
                 placed.add(new Placed(null, left, y, current));
+                y += 2;
+            }
+            if (row.heading() != null) {
+                if (rightColumnFree) {
+                    y += HALF_ROW_HEIGHT + HALF_ROW_GAP;
+                    rightColumnFree = false;
+                }
+                y += HEADING_HEIGHT;
+                placed.add(new Placed(null, left, y, null, row.heading()));
+                continue;
             }
             if (row.label() != null) {
                 StringWidget label = new StringWidget(left, y + (ROW_HEIGHT - 9) / 2, width / 2 - 4, 9, row.label().get(), context.minecraft().font);
@@ -249,27 +335,67 @@ final class SettingsTab {
     }
 
     private void scrollBy(int delta) {
-        int maxScroll = Math.max(0, bottom + 4 - screenHeight);
+        int maxScroll = Math.max(0, bottom + 4 - viewBottom);
         scroll = Math.clamp(scroll + delta, 0, maxScroll);
         int visibleTop = top + 14;
         for (Placed row : placed) {
             if (row.widget() != null) {
                 int y = row.y() - scroll;
                 row.widget().setY(y);
-                row.widget().visible = y >= visibleTop && y + row.widget().getHeight() <= screenHeight;
+                row.widget().visible = y >= visibleTop && y + row.widget().getHeight() <= viewBottom;
             }
         }
     }
 
-    /** Draws the backing panel, the title and the section titles (the rows are widgets and draw themselves). */
+    /** True if the rows do not all fit above the "Done" button and the panel scrolls (tests and tooling). */
+    boolean scrolls() {
+        return bottom + 4 > viewBottom;
+    }
+
+    /** The "Done" button, once built (tests and tooling). */
+    Optional<Button> doneButton() {
+        return Optional.ofNullable(doneButton);
+    }
+
+    /** Every heading of the tab, section titles and dimension headings, in order, scrolled into view or not (tests and tooling). */
+    List<String> headings() {
+        List<String> headings = new ArrayList<>();
+        for (Placed row : placed) {
+            if (row.header() != null || row.heading() != null) {
+                headings.add(row.header() != null ? row.header().title().getString() : row.heading().getString());
+            }
+        }
+        return headings;
+    }
+
+    /**
+     * Draws the backing panel, the title, the section titles (underlined by a rule) and the headings inside a section
+     * (the rows are widgets and draw themselves).
+     */
     void extract(GuiGraphicsExtractor graphics, Font font) {
-        graphics.fill(left - 6, top, left + width + 6, Math.min(bottom + 2 - scroll, screenHeight), PANEL);
+        graphics.fill(left - 6, top, left + width + 6, Math.min(bottom + 2 - scroll, viewBottom), PANEL);
         graphics.centeredText(font, Component.translatable("chunkbasemod.settings.title"), left + width / 2, top + 5, TEXT);
         for (Placed row : placed) {
             int y = row.y() - scroll - 11;
-            if (row.header() != null && y >= top + 14 && y < screenHeight) {
-                graphics.text(font, row.header().title(), row.x(), y, SECTION_TEXT);
+            if (y < top + 14 || y + 9 > viewBottom) {
+                continue;
             }
+            if (row.header() != null) {
+                graphics.text(font, row.header().title(), row.x(), y, SECTION_TEXT);
+                graphics.fill(row.x(), y + 10, row.x() + width, y + 11, SECTION_RULE);
+            } else if (row.heading() != null) {
+                graphics.text(font, row.heading(), row.x() + 2, y + 1, HEADING_TEXT);
+            }
+        }
+        if (scrolls()) {
+            // Where the list goes on: a thin bar at the right of the panel.
+            int trackTop = top + 16, trackBottom = viewBottom - 2;
+            int contentHeight = bottom + 4 - (top + 16);
+            int thumbHeight = Math.max(8, (trackBottom - trackTop) * (viewBottom - trackTop) / Math.max(1, contentHeight));
+            int maxScroll = Math.max(1, bottom + 4 - viewBottom);
+            int thumbTop = trackTop + (trackBottom - trackTop - thumbHeight) * scroll / maxScroll;
+            graphics.fill(left + width + 3, trackTop, left + width + 5, trackBottom, 0x40FFFFFF);
+            graphics.fill(left + width + 3, thumbTop, left + width + 5, thumbTop + thumbHeight, 0xC0FFFFFF);
         }
     }
 }
