@@ -29,7 +29,7 @@ Chunk Base Mod est un mod client qui :
 4. As a multiplayer player, I want the mod to remember each server's seed, so that I only crack or type it once.
 5. As a player, I want a seed to be checked against the world before it is trusted, so that I'm never shown a wrong map presented as right.
 6. As a player on a server with anti-seedcrack protection, I want a clear "unconfirmed seed" warning, so that I know the map may be wrong.
-7. As a player, I want to see the current seed status (unknown, cracking, candidate, confirmed, and its source) in the map screen, so that I understand what the map is based on.
+7. As a player, I want to see the current seed status (unknown, cracking, candidate, confirmed, and its source) in the map screen, so that I understand what the map is based on (ticket 35: one line, the seed and its status in colour with the number of warnings; a click unfolds the details and the panel remembers it; a tool's result is written beside the tool, never under a panel).
 8. As a player, I want to forget or replace a server's stored seed, so that I can recover from a server reset (forgetting asks a second click, ticket 34).
 9. As a player, I want per-dimension handling (Overworld, Nether, End share the World Seed), so that the map works in every dimension once the seed is known.
 10. As a player who cares about privacy, I want no seed ever sent to any online service by this mod, so that server seeds stay private.
@@ -50,7 +50,7 @@ Chunk Base Mod est un mod client qui :
 16. As a player, I want biomes drawn with in-game-like colors and a hover tooltip naming the biome and its coordinates, so that I can read the map.
 17. As a player, I want to toggle each Layer (biomes, each Feature Kind, slime chunks, world spawn) from a sidebar, so that I only see what I care about.
 18. As a player, I want select-all / deselect-all for Feature Kinds, so that toggling is quick.
-19. As a player, I want icons for each Feature Kind at their predicted positions, so that I can spot structures at a glance.
+19. As a player, I want icons for each Feature Kind at their predicted positions, so that I can spot structures at a glance (ticket 35: zoomed out, a kind is drawn over the whole view or not at all, the rarest kinds first, never in a disc around the centre).
 20. As a player, I want Overworld structures: village, pillager outpost, desert pyramid, jungle temple, swamp hut, igloo, shipwreck, ocean ruin, buried treasure, ocean monument, woodland mansion, ruined portal, mineshaft, ancient city, trail ruins, trial chamber, stronghold, so that the map covers what I hunt.
 21. As a player, I want Nether Features (fortress, bastion remnant, ruined portal) and End Features (end city, end gateway when computable), so that the other dimensions are useful.
 22. As a player, I want slime chunks and the world spawn shown, so that I can plan farms.
@@ -65,7 +65,7 @@ Chunk Base Mod est un mod client qui :
 29. As a player, I want the map to stay smooth while it computes (progressive tile loading), so that the game doesn't freeze.
 30. As a player, I want a measure-distance tool between two points, so that I can plan trips.
 31. As a player, I want the map to work only for the dimension I'm in by default but let me switch dimension, so that I can plan Nether travel.
-32. As a player, I want Nether↔Overworld coordinate conversion shown for a point, so that I can plan portals.
+32. As a player, I want Nether↔Overworld coordinate conversion shown for a point, so that I can plan portals (ticket 35: the marked point is cleared by Esc, a click on it or its × in the status panel).
 
 ### Pins & Waypoints
 
@@ -81,7 +81,7 @@ Chunk Base Mod est un mod client qui :
 
 ### Settings
 
-42. As a player, I want every setting (automatic collection of the Crack, default Layers, colors palette, Map Mods receiving Pins, hide Completed…) inside the Seed Map interface itself, so that one key gives me everything; Mod Menu, if installed, only opens that same interface.
+42. As a player, I want every setting (automatic collection of the Crack, default Layers, colors palette, Map Mods receiving Pins, hide Completed…) inside the Seed Map interface itself, so that one key gives me everything; Mod Menu, if installed, only opens that same interface (ticket 35: titled sections, Layers grouped by dimension, a Done button back to the map, the cracker's settings greyed in singleplayer; the current tab is highlighted, not greyed).
 43. As a player, I want settings stored in a plain config file, so that I can edit them without a GUI library.
 
 ## Implementation Decisions

@@ -41,16 +41,31 @@ On the seed map (the help also shows by itself the first time the map opens; **?
 | --- | --- |
 | Drag, arrow keys, your movement keys (`W` `A` `S` `D` by default) | Move the map |
 | Mouse wheel, `+` and `-` | Zoom in and out |
-| Click | Mark a point: its coordinates, and where a Nether portal there leads; on a structure, select it (its name, place and distance in the status panel) |
+| Click | Mark a point: its coordinates, and where a Nether portal there leads; on a structure, select it (its name, place and distance in the status panel). A click on the marked point, or on its **×** in the status panel, clears it |
 | Right-click | A menu: add a pin here, copy the coordinates, centre the map here; on a structure, pin it or mark it completed; on a pin, edit (name, colour) or delete it |
 | Shift + right-click on a structure | Mark it completed (or not) |
 | Shift + click | Highlight the biome under the mouse (or stop) |
 | **Me** button (bottom right), `C` | Centre the map on you, in your dimension |
 | **?** button, `H` | Show or hide the controls help |
 | Ctrl + Z | Undo the pin just added or deleted (while its message shows at the bottom of the map) |
-| Esc, the seed map key | Close the open menu or tool, then the map |
+| Click on the seed line (top left) | Show or hide the status details (remembered) |
+| Esc | Close the open menu or tool, clear the marked point, then close the map |
+| The seed map key | Close the open menu or tool, then the map |
 
 The keys act while no text field has the focus. A scale bar (a round number of blocks) sits left of the **Me** button.
+
+The status panel at the top left holds one line: the seed and where it stands (coloured: confirmed, unconfirmed, rejected),
+with the number of warnings, if any (such as a world not made with the default generation); the marked point or the
+selected structure goes under it. A click on that line shows the details too (the full status, the structures being
+computed, a closed tool's result), and the panel remembers it. The result of the open tool (Nearest, Biome, Measure) is
+written just above its buttons, never under a panel.
+
+Zoomed out, each kind of structure is drawn over the whole view or not at all: the rarest kinds stay longest, and the
+Layers sidebar marks the kinds left out as hidden at this zoom. The tab and the dimension shown are underlined in yellow.
+
+The **Settings** tab groups its settings under titles (world seed and cracker, map, layers by dimension, map mods, keys and
+chat); **Done** at the bottom goes back to the map. In a singleplayer world the seed is known, so the cracker's
+settings are greyed out.
 
 ## Commands
 
@@ -79,7 +94,7 @@ The buttons at the bottom left of the seed map:
 - **Pins**: the pins of the world, newest first, each with its colour, its coordinates and its distance from you; type in a name to rename it, click its colour to change it, "Show" centres the map on it, "×" deletes it ("Undo" in the message at the bottom, or Ctrl + Z, puts it back).
 - **Measure**: click two points for the distance between them.
 
-Esc empties a list's filter, then closes the open tool, then the map. The checked biomes and structures are kept per dimension until the game closes.
+Esc empties a list's filter, then closes the open tool, then clears the marked point, then closes the map. The checked biomes and structures are kept per dimension until the game closes.
 
 ## Map mods
 
