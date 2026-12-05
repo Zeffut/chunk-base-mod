@@ -110,6 +110,7 @@ final class SettingsTab {
                     button -> VersionedScreens.set(context.minecraft(), new KeyBindsScreen(context.screen(), context.minecraft().options)))
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.settings.key.change.tooltip")))
                 .build()));
+        rows.add(toggle(Section.CONTROLS, Settings.JOIN_MESSAGE, "chunkbasemod.settings.join_message"));
         // One row per registered Waypoint exporter (tickets 11 and 12); no section without any.
         WaypointExport export = SeedSession.waypointExport();
         if (export != null) {

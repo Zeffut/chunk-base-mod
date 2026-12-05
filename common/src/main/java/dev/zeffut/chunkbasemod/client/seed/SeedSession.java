@@ -67,6 +67,8 @@ public final class SeedSession {
     private static boolean scanning;
     /** The status last told to the player in chat, to announce only real changes. */
     private static SeedStatus announced = SeedStatus.UNKNOWN;
+    /** The line telling how to open the Seed Map, once per world and game session (ticket 32). */
+    private static final JoinMessages JOIN_MESSAGES = new JoinMessages();
 
     private SeedSession() {
     }
@@ -83,6 +85,7 @@ public final class SeedSession {
 
     /** Called when the player leaves a world (the loader's disconnect event). */
     public static void disconnect() {
+        JOIN_MESSAGES.left();
         current = null;
         pins = null;
         completed = null;
@@ -268,6 +271,7 @@ public final class SeedSession {
         if (singleplayer.isEmpty()) {
             openCrack(resolution);
         }
+        JOIN_MESSAGES.joined(world.kind() + ":" + world.id());
         Constants.LOG.info("Chunk Base Mod: resolving the World Seed of {} {}", world.kind(), world.id());
     }
 
@@ -287,6 +291,10 @@ public final class SeedSession {
     public static void tick(Minecraft minecraft) {
         CrackSession session = crack;
         SeedResolution resolution = current;
+        if (resolution != null && minecraft.player != null) {
+            JOIN_MESSAGES.tick(settings.get().joinMessage(), isSingleplayer(), resolution.status().state(), resolution.settled())
+                .ifPresent(kind -> minecraft.player.sendSystemMessage(JoinMessageText.of(kind)));
+        }
         if (session != null && resolution != null) {
             // Off as soon as Confirmed; on again only once verified otherwise (a proposal alone makes it pending).
             if (resolution.status().state() == SeedState.CONFIRMED) {

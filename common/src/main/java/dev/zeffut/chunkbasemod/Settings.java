@@ -43,6 +43,18 @@ public final class Settings {
         "Colours of the biome Layer: in_game or classic", BiomePalette::byId, BiomePalette::id);
     public static final Setting<Boolean> HIDE_COMPLETED = Setting.bool("map.hide_completed", false,
         "Hide the Features marked Completed on the Seed Map, and skip them in nearest searches (true or false); shown dimmed otherwise");
+    /**
+     * Whether a line in chat tells, on joining a world, how to open the Seed Map (and, on a server whose World Seed is
+     * unknown, how to get it), once per world and game session (ticket 32). On by default.
+     */
+    public static final Setting<Boolean> JOIN_MESSAGE = Setting.bool("chat.join_message", true,
+        "On joining a world, tell in chat once per game session how to open the Seed Map (true or false)");
+    /**
+     * Whether the controls help of the Seed Map was already shown by itself, at the first opening of the map (ticket
+     * 32): it is not shown by itself again, the "?" button and the H key still show it.
+     */
+    public static final Setting<Boolean> CONTROLS_HELP_SEEN = Setting.bool("map.controls_help_seen", false,
+        "Whether the controls help of the Seed Map was already shown by itself at its first opening (true or false)");
     private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
     private static final String EXPORT_PREFIX = "export.";
     /**
@@ -176,6 +188,24 @@ public final class Settings {
         return with(HIDE_COMPLETED, hide);
     }
 
+    /** Whether joining a world tells in chat how to open the Seed Map (on by default). */
+    public boolean joinMessage() {
+        return get(JOIN_MESSAGE);
+    }
+
+    public Settings withJoinMessage(boolean shown) {
+        return with(JOIN_MESSAGE, shown);
+    }
+
+    /** Whether the controls help of the Seed Map was already shown by itself. */
+    public boolean controlsHelpSeen() {
+        return get(CONTROLS_HELP_SEEN);
+    }
+
+    public Settings withControlsHelpSeen(boolean seen) {
+        return with(CONTROLS_HELP_SEEN, seen);
+    }
+
     /**
      * The setting {@code export.<exporterId>.enabled}: whether the Map Mod of that Waypoint exporter receives new Pins
      * (on by default). Made on demand, since exporters are registered at run time (only for the Map Mods installed);
@@ -214,6 +244,8 @@ public final class Settings {
         known.add(CRACK_AUTO_COLLECT);
         known.add(BIOME_PALETTE);
         known.add(HIDE_COMPLETED);
+        known.add(JOIN_MESSAGE);
+        known.add(CONTROLS_HELP_SEEN);
         known.addAll(LAYER_DEFAULTS.values());
         return List.copyOf(known);
     }

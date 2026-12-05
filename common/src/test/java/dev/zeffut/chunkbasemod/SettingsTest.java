@@ -206,4 +206,27 @@ class SettingsTest {
         assertTrue(Files.readString(file).contains("map.hide_completed=true"));
         assertTrue(Settings.load(file).hideCompleted());
     }
+
+    @Test
+    void theJoinMessageIsOnByDefault_andThePlayerCanTurnItOffInThePlainFile() throws IOException {
+        Path file = dir.resolve("chunkbasemod.properties");
+        assertTrue(Settings.load(file).joinMessage());
+        assertTrue(Files.readString(file).contains("chat.join_message=true"));
+
+        Settings.load(file).withJoinMessage(false).save(file);
+
+        assertTrue(Files.readString(file).contains("chat.join_message=false"));
+        assertFalse(Settings.load(file).joinMessage());
+    }
+
+    @Test
+    void theControlsHelpIsNotSeenYetInANewFile_andOnceSeenItStaysSeen() throws IOException {
+        Path file = dir.resolve("chunkbasemod.properties");
+        assertFalse(Settings.load(file).controlsHelpSeen());
+        assertTrue(Files.readString(file).contains("map.controls_help_seen=false"));
+
+        Settings.load(file).withControlsHelpSeen(true).save(file);
+
+        assertTrue(Settings.load(file).controlsHelpSeen());
+    }
 }
