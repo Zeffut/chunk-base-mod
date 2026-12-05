@@ -41,8 +41,12 @@ Chunk Base Mod est un mod client qui :
 ### Seed Map
 
 13. As a player, I want exactly one key for the whole mod, opening the Seed Map interface, with a default that almost no mod or player uses (the key left of `1`: `²` on AZERTY, `` ` `` on QWERTY), so that it never clashes with my other mods.
+13b. As a new player, I want a line in chat on joining a world that names the Seed Map key (and, on a server whose seed is unknown, how to get it), once per world and game session and that I can turn off, so that I discover the mod without reading its page (ticket 32).
+13c. As a new player, I want the map's gestures and keys listed in a help shown by itself the first time I open the map, and again with a "?" button or the H key, so that I learn them without hovering every widget (ticket 32).
 14. As a player, I want the map to center on my position and show my heading, so that I can orient myself.
+14b. As a player who moved the map away, I want a "Me" button (and the C key) that centres it back on me, in my dimension, so that I never get lost (ticket 32).
 15. As a player, I want to pan by dragging and zoom with the wheel, so that I can explore far areas.
+15b. As a player, I want to pan with the arrow keys or my movement keys and zoom with + and -, and a scale bar of a round number of blocks, so that I can use the map from the keyboard and judge distances (ticket 32).
 16. As a player, I want biomes drawn with in-game-like colors and a hover tooltip naming the biome and its coordinates, so that I can read the map.
 17. As a player, I want to toggle each Layer (biomes, each Feature Kind, slime chunks, world spawn) from a sidebar, so that I only see what I care about.
 18. As a player, I want select-all / deselect-all for Feature Kinds, so that toggling is quick.
@@ -118,7 +122,7 @@ Chunk Base Mod est un mod client qui :
   - panneau de statut de la seed ;
   - liste des Pins ;
   - **une seule keybind** pour tout le mod (défaut : `InputConstants.KEY_GRAVE`, la touche à gauche du 1). Les réglages sont un panneau ou un onglet **dans** la Seed Map, fait maison, sans YACL ni Cloth Config. La keybind elle-même se change dans les contrôles vanilla, et le panneau Réglages y renvoie.
-- **Commandes client** : `/chunkbasemod seed <seed>`, `/chunkbasemod seed forget`, `/chunkbasemod status` (alias court `/cbm`, ticket 24).
+- **Commandes client** : `/chunkbasemod` ou `/chunkbasemod help` (liste des commandes, cliquables, ticket 32), `/chunkbasemod map`, `/chunkbasemod seed set <seed>` (`seed <nombre>` reste accepté mais n'est plus affiché), `/chunkbasemod seed forget`, `/chunkbasemod status` (alias court `/cbm`, ticket 24). Chaque réponse commence par « [Chunk Base Mod] ».
 - **Observations en v1** :
   - la Hashed Seed ;
   - les biomes échantillonnés autour du joueur, à partir des chunks chargés côté client ;

@@ -30,11 +30,35 @@ are in `versions/<minecraft>.properties`.
 - `./gradlew -Pmc=26.2 build` (or `-Pmc=26.1.2`): the Fabric jar of that version and its tests, in `fabric/build/mc/<minecraft>/libs/`.
 - `./gradlew buildAllVersions`: every version in turn (`assembleAllVersions` for the jars alone), all jars copied to `build/allVersions/`.
 
+## Controls
+
+On joining a world, a line in the chat names the seed map key (once per world and game session; on a server whose
+seed is unknown it also says how to get it). The "Join message in chat" setting turns it off.
+
+On the seed map (the help also shows by itself the first time the map opens; **?** at the top or **H** shows it again):
+
+| Control | Does |
+| --- | --- |
+| Drag, arrow keys, your movement keys (`W` `A` `S` `D` by default) | Move the map |
+| Mouse wheel, `+` and `-` | Zoom in and out |
+| Click | Mark a point: its coordinates, and where a Nether portal there leads |
+| Right-click | Add a pin (on a structure: named after it) |
+| Shift + right-click on a structure | Mark it completed (or not) |
+| Shift + click | Highlight the biome under the mouse (or stop) |
+| **Me** button (bottom right), `C` | Centre the map on you, in your dimension |
+| **?** button, `H` | Show or hide the controls help |
+| Esc, the seed map key | Close the open tool, then the map |
+
+The keys act while no text field has the focus. A scale bar (a round number of blocks) sits left of the **Me** button.
+
 ## Commands
 
 Client-side commands, never sent to the server. `/cbm` is a short alias of `/chunkbasemod`, with the same subcommands.
+Every answer starts with `[Chunk Base Mod]`.
 
-- `/chunkbasemod seed <number>` sets the world seed; `/chunkbasemod seed set <seed>` takes a number or a text (as when creating a world). On a server the seed is checked before it is trusted. `/chunkbasemod seed forget` forgets it.
+- `/chunkbasemod` alone, or `/chunkbasemod help`, lists the commands; a click on one types it in the chat.
+- `/chunkbasemod map` opens the seed map.
+- `/chunkbasemod seed set <seed>` sets the world seed: a number or a text (as when creating a world). On a server the seed is checked before it is trusted. `/chunkbasemod seed forget` forgets it.
 - `/chunkbasemod status` tells where the world seed stands.
 - `/chunkbasemod crack ...` drives the built-in seed cracker (multiplayer). It is **off by default**: nothing is recorded or computed until you start it, from the seed map ("Start the seed cracker", then "Crack the seed") or with these commands:
   - `start` records the structures you meet (kept per server across reconnects); `stop` stops recording and any computation, keeping what was recorded. `resume` and `pause` are aliases of `start` and `stop`.
