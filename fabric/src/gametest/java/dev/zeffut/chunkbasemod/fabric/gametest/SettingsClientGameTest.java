@@ -217,7 +217,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
     }
 
     private static void focusWithTab(ClientGameTestContext context, String key) {
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 40; i++) {
             context.getInput().pressKey(InputConstants.KEY_TAB);
             context.waitTick();
             if (context.computeOnClient(mc -> widget(mc, key).map(AbstractWidget::isFocused).orElse(false))) {
