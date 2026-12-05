@@ -729,7 +729,8 @@ public final class SeedMapScreen extends Screen {
             for (ResourceKey<Level> target : DIMENSIONS) {
                 Component name = dimensionName(target);
                 Button button = Button.builder(name, pressed -> showDimension(target))
-                    .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.dimension.tooltip", name)))
+                    .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.dimension.tooltip."
+                        + target.identifier().getPath())))
                     .bounds(x, height - DIMENSION_BUTTON_HEIGHT - 2, font.width(name) + 12, DIMENSION_BUTTON_HEIGHT)
                     .build();
                 // The dimension shown is pressed in, like the current tab.
@@ -821,6 +822,9 @@ public final class SeedMapScreen extends Screen {
         if (map == null) {
             if (mapTab) {
                 drawNoSeed(graphics);
+                if (crackPanelBuilt) {
+                    crackPanel.tooltip(graphics, font, mouseX, mouseY);
+                }
             }
         } else if (map.hasFailed()) {
             graphics.centeredText(font, Component.translatable("screen.chunkbasemod.failed"), width / 2, height / 2 - 4, TEXT);

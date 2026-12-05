@@ -6,6 +6,7 @@ import dev.zeffut.chunkbasemod.crack.CrackStatus;
 import dev.zeffut.chunkbasemod.client.seed.CrackStatusText;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import dev.zeffut.chunkbasemod.client.seed.SeedStatusText;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
@@ -20,11 +21,11 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The seed cracker on the "World Seed unknown" (or rejected) page of the Seed Map, in multiplayer (ticket 25). Off by
- * default: a line says what it does and "Start the seed cracker" starts the collection. While it collects, a live
- * checklist of each path's requirements (lifting structures and bits, filters apart, Hashed Seed; End pillars and bits
- * of any structures), what to do next, "Stop", and "Crack the seed", greyed out with the reason until a path is
- * ready. While it computes, a progress bar (part of the search done, time elapsed and left) and "Cancel". Both buttons
- * do what {@code /chunkbasemod crack start|stop|compute|cancel} do.
+ * default: a line says what it does and "Start the seed cracker" starts the collection. While it collects: the
+ * structures found, then each method side by side (ticket 33: its percentage and bar, what is left to find or see, its
+ * technical numbers in a tooltip on the method), what to do next, "Stop", and "Crack the seed", greyed out with the
+ * reason until a method is ready. While it computes, a progress bar (part of the search done, time elapsed and left)
+ * and "Cancel". Both buttons do what {@code /chunkbasemod crack start|stop|compute|cancel} do.
  *
  * <p>Drawn by {@link #render}, which also places the buttons under the text; the same call with {@code draw} false only
  * measures, so that the page can centre its whole block.
@@ -36,16 +37,26 @@ final class CrackPanel {
     private static final int GAP = 4;
     private static final int BAR_HEIGHT = 6;
     private static final int BAR_WIDTH = 220;
+    /** The bar under a method's title. */
+    private static final int ROUTE_BAR_HEIGHT = 3;
     private static final int COLUMN_GAP = 16;
     private static final int TEXT_DIM = 0xFFB0B8C0;
     private static final int BAR_BACK = 0xFF303840;
     private static final int BAR_FILL = 0xFF60C060;
+    /** A method not ready yet: its bar in the colour of the cracker collecting. */
+    private static final int BAR_FILL_PARTIAL = 0xFFD09030;
 
     private @Nullable Button startStop;
     private @Nullable Button computeCancel;
     /** The answer to the last button pressed, until another one is pressed. */
     private @Nullable Component feedback;
     private String tooltipShown = "";
+    /** Where each method was last drawn, for its details tooltip. */
+    private final List<RouteArea> routeAreas = new ArrayList<>();
+
+    /** A method and the rectangle it was drawn in. */
+    private record RouteArea(int x0, int y0, int x1, int y1, CrackStatusText.Route route) {
+    }
 
     /** Whether the panel is shown: on a server, where the world has a Crack. */
     static boolean available() {
@@ -112,12 +123,16 @@ final class CrackPanel {
         CrackStatus status = session.get().status();
         boolean started = status.collecting() || status.computing();
         boolean anything = status.progress().observations() > 0 || status.progress().pillarsSeen();
+        if (draw) {
+            routeAreas.clear();
+        }
         y = centred(graphics, font, List.of(CrackStatusText.title(status)), y, width, draw);
         if (!started && !anything) {
             y = centred(graphics, font, List.of(new CrackStatusText.Line(Component.translatable("screen.chunkbasemod.crack.off"),
                 TEXT_DIM)), y, width, draw);
         } else {
-            y = columns(graphics, font, CrackStatusText.requirements(status), y + 2, width, draw);
+            y = centred(graphics, font, List.of(CrackStatusText.found(status)), y + 1, width, draw);
+            y = routes(graphics, font, CrackStatusText.routes(status), y + 2, width, draw);
             if (!status.computing()) {
                 // While it computes, the progress bar below says what is going on.
                 y = centred(graphics, font, List.of(CrackStatusText.hint(status)), y + 2, width, draw);
@@ -194,33 +209,62 @@ final class CrackPanel {
         return centred(graphics, font, lines, y, width, draw);
     }
 
-    /** The checklist in two columns (lifting path, End pillars path) when the screen is wide enough, else in one. */
-    private static int columns(GuiGraphicsExtractor graphics, Font font, List<CrackStatusText.Line> lines, int y, int width, boolean draw) {
-        int liftingLines = 4;
-        int columnWidth = Math.min(220, (width - 20 - COLUMN_GAP) / 2);
-        if (columnWidth < 150) {
-            return centred(graphics, font, lines, y, width, draw);
+    /** The details of the method under the mouse, as a tooltip (the bits, seed hash, pillar seed...), if any. */
+    void tooltip(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
+        for (RouteArea area : routeAreas) {
+            if (mouseX >= area.x0() && mouseX < area.x1() && mouseY >= area.y0() && mouseY < area.y1()) {
+                List<Component> lines = new ArrayList<>();
+                lines.add(Component.translatable("chunkbasemod.crack.details.title", area.route().title().text()));
+                lines.addAll(area.route().details());
+                graphics.setComponentTooltipForNextFrame(font, lines, mouseX, mouseY);
+                return;
+            }
         }
-        int left = (width - 2 * columnWidth - COLUMN_GAP) / 2;
-        int leftBottom = column(graphics, font, lines.subList(0, liftingLines), left, y, columnWidth, draw);
-        int rightBottom = column(graphics, font, lines.subList(liftingLines, lines.size()), left + columnWidth + COLUMN_GAP, y,
-            columnWidth, draw);
-        return Math.max(leftBottom, rightBottom);
     }
 
-    private static int column(GuiGraphicsExtractor graphics, Font font, List<CrackStatusText.Line> lines, int x, int y, int width,
-                              boolean draw) {
-        boolean first = true;
-        for (CrackStatusText.Line line : lines) {
-            // The path's title, then its items, indented.
-            int indent = first ? 0 : 6;
-            for (FormattedCharSequence part : font.split(line.text(), width - indent)) {
+    /** The methods in two columns (structures, End pillars) when the screen is wide enough, else one under the other. */
+    private int routes(GuiGraphicsExtractor graphics, Font font, List<CrackStatusText.Route> routes, int y, int width, boolean draw) {
+        int columnWidth = Math.min(220, (width - 20 - COLUMN_GAP) / 2);
+        if (columnWidth < 150) {
+            int stackedWidth = Math.min(300, width - 20);
+            for (CrackStatusText.Route route : routes) {
+                y = route(graphics, font, route, (width - stackedWidth) / 2, y, stackedWidth, draw) + 2;
+            }
+            return y;
+        }
+        int left = (width - 2 * columnWidth - COLUMN_GAP) / 2;
+        int bottom = y;
+        for (int i = 0; i < routes.size(); i++) {
+            bottom = Math.max(bottom, route(graphics, font, routes.get(i), left + i * (columnWidth + COLUMN_GAP), y, columnWidth, draw));
+        }
+        return bottom;
+    }
+
+    /** One method: its title, its bar, then what is left to do; returns the y below it. */
+    private int route(GuiGraphicsExtractor graphics, Font font, CrackStatusText.Route route, int x, int y, int width, boolean draw) {
+        int top = y;
+        for (FormattedCharSequence part : font.split(route.title().text(), width)) {
+            if (draw) {
+                graphics.text(font, part, x, y, route.title().colour());
+            }
+            y += LINE;
+        }
+        if (draw) {
+            graphics.fill(x, y, x + width, y + ROUTE_BAR_HEIGHT, BAR_BACK);
+            graphics.fill(x, y, x + (int) Math.round(width * route.fraction()), y + ROUTE_BAR_HEIGHT,
+                route.ready() ? BAR_FILL : BAR_FILL_PARTIAL);
+        }
+        y += ROUTE_BAR_HEIGHT + 3;
+        for (CrackStatusText.Line item : route.items()) {
+            for (FormattedCharSequence part : font.split(item.text(), width)) {
                 if (draw) {
-                    graphics.text(font, part, x + indent, y, line.colour());
+                    graphics.text(font, part, x, y, item.colour());
                 }
                 y += LINE;
             }
-            first = false;
+        }
+        if (draw) {
+            routeAreas.add(new RouteArea(x, top, x + width, y, route));
         }
         return y;
     }

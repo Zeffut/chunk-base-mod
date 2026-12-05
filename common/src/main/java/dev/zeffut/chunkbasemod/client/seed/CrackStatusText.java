@@ -6,19 +6,22 @@ import dev.zeffut.chunkbasemod.crack.CrackSession;
 import dev.zeffut.chunkbasemod.crack.CrackState;
 import dev.zeffut.chunkbasemod.crack.CrackStatus;
 import dev.zeffut.chunkbasemod.crack.StructureObservation;
+import dev.zeffut.chunkbasemod.map.ObservedFeatures;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 
 /**
  * How the Crack reads to the player, shared by the Seed Map (its Crack panel and status panel) and
- * {@code /chunkbasemod crack status}: its state, the requirements of each path (ticket 25), the progress of a
- * computation and what to do next.
+ * {@code /chunkbasemod crack status}: its state, the structures found, where each method stands (ticket 25, in the
+ * player's words since ticket 33: a percentage and what is left to find, the bits and seed hash only in the details),
+ * the progress of a computation and what to do next. Structures are named as on the map (one name per language).
  */
 public final class CrackStatusText {
 
@@ -32,17 +35,32 @@ public final class CrackStatusText {
     public record Line(Component text, int colour) {
     }
 
-    /** Everything, for the chat and the status panel: the title, the requirements, the search and the hint. */
+    /**
+     * Everything, for the chat: the title, the structures found, each method (its details shown when the mouse is on
+     * its title), the search and the hint.
+     */
     public static List<Line> lines(CrackStatus status) {
         List<Line> lines = new ArrayList<>();
         lines.add(title(status));
-        lines.addAll(requirements(status));
+        lines.add(found(status));
+        for (Route route : routes(status)) {
+            lines.add(new Line(route.title().text().copy().withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(details(route)))),
+                route.title().colour()));
+            route.items().forEach(item -> lines.add(new Line(Component.literal("  ").append(item.text()), item.colour())));
+        }
         lines.addAll(computation(status));
         lines.add(hint(status));
         return lines;
     }
 
-    /** While computing: the Structure Seeds left and the search running, if any. */
+    /** A method's details as one text: its title, then its numbers, greyed (a tooltip). */
+    public static Component details(Route route) {
+        MutableComponent text = Component.translatable("chunkbasemod.crack.details.title", route.title().text());
+        route.details().forEach(line -> text.append("\n").append(line.copy().withStyle(ChatFormatting.GRAY)));
+        return text;
+    }
+
+    /** While computing: the possible seeds left and the search running, if any. */
     public static List<Line> computation(CrackStatus status) {
         List<Line> lines = new ArrayList<>();
         CrackProgress progress = status.progress();
@@ -66,34 +84,89 @@ public final class CrackStatusText {
     }
 
     /**
-     * The requirements of each path, as a checklist: the lifting path (lifting structures and their bits, the filters
-     * apart, the Hashed Seed) and the End pillars path (the pillars, the bits of any structures).
+     * A method of the Crack as the player reads it (ticket 33): its title with a percentage, or "ready", what is still
+     * to do in plain words, and the technical numbers apart, for the details.
+     *
+     * @param title    "Structures method: 72%", or "ready ✔", in the method's colour
+     * @param fraction how far the method is, from 0 to 1 (1 only once ready)
+     * @param ready    the method has what it needs: the Crack can compute
+     * @param items    what is still to find or see, or what is done
+     * @param details  the numbers behind it (bits, seed hash, pillar seed...), for the players who want them
      */
-    public static List<Line> requirements(CrackStatus status) {
+    public record Route(Line title, double fraction, boolean ready, List<Line> items, List<Component> details) {
+    }
+
+    /**
+     * The two methods: the structures method (the lifting structures' bits, then the seed hash or the biomes) and the
+     * End pillars method, half the pillars and half the bits of structures of any kind.
+     */
+    public static List<Route> routes(CrackStatus status) {
+        return List.of(structuresRoute(status), pillarsRoute(status));
+    }
+
+    private static Route structuresRoute(CrackStatus status) {
         CrackRequirements requirements = status.requirements();
-        List<Line> lines = new ArrayList<>();
-        lines.add(new Line(Component.translatable("chunkbasemod.crack.lifting", bits(requirements.liftingBits()),
-            CrackProgress.LIFTING_BITS_NEEDED, mark(requirements.liftingReady())), pathColour(requirements.liftingReady())));
-        Map<StructureObservation.Kind, Integer> lifting = only(status.perKind(), true);
-        Component structures = lifting.isEmpty() ? Component.translatable("chunkbasemod.crack.lifting.none") : list(lifting);
-        lines.add(new Line(requirements.liftingReady()
-            ? Component.translatable("chunkbasemod.crack.lifting.structures", structures)
-            : Component.translatable("chunkbasemod.crack.lifting.to_go", structures, requirements.liftingStructuresToGo()),
-            SeedStatusText.NEUTRAL_COLOUR));
-        Map<StructureObservation.Kind, Integer> filters = only(status.perKind(), false);
-        lines.add(new Line(filters.isEmpty() ? Component.translatable("chunkbasemod.crack.filters.none")
-            : Component.translatable("chunkbasemod.crack.filters", list(filters), bits(requirements.filterBits())),
-            SeedStatusText.NEUTRAL_COLOUR));
-        lines.add(new Line(Component.translatable(requirements.hashedSeed() ? "chunkbasemod.crack.hashed_seed.received"
-            : "chunkbasemod.crack.hashed_seed.missing"), SeedStatusText.NEUTRAL_COLOUR));
-        lines.add(new Line(Component.translatable("chunkbasemod.crack.pillars_path", mark(requirements.pillarsReady())),
-            pathColour(requirements.pillarsReady())));
-        lines.add(new Line(pillars(status.progress()), SeedStatusText.NEUTRAL_COLOUR));
-        lines.add(new Line(requirements.anyBits() >= CrackProgress.PILLAR_BITS_NEEDED
-            ? Component.translatable("chunkbasemod.crack.any_bits", bits(requirements.anyBits()), CrackProgress.PILLAR_BITS_NEEDED)
-            : Component.translatable("chunkbasemod.crack.any_bits.to_go", bits(requirements.anyBits()), CrackProgress.PILLAR_BITS_NEEDED,
-                requirements.pillarStructuresToGo()), SeedStatusText.NEUTRAL_COLOUR));
-        return lines;
+        boolean ready = requirements.liftingReady();
+        double fraction = ready ? 1 : Math.min(0.999, requirements.liftingBits() / CrackProgress.LIFTING_BITS_NEEDED);
+        List<Line> items = new ArrayList<>();
+        if (!ready) {
+            MutableComponent among = Component.empty();
+            boolean first = true;
+            for (StructureObservation.Kind kind : StructureObservation.Kind.values()) {
+                if (kind.lifting()) {
+                    if (!first) {
+                        among.append(", ");
+                    }
+                    first = false;
+                    among.append(Component.translatable("chunkbasemod.layer." + ObservedFeatures.featureKind(kind).id()));
+                }
+            }
+            items.add(new Line(Wording.counted("chunkbasemod.crack.route.structures.to_find", requirements.liftingStructuresToGo(), among),
+                SeedStatusText.NEUTRAL_COLOUR));
+        }
+        if (!requirements.hashedSeed()) {
+            items.add(new Line(Component.translatable("chunkbasemod.crack.route.structures.no_hash"), SeedStatusText.NEUTRAL_COLOUR));
+        }
+        List<Component> details = new ArrayList<>();
+        details.add(Component.translatable("chunkbasemod.crack.details.lifting", bits(requirements.liftingBits()),
+            CrackProgress.LIFTING_BITS_NEEDED));
+        details.add(Component.translatable("chunkbasemod.crack.details.filters", bits(requirements.filterBits())));
+        details.add(Component.translatable(requirements.hashedSeed() ? "chunkbasemod.crack.details.hash.received"
+            : "chunkbasemod.crack.details.hash.missing"));
+        if (status.progress().structureSeedCandidates() > 0) {
+            details.add(Component.translatable("chunkbasemod.crack.details.candidates", status.progress().structureSeedCandidates()));
+        }
+        return new Route(routeTitle("chunkbasemod.crack.route.structures", ready, fraction), fraction, ready, items, details);
+    }
+
+    private static Route pillarsRoute(CrackStatus status) {
+        CrackRequirements requirements = status.requirements();
+        boolean ready = requirements.pillarsReady();
+        double structures = Math.min(1, requirements.anyBits() / CrackProgress.PILLAR_BITS_NEEDED);
+        double fraction = ready ? 1 : Math.min(0.999, (requirements.pillarsFit() ? 0.5 : 0) + 0.5 * structures);
+        List<Line> items = new ArrayList<>();
+        String pillars = !requirements.pillarsSeen() ? "chunkbasemod.crack.route.pillars.missing"
+            : requirements.pillarsFit() ? "chunkbasemod.crack.route.pillars.seen" : "chunkbasemod.crack.route.pillars.misread";
+        items.add(new Line(Component.translatable(pillars), requirements.pillarsSeen() && !requirements.pillarsFit()
+            ? SeedStatusText.REJECTED_COLOUR : SeedStatusText.NEUTRAL_COLOUR));
+        items.add(new Line(structures >= 1 ? Component.translatable("chunkbasemod.crack.route.pillars.structures_enough")
+            : Wording.counted("chunkbasemod.crack.route.pillars.to_find", requirements.pillarStructuresToGo()), SeedStatusText.NEUTRAL_COLOUR));
+        List<Component> details = new ArrayList<>();
+        details.add(pillarDetails(status.progress()));
+        details.add(Component.translatable("chunkbasemod.crack.details.any_bits", bits(requirements.anyBits()),
+            CrackProgress.PILLAR_BITS_NEEDED));
+        return new Route(routeTitle("chunkbasemod.crack.route.pillars", ready, fraction), fraction, ready, items, details);
+    }
+
+    private static Line routeTitle(String key, boolean ready, double fraction) {
+        return new Line(Component.translatable(key, ready ? Component.translatable("chunkbasemod.crack.route.ready")
+            : Wording.percentText(fraction)), pathColour(ready));
+    }
+
+    /** "Found: Desert pyramid ×2, Igloo", the structures recorded under the map's names, or none yet. */
+    public static Line found(CrackStatus status) {
+        return new Line(status.perKind().isEmpty() ? Component.translatable("chunkbasemod.crack.found.none")
+            : Component.translatable("chunkbasemod.crack.found", list(status.perKind())), SeedStatusText.NEUTRAL_COLOUR);
     }
 
     /** What to do next, in its colour. */
@@ -103,7 +176,7 @@ public final class CrackStatusText {
                 : status.hint() == CrackStatus.Hint.READY ? READY_COLOUR : SeedStatusText.WARNING_COLOUR);
     }
 
-    /** Why the Crack cannot compute now: no path has its requirements, or the World Seed is known or being checked. */
+    /** Why the Crack cannot compute now: no method has what it needs, or the world seed is known or being checked. */
     public static Component computeRefusal(CrackSession.Compute result, CrackStatus status) {
         return result == CrackSession.Compute.SEED_KNOWN ? Component.translatable("chunkbasemod.crack.compute.refused.seed_known")
             : Component.translatable("chunkbasemod.crack.compute.refused.need_more_data",
@@ -122,7 +195,7 @@ public final class CrackStatusText {
 
     /** "Searching: 42% · 0:31 elapsed · about 0:43 left". */
     public static Component search(CrackProgress.Search search) {
-        String percent = String.format(Locale.ROOT, "%.0f%%", 100 * search.fraction());
+        Component percent = Wording.percentText(search.fraction());
         return search.eta()
             .map(eta -> Component.translatable("chunkbasemod.crack.search", percent, time(search.elapsed()), time(eta)))
             .orElseGet(() -> Component.translatable("chunkbasemod.crack.search.starting", percent, time(search.elapsed())));
@@ -135,24 +208,7 @@ public final class CrackStatusText {
             : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
-    /** "Structures: 2 desert pyramids, 1 shipwreck" (or none yet). */
-    public static Component structures(Map<StructureObservation.Kind, Integer> perKind) {
-        if (perKind.isEmpty()) {
-            return Component.translatable("chunkbasemod.crack.structures.none");
-        }
-        return Component.translatable("chunkbasemod.crack.structures", list(perKind));
-    }
-
-    private static Map<StructureObservation.Kind, Integer> only(Map<StructureObservation.Kind, Integer> perKind, boolean lifting) {
-        Map<StructureObservation.Kind, Integer> kept = new EnumMap<>(StructureObservation.Kind.class);
-        perKind.forEach((kind, count) -> {
-            if (kind.lifting() == lifting) {
-                kept.put(kind, count);
-            }
-        });
-        return kept;
-    }
-
+    /** "Desert pyramid ×2, Igloo": the map's name of each kind, and how many when more than one. */
     private static Component list(Map<StructureObservation.Kind, Integer> perKind) {
         MutableComponent list = Component.empty();
         boolean first = true;
@@ -161,32 +217,26 @@ public final class CrackStatusText {
                 list.append(", ");
             }
             first = false;
-            list.append(Component.translatable("chunkbasemod.crack.kind." + entry.getKey().name().toLowerCase(Locale.ROOT), entry.getValue()));
+            Component name = Component.translatable("chunkbasemod.feature." + ObservedFeatures.featureKind(entry.getKey()).id());
+            list.append(entry.getValue() == 1 ? name : Component.translatable("chunkbasemod.crack.found.count", name, entry.getValue()));
         }
         return list;
     }
 
-    /** "Pillars: seen (pillar seed 1234)", not seen yet, or misread. */
-    public static Component pillars(CrackProgress progress) {
+    /** "End pillars: pillar seed 1234", not seen, or misread (the details). */
+    private static Component pillarDetails(CrackProgress progress) {
         if (!progress.pillarsSeen()) {
-            return Component.translatable("chunkbasemod.crack.pillars.none");
+            return Component.translatable("chunkbasemod.crack.details.pillars.none");
         }
         if (progress.pillarSeeds().isEmpty()) {
-            return Component.translatable("chunkbasemod.crack.pillars.wrong");
+            return Component.translatable("chunkbasemod.crack.details.pillars.wrong");
         }
-        return Component.translatable("chunkbasemod.crack.pillars", pillarSeeds(progress));
-    }
-
-    private static String pillarSeeds(CrackProgress progress) {
-        return String.join(", ", progress.pillarSeeds().stream().map(String::valueOf).toList());
+        return Component.translatable("chunkbasemod.crack.details.pillars",
+            String.join(", ", progress.pillarSeeds().stream().map(String::valueOf).toList()));
     }
 
     private static String bits(double bits) {
         return String.format(Locale.ROOT, "%.1f", bits);
-    }
-
-    private static Component mark(boolean ready) {
-        return Component.translatable(ready ? "chunkbasemod.crack.path.ready" : "chunkbasemod.crack.path.not_ready");
     }
 
     private static int pathColour(boolean ready) {
@@ -197,9 +247,8 @@ public final class CrackStatusText {
     public static Component milestone(CrackSession.Milestone milestone, CrackStatus status) {
         String key = "chunkbasemod.crack.milestone." + milestone.name().toLowerCase(Locale.ROOT);
         return switch (milestone) {
-            case FIRST_STRUCTURE -> Component.translatable(key, structures(status.perKind()));
-            case ENOUGH_BITS -> Component.translatable(key, status.progress().observations());
-            case PILLARS -> Component.translatable(key, pillarSeeds(status.progress()));
+            case FIRST_STRUCTURE -> Component.translatable(key, list(status.perKind()));
+            case ENOUGH_BITS -> Wording.counted(key, status.progress().observations());
             default -> Component.translatable(key);
         };
     }
