@@ -113,7 +113,7 @@ class CrackStatusTextTest {
             CrackStatusText.found(COLLECTING).text().getString());
 
         assertEquals("Structures method: ready ✔", CrackStatusText.routes(READY).get(0).title().text().getString());
-        assertEquals("Found: Desert pyramid ×3, Jungle temple ×3, Swamp hut ×3, Igloo ×3, Trial chambers ×2",
+        assertEquals("Found: 3 Desert pyramids, 3 Jungle temples, 3 Swamp huts, 3 Igloos, 2 Trial chambers",
             CrackStatusText.found(READY).text().getString());
     }
 

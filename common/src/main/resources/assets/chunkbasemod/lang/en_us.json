@@ -47,7 +47,7 @@
   "chunkbasemod.percent": "%s%%",
   "chunkbasemod.crack.found": "Found: %s",
   "chunkbasemod.crack.found.none": "Found: no structure yet",
-  "chunkbasemod.crack.found.count": "%s ×%s",
+  "chunkbasemod.crack.found.count": "%s %s",
   "chunkbasemod.crack.route.structures": "Structures method: %s",
   "chunkbasemod.crack.route.pillars": "End pillars method: %s",
   "chunkbasemod.crack.route.ready": "ready ✔",

@@ -130,7 +130,9 @@ public final class CrackStatusText {
         List<Component> details = new ArrayList<>();
         details.add(Component.translatable("chunkbasemod.crack.details.lifting", bits(requirements.liftingBits()),
             CrackProgress.LIFTING_BITS_NEEDED));
-        details.add(Component.translatable("chunkbasemod.crack.details.filters", bits(requirements.filterBits())));
+        if (requirements.filterStructures() > 0) {
+            details.add(Component.translatable("chunkbasemod.crack.details.filters", bits(requirements.filterBits())));
+        }
         details.add(Component.translatable(requirements.hashedSeed() ? "chunkbasemod.crack.details.hash.received"
             : "chunkbasemod.crack.details.hash.missing"));
         if (status.progress().structureSeedCandidates() > 0) {
@@ -163,7 +165,7 @@ public final class CrackStatusText {
             : Wording.percentText(fraction)), pathColour(ready));
     }
 
-    /** "Found: Desert pyramid ×2, Igloo", the structures recorded under the map's names, or none yet. */
+    /** "Found: 2 Desert pyramids, Igloo", the structures recorded under the map's names, or none yet. */
     public static Line found(CrackStatus status) {
         return new Line(status.perKind().isEmpty() ? Component.translatable("chunkbasemod.crack.found.none")
             : Component.translatable("chunkbasemod.crack.found", list(status.perKind())), SeedStatusText.NEUTRAL_COLOUR);
@@ -208,7 +210,7 @@ public final class CrackStatusText {
             : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
-    /** "Desert pyramid ×2, Igloo": the map's name of each kind, and how many when more than one. */
+    /** "2 Desert pyramids, Igloo": the map's name of each kind, with how many in its plural name when more than one. */
     private static Component list(Map<StructureObservation.Kind, Integer> perKind) {
         MutableComponent list = Component.empty();
         boolean first = true;
@@ -217,8 +219,9 @@ public final class CrackStatusText {
                 list.append(", ");
             }
             first = false;
-            Component name = Component.translatable("chunkbasemod.feature." + ObservedFeatures.featureKind(entry.getKey()).id());
-            list.append(entry.getValue() == 1 ? name : Component.translatable("chunkbasemod.crack.found.count", name, entry.getValue()));
+            String id = ObservedFeatures.featureKind(entry.getKey()).id();
+            list.append(entry.getValue() == 1 ? Component.translatable("chunkbasemod.feature." + id)
+                : Component.translatable("chunkbasemod.crack.found.count", entry.getValue(), Component.translatable("chunkbasemod.layer." + id)));
         }
         return list;
     }
