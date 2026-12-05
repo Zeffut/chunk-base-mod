@@ -96,7 +96,9 @@ public final class ClientSmokeTest {
                 check(SeedSession.pins().isPresent(), "Pins opened on join");
                 check(ClientCommandHandler.runCommand("chunkbasemod status"), "/chunkbasemod is a client command");
                 check(ClientCommandHandler.runCommand("cbm status"), "/cbm is a client command");
-                minecraft.gui.setScreen(SeedMapScreen.open(minecraft));
+                check(ClientCommandHandler.runCommand("cbm help"), "/cbm help lists the commands");
+                // /cbm map opens the Seed Map at the next tick (ticket 32).
+                check(ClientCommandHandler.runCommand("cbm map"), "/cbm map is a client command");
                 next(Step.SEED_MAP);
             }
             case SEED_MAP -> {

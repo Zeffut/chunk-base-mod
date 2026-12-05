@@ -21,6 +21,7 @@
             "dev.zeffut.chunkbasemod.fabric.gametest.EndPillarsFinderGameTest"
         ],
         "fabric-client-gametest": [
+            "dev.zeffut.chunkbasemod.fabric.gametest.OnboardingClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.SeedMapScreenClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.ZoomedOutSeedMapClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.StrongholdsSpawnSlimeClientGameTest",

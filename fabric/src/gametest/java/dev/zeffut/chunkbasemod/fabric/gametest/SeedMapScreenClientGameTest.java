@@ -43,6 +43,8 @@ public class SeedMapScreenClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        // The controls help shown at the first opening of the map would lie where this test drags (ticket 32).
+        context.runOnClient(mc -> SeedSession.settings().update(s -> s.withControlsHelpSeen(true)));
         try (TestSingleplayerContext world = context.worldBuilder().create()) {
             context.waitTicks(20);
             Set<Integer> biomeColours = context.computeOnClient(mc -> mc.level.registryAccess().lookupOrThrow(Registries.BIOME)

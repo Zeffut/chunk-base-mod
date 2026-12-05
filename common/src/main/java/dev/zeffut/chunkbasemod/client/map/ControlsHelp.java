@@ -59,10 +59,11 @@ final class ControlsHelp {
     }
 
     /**
-     * Draws the panel centred in the map area from {@code left} to {@code right} and {@code top} to {@code bottom},
-     * the actions wrapped when the area is narrow.
+     * Draws the panel centred in the map area from {@code left} to {@code right} and {@code top} to {@code bottom}
+     * (above the controls at the bottom left), the actions wrapped when the area is narrow; down to {@code lowest} over
+     * those controls when it is too low for the panel.
      */
-    void extract(GuiGraphicsExtractor graphics, Font font, List<Row> rows, int left, int top, int right, int bottom) {
+    void extract(GuiGraphicsExtractor graphics, Font font, List<Row> rows, int left, int top, int right, int bottom, int lowest) {
         Component title = Component.translatable("chunkbasemod.help.controls.title");
         Component hint = Component.translatable("chunkbasemod.help.controls.hint");
         int gestureWidth = rows.stream().mapToInt(row -> font.width(row.gesture())).max().orElse(0);
@@ -79,7 +80,7 @@ final class ControlsHelp {
         }
         int height = 2 * PADDING + LINE + 4 + lines * LINE + 4 + LINE;
         int x = left + Math.max(0, (right - left - width) / 2);
-        int y = top + Math.max(0, (bottom - top - height) / 2);
+        int y = top + Math.max(0, ((height <= bottom - top ? bottom : lowest) - top - height) / 2);
         bounds = new int[] {x, y, width, height};
         graphics.fill(x, y, x + width, y + height, PANEL);
         graphics.outline(x, y, width, height, BORDER);

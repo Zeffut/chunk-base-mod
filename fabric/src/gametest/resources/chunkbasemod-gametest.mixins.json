@@ -7,7 +7,8 @@
         "HiddenTestWindowMixin",
         "HiddenTestWindowShowMixin",
         "IntegratedServerHaltMixin",
-        "SpoofedHashedSeedMixin"
+        "SpoofedHashedSeedMixin",
+        "ChatLogMixin"
     ],
     "injectors": {
         "defaultRequire": 1

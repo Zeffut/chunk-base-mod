@@ -860,7 +860,7 @@ public final class SeedMapScreen extends Screen {
             sidebar.extractScrollbar(graphics);
         }
         if (mapTab && map != null && helpShown) {
-            controlsHelp.extract(graphics, font, controlsHelpRows(), 0, 26, sidebarLeft(), bottomControlsTop());
+            controlsHelp.extract(graphics, font, controlsHelpRows(), 0, 26, sidebarLeft(), bottomControlsTop(), height - 2);
         } else {
             controlsHelp.hidden();
         }
