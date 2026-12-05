@@ -54,13 +54,15 @@ import org.jspecify.annotations.Nullable;
  *   checked Feature of any of them from the player (or from the map centre when the player is in another dimension),
  *   searched in the background; the map centres on it, which pulses, and the status panel gives its distance, or that
  *   there is none within {@link #NEAREST_RADIUS}. Once found, a button marks it Completed or unmarks it (the keyboard's
- *   way to the Shift + right-click on the map). While Completed Features are hidden, searches skip them.</li>
+ *   way to the Shift + right-click on the map), and "Pin it" opens the dialog of a new Pin on it (ticket 34, review item
+ *   F10). While Completed Features are hidden, searches skip them.</li>
  *   <li><b>Biome</b>: biomes of the dimension checked in a {@link SearchablePicker}: they keep their colour while the
  *   others are dimmed (the tiles are recoloured, not sampled again); stays on when the panel closes. Shift + click on
  *   the map adds or removes the biome under the mouse, panel open or not. "Find nearest" searches the nearest block in
  *   a checked biome ({@link NearestBiome}), centres the map there and marks it; "Next" gives the next patch further
- *   away; "Pin it" makes a Pin there.</li>
- *   <li><b>Pins</b>: the {@link PinsPanel}, to rename, delete or show the Pins (made by right-clicking the map).</li>
+ *   away; "Pin it" opens the dialog of a new Pin there, named after its biome.</li>
+ *   <li><b>Pins</b>: the {@link PinsPanel}, to rename, recolour, delete or show the Pins (made from the right-click menu of
+ *   the map).</li>
  *   <li><b>Measure</b>: while open, a click on the map sets the start then the end of a measurement instead of marking
  *   a point; a line and its length in blocks are drawn. Esc clears it, a second Esc leaves the tool.</li>
  * </ul>
@@ -130,8 +132,20 @@ final class MapToolbar {
         /** The biome palette of the map (the pickers' swatches). */
         BiomePalette palette();
 
-        /** Makes a Pin named {@code name} at block ({@code x}, {@code z}) of the dimension shown, and tells it in chat. */
-        void createPin(Component name, int x, int z);
+        /**
+         * Opens the dialog of a new Pin named {@code name} at block ({@code x}, {@code z}) of the dimension shown, on
+         * {@code feature} if any.
+         */
+        void newPin(Component name, int x, int z, Optional<Pin.FeatureRef> feature);
+
+        /** Opens the edit dialog of {@code pin}. */
+        void editPin(Pin pin);
+
+        /** Deletes {@code pin}, with an undo. */
+        void deletePin(Pin pin);
+
+        /** The player's position {x, z} if in {@code dimension}. */
+        Optional<double[]> player(ResourceKey<Level> dimension);
 
         /** Gives the keyboard focus to {@code widget}. */
         void focus(GuiEventListener widget);
@@ -230,6 +244,21 @@ final class MapToolbar {
             }
 
             @Override
+            public void edit(Pin pin) {
+                host.editPin(pin);
+            }
+
+            @Override
+            public void delete(Pin pin) {
+                host.deletePin(pin);
+            }
+
+            @Override
+            public Optional<double[]> player(ResourceKey<Level> dimension) {
+                return host.player(dimension);
+            }
+
+            @Override
             public void relayout() {
                 host.relayout();
             }
@@ -276,7 +305,7 @@ final class MapToolbar {
             case GO_TO -> goToPanel(font, panelY, add);
             case NEAREST -> top = nearestPanel(font, panelY, maxRight, screenHeight, add);
             case BIOME -> top = biomePanel(font, panelY, maxRight, screenHeight, add);
-            case PINS -> top = pinsPanel.init(font, panelY, add);
+            case PINS -> top = pinsPanel.init(font, panelY, maxRight, add);
             case MEASURE -> add.accept(Button.builder(Component.translatable("chunkbasemod.tool.measure.clear"), pressed -> measure.clear())
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.measure.clear.tooltip")))
                 .bounds(GAP, panelY, font.width(Component.translatable("chunkbasemod.tool.measure.clear")) + 12, ROW_HEIGHT).build());
@@ -375,9 +404,18 @@ final class MapToolbar {
             Feature feature = found.get();
             String key = host.isCompleted(feature) ? "chunkbasemod.tool.nearest.unmark" : "chunkbasemod.tool.nearest.mark";
             Component label = Component.translatable(key);
+            int x = GAP + findWidth + GAP;
             add.accept(Button.builder(label, pressed -> host.toggleCompleted(feature))
                 .tooltip(Tooltip.create(Component.translatable(key + ".tooltip")))
-                .bounds(GAP + findWidth + GAP, y, font.width(label) + 12, ROW_HEIGHT).build());
+                .bounds(x, y, font.width(label) + 12, ROW_HEIGHT).build());
+            x += font.width(label) + 12 + GAP;
+            Component pin = Component.translatable("chunkbasemod.tool.nearest.pin");
+            Button pinIt = Button.builder(pin, pressed -> host.newPin(kindName(feature.kind()), feature.blockX(), feature.blockZ(),
+                    Optional.of(new Pin.FeatureRef(feature.kind().id(), feature.blockX(), feature.blockZ()))))
+                .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.nearest.pin.tooltip")))
+                .bounds(x, y, font.width(pin) + 12, ROW_HEIGHT).build();
+            pinIt.active = host.pins().isPresent();
+            add.accept(pinIt);
         }
         return picker(kindPicker, kinds.size(), font, y, maxRight, screenHeight, add);
     }
@@ -575,10 +613,10 @@ final class MapToolbar {
         return picker != null && picker.mouseScrolled(x, y, scrollY);
     }
 
-    /** True if ({@code x}, {@code y}) is over the open picker's panel. */
+    /** True if ({@code x}, {@code y}) is over the open picker's panel or the Pins panel. */
     boolean overPanel(double x, double y) {
         SearchablePicker<?> picker = openPicker();
-        return picker != null && picker.contains(x, y);
+        return picker != null && picker.contains(x, y) || overPinsPanel(x, y);
     }
 
     boolean searching() {
@@ -668,10 +706,10 @@ final class MapToolbar {
         refreshButtons();
     }
 
-    /** Makes a Pin of the biome block found, named after its biome ("Pin it"). */
+    /** Opens the dialog of a new Pin on the biome block found, named after its biome ("Pin it"). */
     void pinBiomeResult() {
         if (biomeResult != null) {
-            biomeResult.found().spot().ifPresent(spot -> host.createPin(biomeName(spot.biome()), spot.blockX(), spot.blockZ()));
+            biomeResult.found().spot().ifPresent(spot -> host.newPin(biomeName(spot.biome()), spot.blockX(), spot.blockZ(), Optional.empty()));
         }
     }
 
@@ -838,7 +876,7 @@ final class MapToolbar {
     void extract(GuiGraphicsExtractor graphics, Font font, int width, int height, int mouseX, int mouseY) {
         MapCamera camera = host.camera();
         if (open == Tool.PINS) {
-            pinsPanel.extract(graphics);
+            pinsPanel.extract(graphics, font);
         }
         if (nearest != null) {
             nearest.nearest().feature().ifPresent(feature -> drawFound(graphics, camera, feature, width, height));
@@ -854,6 +892,29 @@ final class MapToolbar {
             int blockX = (int) Math.floor(camera.blockX(mouseX, width)), blockZ = (int) Math.floor(camera.blockZ(mouseY, height));
             measure.preview(blockX, blockZ).ifPresent(m -> drawMeasurement(graphics, font, camera, m, width, height));
         }
+    }
+
+    /** Draws what goes over the tools' widgets: the Pins panel's colours. */
+    void extractOverWidgets(GuiGraphicsExtractor graphics) {
+        if (open == Tool.PINS) {
+            pinsPanel.extractSwatches(graphics);
+        }
+    }
+
+    /** The Pins panel's backing, {x, y, width, height}, while it is open (tests and tooling). */
+    int @Nullable [] pinsPanelBacking() {
+        return open == Tool.PINS ? pinsPanel.backing() : null;
+    }
+
+    /** The Pins panel's empty message as wrapped, while it is open (tests and tooling). */
+    List<String> pinsPanelEmptyMessage() {
+        return open == Tool.PINS ? pinsPanel.emptyMessage() : List.of();
+    }
+
+    /** True if ({@code x}, {@code y}) is over the Pins panel's backing (no map tooltip or panning there). */
+    private boolean overPinsPanel(double x, double y) {
+        int[] box = pinsPanelBacking();
+        return box != null && x >= box[0] && x < box[0] + box[2] && y >= box[1] && y < box[1] + box[3];
     }
 
     private static void drawFound(GuiGraphicsExtractor graphics, MapCamera camera, Feature feature, int width, int height) {

@@ -9,6 +9,7 @@ import dev.zeffut.chunkbasemod.client.seed.CrackStatusText;
 import dev.zeffut.chunkbasemod.client.seed.ManualSeed;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import dev.zeffut.chunkbasemod.client.seed.SeedStatusText;
+import dev.zeffut.chunkbasemod.client.seed.Wording;
 import dev.zeffut.chunkbasemod.map.BiomePalette;
 import dev.zeffut.chunkbasemod.map.BiomeTile;
 import dev.zeffut.chunkbasemod.map.CompletedFeatures;
@@ -19,6 +20,7 @@ import dev.zeffut.chunkbasemod.map.SeedMap;
 import dev.zeffut.chunkbasemod.map.TileKey;
 import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.Pins;
+import dev.zeffut.chunkbasemod.pin.WaypointExport;
 import dev.zeffut.chunkbasemod.seed.SeedState;
 import dev.zeffut.chunkbasemod.seed.SeedStatus;
 import dev.zeffut.chunkbasemod.world.Feature;
@@ -35,6 +37,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -84,10 +87,14 @@ import org.jspecify.annotations.Nullable;
  * open, a click sets an end of the measurement instead of marking a point. Shift + click on the map adds the biome under
  * the mouse to the highlighted biomes, or removes it, whatever tool is open. Esc empties a picker's filter, clears the
  * measurement, then closes the open tool, then the screen.
- * A right-click on the map makes a Pin: of the Feature (or world spawn) under the mouse, named after its kind, or of
- * the block, named after its coordinates; it is told in chat with coordinates to copy. Pins are drawn as coloured
- * markers (hover for their name and place) and managed in the Pins tool of the {@link MapToolbar} (rename, delete,
- * show); a right-click on a Pin opens that panel.
+ * A right-click on the map opens a {@link ContextMenu} (ticket 34, review item F8) for what is under the mouse: on a
+ * Pin, edit it (name and colour) or delete it; on a Feature (or the world spawn), pin it, mark it Completed or not; and
+ * everywhere, add a Pin there, copy the coordinates (the game's clipboard) or centre the map there. A new Pin is named
+ * and coloured in the {@link PinEditor} first (Enter confirms, Esc cancels), then told in chat with coordinates to copy
+ * and in the {@link MapToast}, with where it was exported (F21) and an Undo; deleting a Pin offers Undo too (Ctrl + Z
+ * while the toast shows). Pins are drawn as coloured markers (hover for their name and place) and managed in the Pins
+ * tool of the {@link MapToolbar} (rename, recolour, delete, show). A click on a Feature's icon selects it: framed, its
+ * name, coordinates and distance in the status panel.
  * Shift + right-click on a Feature's icon marks it Completed (visited or looted), or unmarks it; the Nearest panel has
  * the same toggle, reachable with the keyboard, for the Feature it found. Completed Features are drawn dimmed with a
  * green tick, or left off the map (and out of Nearest searches) when the setting says to hide them; the mark is kept in
@@ -297,8 +304,25 @@ public final class SeedMapScreen extends Screen {
         }
 
         @Override
-        public void createPin(Component name, int x, int z) {
-            SeedMapScreen.this.createPin(name, x, z, Optional.empty());
+        public void newPin(Component name, int x, int z, Optional<Pin.FeatureRef> feature) {
+            openNewPin(name, x, z, feature);
+        }
+
+        @Override
+        public void editPin(Pin pin) {
+            openPinEditor(pin);
+        }
+
+        @Override
+        public void deletePin(Pin pin) {
+            deleteWithUndo(pin);
+        }
+
+        @Override
+        public Optional<double[]> player(ResourceKey<Level> dimension) {
+            LocalPlayer player = minecraft.player;
+            return player != null && dimension.equals(player.level().dimension())
+                ? Optional.of(new double[] {player.getX(), player.getZ()}) : Optional.empty();
         }
 
         @Override
@@ -309,25 +333,38 @@ public final class SeedMapScreen extends Screen {
     });
 
     /**
-     * An icon drawn last frame, with its screen position, for hovering; {@code target} is what a right-click on it pins
-     * (a Feature, the world spawn), none for a Pin.
+     * An icon drawn last frame, with its screen position, for hovering; {@code target} is what the right-click menu pins
+     * (a Feature, the world spawn), none for a Pin, which is {@code pin}.
      */
-    private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, @Nullable PinTarget target, @Nullable Feature feature) {
-        DrawnIcon(int x, int y, Supplier<List<Component>> tooltip) {
-            this(x, y, tooltip, null, null);
+    private record DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, @Nullable PinTarget target, @Nullable Feature feature,
+                             @Nullable Pin pin) {
+        DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, Pin pin) {
+            this(x, y, tooltip, null, null, pin);
         }
 
         DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, PinTarget target) {
-            this(x, y, tooltip, target, null);
+            this(x, y, tooltip, target, null, null);
+        }
+
+        DrawnIcon(int x, int y, Supplier<List<Component>> tooltip, PinTarget target, Feature feature) {
+            this(x, y, tooltip, target, feature, null);
         }
     }
 
-    /** What a right-click on an icon makes a Pin of: its name and the Feature it is. */
+    /** What the right-click menu makes a Pin of: its name and the Feature it is. */
     private record PinTarget(Component name, Pin.FeatureRef feature) {
     }
 
     /** The controls help, drawn over the map while {@link #helpShown}. */
     private final ControlsHelp controlsHelp = new ControlsHelp();
+    /** The right-click menu (ticket 34). */
+    private final ContextMenu menu = new ContextMenu();
+    /** The toast at the bottom of the map: Pin added or deleted (with Undo), coordinates copied. */
+    private final MapToast toast = new MapToast();
+    /** The dialog naming a new Pin or editing one, while open: the screen then builds only its widgets. */
+    private @Nullable PinEditor pinEditor;
+    /** The Feature selected by a click on its icon, if any. */
+    private @Nullable Feature selected;
     private boolean helpShown;
     /** The "?" and "Me" buttons, while the map is shown. */
     private @Nullable Button helpButton, meButton;
@@ -466,6 +503,8 @@ public final class SeedMapScreen extends Screen {
             .map(link -> new int[] {link.blockX(), link.blockZ()})
             .orElse(null);
         dimension = target;
+        selected = null;
+        menu.close();
         toolbar.dimensionChanged();
         featureView = null;
         slimeChunkView = null;
@@ -601,6 +640,76 @@ public final class SeedMapScreen extends Screen {
         return List.copyOf(drawnCompleted);
     }
 
+    /** The ids of the right-click menu's entries, if it is open (tests and tooling). */
+    public List<String> menuEntries() {
+        return menu.entries().stream().map(ContextMenu.Entry::id).toList();
+    }
+
+    /** The texts of the right-click menu's entries, if it is open (tests and tooling). */
+    public List<String> menuLabels() {
+        return menu.entries().stream().map(entry -> entry.label().getString()).toList();
+    }
+
+    /** The screen rectangle {x, y, width, height} of the menu's entry {@code id}, if shown (tests and tooling). */
+    public int @Nullable [] menuEntryBounds(String id) {
+        return menu.entryBounds(id);
+    }
+
+    /** The right-click menu as drawn, {x, y, width, height}, or null when closed (tests and tooling). */
+    public int @Nullable [] menuBounds() {
+        return menu.bounds();
+    }
+
+    /** True while the dialog naming or editing a Pin is open (tests and tooling). */
+    public boolean pinEditorOpen() {
+        return pinEditor != null;
+    }
+
+    /** The Pin dialog's bounds {x, y, width, height}, while open (tests and tooling). */
+    public int @Nullable [] pinEditorBounds() {
+        return pinEditor == null ? null : pinEditor.bounds();
+    }
+
+    /** The Pin dialog's name field, while open (tests and tooling). */
+    public Optional<EditBox> pinEditorField() {
+        return pinEditor == null ? Optional.empty() : pinEditor.field();
+    }
+
+    /** The Pin dialog's colour swatches, in the order of {@link Pin#COLOURS}, while open (tests and tooling). */
+    public List<Button> pinEditorSwatches() {
+        return pinEditor == null ? List.of() : pinEditor.swatches();
+    }
+
+    /** The colour chosen in the Pin dialog, while open (tests and tooling). */
+    public OptionalInt pinEditorColour() {
+        return pinEditor == null ? OptionalInt.empty() : OptionalInt.of(pinEditor.colour());
+    }
+
+    /** True while the Forget button of the Settings tab waits for its second click (tests and tooling). */
+    public boolean forgetAsksConfirmation() {
+        return seedEntry.forgetAsksConfirmation();
+    }
+
+    /** The toast's text, while it shows (tests and tooling). */
+    public Optional<String> toastText() {
+        return toast.text();
+    }
+
+    /** The toast's action button as last drawn, {x, y, width, height}, if any (tests and tooling). */
+    public int @Nullable [] toastActionBounds() {
+        return toast.actionBounds();
+    }
+
+    /** The Pins panel's backing, {x, y, width, height}, while it is open (tests and tooling). */
+    public int @Nullable [] pinsPanelBacking() {
+        return toolbar.pinsPanelBacking();
+    }
+
+    /** The Pins panel's empty message as wrapped, while it is open (tests and tooling). */
+    public List<String> pinsPanelEmptyMessage() {
+        return toolbar.pinsPanelEmptyMessage();
+    }
+
     /** Opens the Pins panel, or closes the open tool with false (tests and tooling). */
     public void showPinsPanel(boolean shown) {
         toolbar.open(shown ? MapToolbar.Tool.PINS : null);
@@ -629,6 +738,7 @@ public final class SeedMapScreen extends Screen {
     @Override
     public void tick() {
         toolbar.tick();
+        seedEntry.tick();
         // The language changed: the Layer names have new widths.
         if (tab == Tab.MAP && map != null && sidebar.needsLayout()) {
             rebuildWidgets();
@@ -708,6 +818,14 @@ public final class SeedMapScreen extends Screen {
             LocalPlayer player = minecraft.player;
             camera = player != null ? new MapCamera(player.getX(), player.getZ(), 2) : new MapCamera(0, 0, 2);
         }
+        if (pinEditor != null && tab == Tab.MAP && map != null) {
+            // Modal: only the dialog's widgets, over the dimmed map.
+            EditBox field = pinEditor.init(font, 0, 0, width, height, this::addRenderableWidget);
+            setFocused(field);
+            pendingFocus = field;
+            return;
+        }
+        pinEditor = null;
         addRenderableWidget(tabButton(Tab.MAP, "screen.chunkbasemod.tab.map", width - 2 * TAB_WIDTH - 6));
         addRenderableWidget(tabButton(Tab.SETTINGS, "screen.chunkbasemod.tab.settings", width - TAB_WIDTH - 2));
         if (tab == Tab.SETTINGS) {
@@ -841,16 +959,21 @@ public final class SeedMapScreen extends Screen {
             drawFeatures(graphics);
             drawWorldSpawn(graphics);
             drawPins(graphics);
+            drawSelected(graphics);
             drawMarkedPoint(graphics);
             drawPlayer(graphics);
-            if (mapTab) {
+            if (mapTab && pinEditor != null) {
+                drawHud(graphics);
+                pinEditor.extractBackground(graphics, font, width, height);
+            } else if (mapTab) {
                 toolbar.extract(graphics, font, width, height, mouseX, mouseY);
                 drawHud(graphics);
                 drawScaleBar(graphics);
                 sidebar.extract(graphics);
-                // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map), nor the help.
-                if (!sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY) && !helpShown
-                    && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
+                // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map), the help, the
+                // menu or the toast.
+                if (!sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY) && !helpShown && !menu.isOpen()
+                    && !toast.contains(mouseX, mouseY) && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
                     hoverTooltip(graphics, mouseX, mouseY, sampleStep);
                 }
             }
@@ -860,13 +983,25 @@ public final class SeedMapScreen extends Screen {
         }
         // Widgets (tab buttons, sidebar, settings) on top of the map.
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-        if (mapTab && map != null && map.isReady()) {
+        boolean mapShown = mapTab && map != null && map.isReady();
+        if (mapShown && pinEditor != null) {
+            pinEditor.extractSwatches(graphics);
+            return;
+        }
+        if (mapShown) {
             sidebar.extractScrollbar(graphics);
+            toolbar.extractOverWidgets(graphics);
+            toast.extract(graphics, font, 0, sidebarLeft(), bottomControlsTop() - 2, mouseX, mouseY);
+        } else {
+            menu.close();
         }
         if (mapTab && map != null && helpShown) {
             controlsHelp.extract(graphics, font, controlsHelpRows(), 0, 26, sidebarLeft(), bottomControlsTop(), height - 2);
         } else {
             controlsHelp.hidden();
+        }
+        if (mapShown) {
+            menu.extract(graphics, font, mouseX, mouseY);
         }
     }
 
@@ -1186,49 +1321,155 @@ public final class SeedMapScreen extends Screen {
     }
 
     /**
-     * Makes a Pin of what is under ({@code mouseX}, {@code mouseY}): the Feature (or world spawn) whose icon is there,
-     * named after its kind, otherwise the block, named after its coordinates; then tells it in chat. A right-click on a
-     * Pin opens the Pins panel instead.
+     * Opens the right-click menu for what is under ({@code mouseX}, {@code mouseY}): a Pin (edit, delete), a Feature
+     * or the world spawn (pin it, mark it Completed or not), or the block; with, always, add a Pin there, copy the
+     * coordinates and centre the map there.
      */
-    private void pinAt(double mouseX, double mouseY) {
-        Optional<Pins> pins = SeedSession.pins();
-        if (pins.isEmpty()) {
-            return;
-        }
+    private void openMenu(double mouseX, double mouseY) {
         int iconX = (int) mouseX, iconY = (int) mouseY;
-        if (closest(drawnPins, iconX, iconY, PIN_HALF).isPresent()) {
-            toolbar.open(MapToolbar.Tool.PINS);
-            return;
-        }
-        Optional<PinTarget> target = closest(drawnIcons, iconX, iconY, FEATURE_ICON / 2).map(DrawnIcon::target);
-        int x, z;
-        Component name;
-        if (target.isPresent()) {
-            x = target.get().feature().blockX();
-            z = target.get().feature().blockZ();
-            name = target.get().name();
+        int blockX = (int) Math.floor(camera.blockX(mouseX, width)), blockZ = (int) Math.floor(camera.blockZ(mouseY, height));
+        boolean canPin = SeedSession.pins().isPresent();
+        List<ContextMenu.Entry> entries = new ArrayList<>();
+        Component title;
+        int titleColour = TEXT_DIM;
+        Optional<Pin> pin = closest(drawnPins, iconX, iconY, PIN_HALF).map(DrawnIcon::pin)
+            .flatMap(drawn -> SeedSession.pins().flatMap(pins -> pins.get(drawn.id())));
+        Optional<DrawnIcon> icon = pin.isPresent() ? Optional.empty()
+            : closest(drawnIcons, iconX, iconY, FEATURE_ICON / 2).filter(drawn -> drawn.target() != null);
+        int x = blockX, z = blockZ;
+        OptionalInt y = OptionalInt.empty();
+        if (pin.isPresent()) {
+            Pin target = pin.get();
+            title = Component.literal(target.name());
+            titleColour = target.colour();
+            entries.add(new ContextMenu.Entry("edit_pin", Component.translatable("chunkbasemod.menu.edit_pin"), true, () -> openPinEditor(target)));
+            entries.add(new ContextMenu.Entry("delete_pin", Component.translatable("chunkbasemod.menu.delete_pin"), true, () -> deleteWithUndo(target)));
+            x = target.x();
+            z = target.z();
+            y = OptionalInt.of(target.y());
+        } else if (icon.isPresent()) {
+            PinTarget target = icon.get().target();
+            Feature feature = icon.get().feature();
+            title = feature != null ? featureTitle(feature) : target.name();
+            x = target.feature().blockX();
+            z = target.feature().blockZ();
+            int fx = x, fz = z;
+            entries.add(new ContextMenu.Entry("pin_feature", Component.translatable("chunkbasemod.menu.pin_feature", target.name()), canPin,
+                () -> openNewPin(target.name(), fx, fz, Optional.of(target.feature()))));
+            if (feature != null) {
+                boolean completed = isCompleted(feature);
+                entries.add(new ContextMenu.Entry("complete", Component.translatable(completed ? "chunkbasemod.menu.unmark_completed"
+                    : "chunkbasemod.menu.mark_completed"), SeedSession.completed().isPresent(), () -> toggleCompleted(feature)));
+            }
         } else {
-            x = (int) Math.floor(camera.blockX(mouseX, width));
-            z = (int) Math.floor(camera.blockZ(mouseY, height));
-            name = Component.translatable("chunkbasemod.pin.default_name", x, z);
+            title = Component.translatable("chunkbasemod.menu.title.block", blockX, blockZ);
         }
-        createPin(name, x, z, target.map(PinTarget::feature));
+        Component hereName = biomeUnder(mouseX, mouseY).map(MapToolbar::biomeName)
+            .orElseGet(() -> Component.translatable("chunkbasemod.pin.default_name", blockX, blockZ));
+        entries.add(new ContextMenu.Entry("add_pin", Component.translatable("chunkbasemod.menu.add_pin"), canPin,
+            () -> openNewPin(hereName, blockX, blockZ, Optional.empty())));
+        String coordinates = coordinatesText(x, y.isPresent() ? y : knownGroundHeight(x, z), z);
+        entries.add(new ContextMenu.Entry("copy", Component.translatable("chunkbasemod.menu.copy"), true, () -> copy(coordinates)));
+        int cx = x, cz = z;
+        entries.add(new ContextMenu.Entry("centre", Component.translatable("chunkbasemod.menu.centre"), true, () -> centreOn(cx + 0.5, cz + 0.5)));
+        menu.open(title, titleColour, entries, mouseX, mouseY, font, width, height);
     }
 
-    /** Makes a Pin named {@code name} at block ({@code x}, {@code z}) of the dimension shown, and tells it in chat. */
-    private void createPin(Component name, int x, int z, Optional<Pin.FeatureRef> feature) {
+    /** "-268 64 349", or "-268 ~ 349" when the height is unknown (a teleport keeps the player's own). */
+    static String coordinatesText(int x, OptionalInt y, int z) {
+        return x + " " + (y.isPresent() ? Integer.toString(y.getAsInt()) : "~") + " " + z;
+    }
+
+    /** Puts {@code text} in the clipboard, through the game, and says so in the toast. */
+    private void copy(String text) {
+        minecraft.keyboardHandler.setClipboard(text);
+        toast.show(Component.translatable("chunkbasemod.toast.copied", text));
+    }
+
+    /** Opens the dialog of a new Pin named {@code name} at block ({@code x}, {@code z}) of the dimension shown. */
+    private void openNewPin(Component name, int x, int z, Optional<Pin.FeatureRef> feature) {
         Optional<Pins> pins = SeedSession.pins();
         if (pins.isEmpty()) {
             return;
         }
-        Pin pin = pins.get().create(name.getString(), dimension, x, groundHeight(x, z), z, feature);
-        if (toolbar.openTool() == MapToolbar.Tool.PINS) {
-            rebuildWidgets();
+        openPinEditor(new PinEditor.Request(null, name.getString(), pins.get().suggestedColour(), dimension, x, z, feature));
+    }
+
+    /** Opens the edit dialog of {@code pin} (the menu's "Edit", the Pins panel's colour, tests and tooling). */
+    public void openPinEditor(Pin pin) {
+        openPinEditor(new PinEditor.Request(pin.id(), pin.name(), pin.colour(), pin.dimension(), pin.x(), pin.z(), pin.feature()));
+    }
+
+    private void openPinEditor(PinEditor.Request request) {
+        menu.close();
+        helpShown = false;
+        toolbar.commitPinNames();
+        pinEditor = new PinEditor(request, this::pinEditorConfirmed, this::closePinEditor);
+        rebuildWidgets();
+    }
+
+    private void closePinEditor() {
+        pinEditor = null;
+        rebuildWidgets();
+    }
+
+    private void pinEditorConfirmed(PinEditor.Result result) {
+        pinEditor = null;
+        PinEditor.Request request = result.request();
+        Optional<Pins> pins = SeedSession.pins();
+        if (pins.isPresent() && request.creates()) {
+            createPin(pins.get(), result.name(), result.colour(), request.dimension(), request.x(), request.z(), request.feature());
+        } else if (pins.isPresent()) {
+            pins.get().edit(request.pinId(), result.name(), result.colour())
+                .ifPresent(pin -> toast.show(Component.translatable("chunkbasemod.toast.pin_saved", pin.name())));
         }
+        rebuildWidgets();
+    }
+
+    /**
+     * Makes a Pin named {@code name}, of {@code colour}, at block ({@code x}, {@code z}) of {@code in}; tells it in chat
+     * and in the toast, with where it was exported, and an Undo.
+     */
+    private void createPin(Pins pins, String name, int colour, ResourceKey<Level> in, int x, int z, Optional<Pin.FeatureRef> feature) {
+        Pin pin = pins.create(name, colour, in, x, in.equals(dimension) ? groundHeight(x, z) : Pin.DEFAULT_Y, z, feature);
+        Component export = pins.exportReport(pin.id()).map(SeedMapScreen::exportText).orElse(Component.empty());
         LocalPlayer player = minecraft.player;
         if (player != null) {
-            player.sendSystemMessage(Component.translatable("chunkbasemod.announce", pinCreatedText(pin)));
+            player.sendSystemMessage(Component.translatable("chunkbasemod.announce", pinCreatedText(pin, export)));
         }
+        toast.show(Component.translatable("chunkbasemod.toast.with_export", Component.translatable("chunkbasemod.toast.pin_added", pin.name()), export),
+            Component.translatable("chunkbasemod.toast.undo"), () -> {
+                pins.delete(pin.id());
+                toast.show(Component.translatable("chunkbasemod.toast.pin_removed", pin.name()));
+                rebuildWidgets();
+            });
+    }
+
+    /** Deletes {@code pin} (and its Waypoints), with an Undo in the toast that puts it back (the menu, the Pins panel's ×). */
+    public void deleteWithUndo(Pin pin) {
+        Optional<Pins> pins = SeedSession.pins();
+        if (pins.isEmpty() || !pins.get().delete(pin.id())) {
+            return;
+        }
+        toast.show(Component.translatable("chunkbasemod.toast.pin_deleted", pin.name()), Component.translatable("chunkbasemod.toast.undo"), () -> {
+            if (pins.get().restore(pin)) {
+                toast.show(Component.translatable("chunkbasemod.toast.pin_restored", pin.name()));
+            }
+            rebuildWidgets();
+        });
+        rebuildWidgets();
+    }
+
+    /**
+     * Where a new Pin went (review item F21): "sent to JourneyMap, Xaero's Minimap", or why it went to no Map Mod (none
+     * installed, export turned off, not ready yet).
+     */
+    static Component exportText(WaypointExport.Report report) {
+        if (!report.sentTo().isEmpty()) {
+            return Wording.counted("chunkbasemod.export.sent", report.sentTo().size(), String.join(", ", report.sentTo()));
+        }
+        return Component.translatable("chunkbasemod.export.none." + report.notSent().orElse(WaypointExport.NotSent.NOT_READY).name()
+            .toLowerCase(java.util.Locale.ROOT));
     }
 
     /**
@@ -1236,15 +1477,20 @@ public final class SeedMapScreen extends Screen {
      * Nether whose roof hides the ground), otherwise {@link Pin#DEFAULT_Y}.
      */
     private int groundHeight(int x, int z) {
+        return knownGroundHeight(x, z).orElse(Pin.DEFAULT_Y);
+    }
+
+    /** The ground height at a block of the dimension shown, when the game has its chunk (and it is not the Nether). */
+    private OptionalInt knownGroundHeight(int x, int z) {
         ClientLevel level = minecraft.level;
         if (level != null && level.dimension().equals(dimension) && !Level.NETHER.equals(dimension)
             && level.hasChunk(Math.floorDiv(x, 16), Math.floorDiv(z, 16))) {
             int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
             if (y > level.getMinY()) {
-                return y;
+                return OptionalInt.of(y);
             }
         }
-        return Pin.DEFAULT_Y;
+        return OptionalInt.empty();
     }
 
     /** "Pin “Village” created at [X -268  Y 64  Z 349] (Overworld)", the coordinates copied to the clipboard by a click. */
@@ -1256,6 +1502,11 @@ public final class SeedMapScreen extends Screen {
             .withClickEvent(new ClickEvent.CopyToClipboard(coordinates))
             .withHoverEvent(new HoverEvent.ShowText(Component.translatable("chunkbasemod.pin.copy", coordinates))));
         return Component.translatable("chunkbasemod.pin.created", pin.name(), place, dimensionName(pin.dimension()));
+    }
+
+    /** {@link #pinCreatedText(Pin)}, then where it was exported. */
+    public static Component pinCreatedText(Pin pin, Component export) {
+        return Component.translatable("chunkbasemod.toast.with_export", pinCreatedText(pin), export);
     }
 
     /** Shows {@code pin}: its dimension, centred on it (the Pins panel's "Show"). */
@@ -1281,7 +1532,7 @@ public final class SeedMapScreen extends Screen {
                 continue;
             }
             PinMarker.draw(graphics, x, y, pin.colour());
-            drawnPins.add(new DrawnIcon(x, y - PinMarker.HEAD_CENTRE, () -> pinTooltip(pin)));
+            drawnPins.add(new DrawnIcon(x, y - PinMarker.HEAD_CENTRE, () -> pinTooltip(pin), pin));
             drawnPinIds.add(pin.id());
         }
     }
@@ -1298,6 +1549,24 @@ public final class SeedMapScreen extends Screen {
         });
         lines.add(Component.translatable("chunkbasemod.pin.tooltip.hint").withStyle(ChatFormatting.DARK_GRAY));
         return lines;
+    }
+
+    /** A white frame around the icon of the Feature selected, if it is drawn. */
+    private void drawSelected(GuiGraphicsExtractor graphics) {
+        if (selected == null || !drawnFeatures.contains(selected)) {
+            return;
+        }
+        int x = (int) Math.round(camera.screenX(selected.blockX() + 0.5, width));
+        int y = (int) Math.round(camera.screenY(selected.blockZ() + 0.5, height));
+        int half = FEATURE_ICON / 2 + 2;
+        graphics.outline(x - half - 1, y - half - 1, 2 * half + 2, 2 * half + 2, 0xFF000000);
+        graphics.outline(x - half, y - half, 2 * half, 2 * half, 0xFFFFFFFF);
+        graphics.outline(x - half + 1, y - half + 1, 2 * half - 2, 2 * half - 2, 0xFF000000);
+    }
+
+    /** The Feature selected by a click on its icon, if any (tests and tooling). */
+    public Optional<Feature> selectedFeature() {
+        return Optional.ofNullable(selected);
     }
 
     /** A cross on the point the player clicked. */
@@ -1451,7 +1720,10 @@ public final class SeedMapScreen extends Screen {
         if (player != null && !dimension.equals(player.level().dimension())) {
             lines.add(new Line(Component.translatable("screen.chunkbasemod.player_elsewhere"), TEXT_DIM));
         }
-        if (markedPoint != null) {
+        if (selected != null && markedPoint != null && markedPoint[0] == selected.blockX() && markedPoint[1] == selected.blockZ()) {
+            lines.add(new Line(selectedText(selected), MARK));
+            PortalLink.from(dimension, markedPoint[0], markedPoint[1]).ifPresent(link -> lines.add(new Line(portalLinkText(link), PORTAL_LINK)));
+        } else if (markedPoint != null) {
             lines.add(new Line(Component.translatable("screen.chunkbasemod.marked_point", markedPoint[0], markedPoint[1]), MARK));
             PortalLink.from(dimension, markedPoint[0], markedPoint[1]).ifPresent(link -> lines.add(new Line(portalLinkText(link), PORTAL_LINK)));
         }
@@ -1467,6 +1739,16 @@ public final class SeedMapScreen extends Screen {
         }
         toolbar.statusLines().forEach(line -> lines.add(new Line(line, TOOL)));
         return lines;
+    }
+
+    /** "Village (plains): X -268  Z 349, 391 blocks from you" (without the distance when the player is elsewhere). */
+    private Component selectedText(Feature feature) {
+        LocalPlayer player = minecraft.player;
+        if (player != null && dimension.equals(player.level().dimension())) {
+            long distance = Math.round(Math.hypot(feature.blockX() + 0.5 - player.getX(), feature.blockZ() + 0.5 - player.getZ()));
+            return Component.translatable("screen.chunkbasemod.selected.player", featureTitle(feature), feature.blockX(), feature.blockZ(), distance);
+        }
+        return Component.translatable("screen.chunkbasemod.selected", featureTitle(feature), feature.blockX(), feature.blockZ());
     }
 
     /**
@@ -1530,14 +1812,18 @@ public final class SeedMapScreen extends Screen {
         return Component.translatable("chunkbasemod.feature." + kind.id());
     }
 
-    private static List<Component> featureTooltip(Feature feature) {
+    /** "Village (desert)": the kind, and the variant when it has a name. */
+    private static Component featureTitle(Feature feature) {
         Component kind = kindName(feature.kind());
         String variantKey = "chunkbasemod.feature.variant." + feature.variant();
-        Component title = Language.getInstance().has(variantKey)
+        return Language.getInstance().has(variantKey)
             ? Component.translatable("chunkbasemod.feature.with_variant", kind, Component.translatable(variantKey))
             : kind;
+    }
+
+    private static List<Component> featureTooltip(Feature feature) {
         List<Component> lines = new ArrayList<>();
-        lines.add(title);
+        lines.add(featureTitle(feature));
         lines.add(Component.translatable("screen.chunkbasemod.coordinates", feature.blockX(), feature.blockZ()));
         if (isObserved(feature)) {
             lines.add(Component.translatable("chunkbasemod.feature.observed").withStyle(ChatFormatting.AQUA));
@@ -1553,15 +1839,38 @@ public final class SeedMapScreen extends Screen {
         }
         lines.add(Component.translatable(completed ? "chunkbasemod.feature.completed.unmark_hint" : "chunkbasemod.feature.completed.hint")
             .withStyle(ChatFormatting.DARK_GRAY));
+        lines.add(Component.translatable("chunkbasemod.feature.menu_hint").withStyle(ChatFormatting.DARK_GRAY));
         return lines;
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        panning = false;
+        // The Pin dialog is modal: its widgets only.
+        if (pinEditor != null) {
+            super.mouseClicked(event, doubleClick);
+            applyPendingFocus();
+            return true;
+        }
+        // An open menu takes the click: an entry runs, a click elsewhere closes it (a right-click elsewhere opens it there).
+        if (menu.isOpen()) {
+            boolean reopen = event.button() == InputConstants.MOUSE_BUTTON_RIGHT && !menu.contains(event.x(), event.y());
+            if (!reopen) {
+                if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+                    menu.click(event.x(), event.y());
+                } else if (!menu.contains(event.x(), event.y())) {
+                    menu.close();
+                }
+                return true;
+            }
+            menu.close();
+        }
         // A click on the controls help closes it, even over a widget it covers; elsewhere the map works as usual.
         if (tab == Tab.MAP && helpShown && controlsHelp.contains(event.x(), event.y())) {
             helpShown = false;
-            panning = false;
+            return true;
+        }
+        if (tab == Tab.MAP && event.button() == InputConstants.MOUSE_BUTTON_LEFT && toast.mouseClicked(event.x(), event.y())) {
             return true;
         }
         boolean handled = super.mouseClicked(event, doubleClick);
@@ -1574,8 +1883,8 @@ public final class SeedMapScreen extends Screen {
             // A click on the map leaves the Go to fields, so typing no longer goes there.
             setFocused(null);
         }
-        // A right-click on the map pins the Feature under the mouse, or the block; with Shift, on a Feature, it marks
-        // the Feature Completed or unmarks it instead.
+        // A right-click on the map opens the menu of what is under the mouse; with Shift, on a Feature, it marks the
+        // Feature Completed or unmarks it at once instead.
         if (!handled && event.button() == InputConstants.MOUSE_BUTTON_RIGHT && tab == Tab.MAP && map != null && map.isReady()
             && camera != null && !sidebar.contains(event.x(), event.y())
             && children().stream().noneMatch(widget -> widget.isMouseOver(event.x(), event.y()))) {
@@ -1584,7 +1893,7 @@ public final class SeedMapScreen extends Screen {
             if (feature.isPresent()) {
                 toggleCompleted(feature.get());
             } else {
-                pinAt(event.x(), event.y());
+                openMenu(event.x(), event.y());
             }
             panning = false;
             return true;
@@ -1609,7 +1918,10 @@ public final class SeedMapScreen extends Screen {
             } else if (toolbar.measuring()) {
                 toolbar.measureTool().click(blockX, blockZ);
             } else {
-                markedPoint = new int[] {blockX, blockZ};
+                // On a Feature's icon: selects it (its block is the point); elsewhere: marks the point.
+                Optional<Feature> feature = closest(drawnIcons, (int) event.x(), (int) event.y(), FEATURE_ICON / 2).map(DrawnIcon::feature);
+                selected = feature.orElse(null);
+                markedPoint = feature.map(f -> new int[] {f.blockX(), f.blockZ()}).orElseGet(() -> new int[] {blockX, blockZ});
             }
         }
         panning = false;
@@ -1636,6 +1948,25 @@ public final class SeedMapScreen extends Screen {
 
     private boolean handleKey(KeyEvent event) {
         boolean enterKey = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
+        if (pinEditor != null) {
+            // Esc cancels the dialog, Enter in its name (or with nothing focused) confirms it; Tab and the rest as usual.
+            if (event.key() == InputConstants.KEY_ESCAPE) {
+                pinEditor.cancel();
+                return true;
+            }
+            if (enterKey && (getFocused() == null || pinEditor.field().filter(field -> field == getFocused()).isPresent())) {
+                pinEditor.confirm();
+                return true;
+            }
+            return super.keyPressed(event);
+        }
+        if (menu.keyPressed(event)) {
+            return true;
+        }
+        // Ctrl + Z: the toast's Undo, while it shows (not while typing, where it is the field's own).
+        if (event.key() == InputConstants.KEY_Z && event.hasControlDown() && !(getFocused() instanceof EditBox) && toast.act()) {
+            return true;
+        }
         if (enterKey && seedEntry.isField(getFocused())) {
             seedEntry.submit();
             return true;
@@ -1712,7 +2043,7 @@ public final class SeedMapScreen extends Screen {
     /** + (or =) zooms in and - zooms out around the centre of the map while no text field has the focus. */
     @Override
     public boolean charTyped(CharacterEvent event) {
-        if (tab == Tab.MAP && map != null && camera != null && !(getFocused() instanceof EditBox)) {
+        if (tab == Tab.MAP && map != null && camera != null && pinEditor == null && !(getFocused() instanceof EditBox)) {
             int character = event.codepoint();
             if (character == '+' || character == '=' || character == '-') {
                 zoomKey(character != '-');
@@ -1736,6 +2067,9 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (pinEditor != null) {
+            return super.mouseDragged(event, dx, dy);
+        }
         if (tab == Tab.MAP && sidebar.mouseDragged(event.y())) {
             return true;
         }
@@ -1749,6 +2083,9 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (pinEditor != null || menu.isOpen()) {
+            return true;
+        }
         if (tab == Tab.SETTINGS && scrollY != 0 && settingsTab.mouseScrolled(mouseX, scrollY)) {
             return true;
         }

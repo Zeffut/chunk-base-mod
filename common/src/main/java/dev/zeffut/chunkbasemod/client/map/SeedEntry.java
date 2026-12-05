@@ -9,6 +9,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -16,16 +17,22 @@ import org.jspecify.annotations.Nullable;
  * Map tab and in the World Seed section of the Settings tab, plus a Forget button there. Enter in the field submits
  * too (the screen routes it). It goes through {@link ManualSeed}, as the command does: same reading, same checks,
  * same messages, shown under the field instead of in chat. The typed text and the last message survive the rebuilds
- * of the screen's widgets.
+ * of the screen's widgets. Forgetting asks for a second click (ticket 34, review item F14): the first one turns the button
+ * into a red "Click again to forget" for {@link #CONFIRM_TIME} milliseconds.
  */
 final class SeedEntry {
 
     /** Long enough for any number and for the texts players use as seeds; the world creation screen allows 32. */
     private static final int MAX_LENGTH = 64;
+    /** How long the Forget button waits for its second click, in milliseconds. */
+    static final long CONFIRM_TIME = 5000;
 
     private String text = "";
     private ManualSeed.@Nullable Outcome feedback;
     private @Nullable EditBox field;
+    private @Nullable Button forgetButton;
+    /** Until when a click on Forget forgets (the first click asked for confirmation), or 0. */
+    private long confirmUntil;
 
     /** The text field, at the given place (its y may be moved later). */
     EditBox field(Font font, int x, int y, int width, int height) {
@@ -46,13 +53,55 @@ final class SeedEntry {
             .build();
     }
 
-    /** The button that forgets the World Seed of the world, like {@code /chunkbasemod seed forget}. */
+    /**
+     * The button that forgets the World Seed of the world, like {@code /chunkbasemod seed forget}, in two clicks: the
+     * first asks for the second, which must come within {@link #CONFIRM_TIME}.
+     */
     Button forgetButton(boolean seedKnown) {
-        Button button = Button.builder(Component.translatable("chunkbasemod.settings.seed.forget"), pressed -> forget())
-            .tooltip(Tooltip.create(Component.translatable("chunkbasemod.settings.seed.forget.tooltip")))
+        Button button = Button.builder(Component.translatable("chunkbasemod.settings.seed.forget"), pressed -> forgetClicked())
             .build();
         button.active = seedKnown;
+        forgetButton = button;
+        showForget(confirming());
         return button;
+    }
+
+    private boolean confirming() {
+        return confirmUntil != 0 && Util.getMillis() < confirmUntil;
+    }
+
+    private void forgetClicked() {
+        if (confirming()) {
+            confirmUntil = 0;
+            showForget(false);
+            forget();
+        } else {
+            confirmUntil = Util.getMillis() + CONFIRM_TIME;
+            showForget(true);
+        }
+    }
+
+    private void showForget(boolean confirm) {
+        if (forgetButton == null) {
+            return;
+        }
+        forgetButton.setMessage(confirm ? Component.translatable("chunkbasemod.settings.seed.forget.confirm").withStyle(ChatFormatting.RED)
+            : Component.translatable("chunkbasemod.settings.seed.forget"));
+        forgetButton.setTooltip(Tooltip.create(Component.translatable(confirm ? "chunkbasemod.settings.seed.forget.confirm.tooltip"
+            : "chunkbasemod.settings.seed.forget.tooltip", CONFIRM_TIME / 1000)));
+    }
+
+    /** Each tick: a Forget left unconfirmed goes back to normal. */
+    void tick() {
+        if (confirmUntil != 0 && !confirming()) {
+            confirmUntil = 0;
+            showForget(false);
+        }
+    }
+
+    /** True while the Forget button waits for its second click (tests and tooling). */
+    boolean forgetAsksConfirmation() {
+        return confirming();
     }
 
     boolean isField(@Nullable Object widget) {
