@@ -67,6 +67,41 @@ public final class WaypointExport {
         return !disabled(exporter.id()) && call(exporter, "check the availability of", exporter::isAvailable).orElse(false);
     }
 
+    /** Why a Pin has no Waypoint in any Map Mod. */
+    public enum NotSent {
+        /** No Map Mod adapter is registered: no supported Map Mod is installed. */
+        NO_MAP_MOD,
+        /** Every installed Map Mod has the export of Pins turned off in the settings. */
+        TURNED_OFF,
+        /** A Map Mod receives Pins but could not take this one (no world ready in it yet, or it failed). */
+        NOT_READY
+    }
+
+    /**
+     * Where a Pin went (ticket 34, review item F21): the names of the Map Mods holding a Waypoint of it, in
+     * registration order, and, when there is none, why.
+     */
+    public record Report(List<String> sentTo, Optional<NotSent> notSent) {
+        public Report {
+            sentTo = List.copyOf(sentTo);
+        }
+    }
+
+    /** The report of a Pin whose Waypoint handles, by exporter id, are {@code waypoints}. */
+    Report report(Map<String, String> waypoints) {
+        List<String> sentTo = exporters.stream().filter(exporter -> waypoints.containsKey(exporter.id()))
+            .map(WaypointExporter::displayName).toList();
+        if (!sentTo.isEmpty()) {
+            return new Report(sentTo, Optional.empty());
+        }
+        if (exporters.isEmpty()) {
+            return new Report(List.of(), Optional.of(NotSent.NO_MAP_MOD));
+        }
+        Settings current = settings.get();
+        boolean anyReceives = exporters.stream().anyMatch(exporter -> current.get(Settings.receivesPins(exporter.id())));
+        return new Report(List.of(), Optional.of(anyReceives ? NotSent.NOT_READY : NotSent.TURNED_OFF));
+    }
+
     /** Exports a new Pin to every usable Map Mod that receives Pins; returns the handles made, by exporter id. */
     Map<String, String> created(PlayedWorld world, Pin pin) {
         Map<String, String> made = new LinkedHashMap<>();

@@ -23,7 +23,11 @@ public record Pin(String id, String name, int colour, ResourceKey<Level> dimensi
     /** Height of a Pin whose ground height is unknown: sea level, a sensible target for a Map Mod's waypoint. */
     public static final int DEFAULT_Y = 64;
 
-    /** Colours given to new Pins in turn: distinct, readable on the biome colours, Chunk Base Mod's own. */
+    /**
+     * The palette of Pins: distinct, readable on the biome colours, Chunk Base Mod's own; red, blue, yellow, green,
+     * purple, orange, teal, pink (the names of {@code chunkbasemod.pin.colour.<index>}). New Pins are suggested them in
+     * turn; the player picks one in the naming and edit dialog (ticket 34). A Pin may hold any other RGB colour.
+     */
     public static final List<Integer> COLOURS = List.of(0xE04040, 0x40A0F0, 0xF0C020, 0x50D060, 0xC060E0, 0xF08030, 0x40D0C0, 0xF070B0);
 
     public Pin {
@@ -37,6 +41,11 @@ public record Pin(String id, String name, int colour, ResourceKey<Level> dimensi
     /** This Pin under another name. */
     public Pin withName(String newName) {
         return new Pin(id, newName, colour, dimension, x, y, z, feature);
+    }
+
+    /** This Pin under another name and colour. */
+    public Pin edited(String newName, int newColour) {
+        return new Pin(id, newName, newColour, dimension, x, y, z, feature);
     }
 
     /**
