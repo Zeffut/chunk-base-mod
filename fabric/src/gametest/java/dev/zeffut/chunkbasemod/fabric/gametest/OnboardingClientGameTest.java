@@ -412,7 +412,7 @@ public class OnboardingClientGameTest implements FabricClientGameTest {
         context.takeScreenshot(name);
     }
 
-    private static void setSize(ClientGameTestContext context, int width, int height, int guiScale) {
+    static void setSize(ClientGameTestContext context, int width, int height, int guiScale) {
         context.getInput().resizeWindow(width, height);
         context.runOnClient(mc -> {
             mc.options.guiScale().set(guiScale);
@@ -420,7 +420,7 @@ public class OnboardingClientGameTest implements FabricClientGameTest {
         });
     }
 
-    private static void setLanguage(ClientGameTestContext context, String code) {
+    static void setLanguage(ClientGameTestContext context, String code) {
         if (context.computeOnClient(mc -> mc.getLanguageManager().getSelected().equals(code))) {
             return;
         }

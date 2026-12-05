@@ -209,6 +209,11 @@ final class CrackPanel {
         return centred(graphics, font, lines, y, width, draw);
     }
 
+    /** Where each method was last drawn, {x0, y0, x1, y1} (tests: its details show on hover). */
+    List<int[]> routeBoxes() {
+        return routeAreas.stream().map(area -> new int[] {area.x0(), area.y0(), area.x1(), area.y1()}).toList();
+    }
+
     /** The details of the method under the mouse, as a tooltip (the bits, seed hash, pillar seed...), if any. */
     void tooltip(GuiGraphicsExtractor graphics, Font font, int mouseX, int mouseY) {
         for (RouteArea area : routeAreas) {

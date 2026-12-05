@@ -1375,6 +1375,11 @@ public final class SeedMapScreen extends Screen {
         }
     }
 
+    /** Where the seed cracker's methods were last drawn, {x0, y0, x1, y1} each (tests: their details on hover). */
+    public List<int[]> crackRouteBoxes() {
+        return crackPanelBuilt ? crackPanel.routeBoxes() : List.of();
+    }
+
     /** Where the seed cracker's panel last drawn ends (tests: it stays on screen). */
     public int crackPanelBottom() {
         return crackPanelBottom;
