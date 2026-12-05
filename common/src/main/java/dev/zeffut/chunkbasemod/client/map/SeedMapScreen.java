@@ -23,6 +23,7 @@ import dev.zeffut.chunkbasemod.seed.SeedStatus;
 import dev.zeffut.chunkbasemod.world.Feature;
 import dev.zeffut.chunkbasemod.world.FeatureKind;
 import dev.zeffut.chunkbasemod.world.FeatureRegion;
+import dev.zeffut.chunkbasemod.world.NearestBiome;
 import dev.zeffut.chunkbasemod.world.NearestFeature;
 import dev.zeffut.chunkbasemod.world.PortalLink;
 import dev.zeffut.chunkbasemod.world.SlimeChunks;
@@ -42,6 +43,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -74,9 +76,12 @@ import org.jspecify.annotations.Nullable;
  * session. A click on the map marks a point; the status panel gives its coordinates and, in the Overworld and the
  * Nether, the point a Nether portal links it to in the other dimension (the hover tooltip gives the same for the block
  * under the mouse). Switching between the Overworld and the Nether keeps the view on the linked place.
- * The {@link MapToolbar} next to the dimension buttons holds the map tools: go to coordinates, nearest Feature of a
- * kind, biome highlight and distance measuring. While the measure tool is open, a click sets an end of the measurement
- * instead of marking a point; Esc clears the measurement, then closes the open tool, then the screen.
+ * The {@link MapToolbar} next to the dimension buttons holds the map tools: go to coordinates, nearest Feature of the
+ * kinds checked, biome highlight (several biomes, with a search of the nearest patch) and distance measuring, the
+ * Biome and Nearest tools with a searchable checklist ({@link SearchablePicker}, ticket 30). While the measure tool is
+ * open, a click sets an end of the measurement instead of marking a point. Shift + click on the map adds the biome under
+ * the mouse to the highlighted biomes, or removes it, whatever tool is open. Esc empties a picker's filter, clears the
+ * measurement, then closes the open tool, then the screen.
  * A right-click on the map makes a Pin: of the Feature (or world spawn) under the mouse, named after its kind, or of
  * the block, named after its coordinates; it is told in chat with coordinates to copy. Pins are drawn as coloured
  * markers (hover for their name and place) and managed in the Pins tool of the {@link MapToolbar} (rename, delete,
@@ -271,6 +276,21 @@ public final class SeedMapScreen extends Screen {
         public Predicate<Feature> skippedInSearches() {
             Optional<CompletedFeatures> completed = SeedSession.completed();
             return completed.isPresent() && settings().get().hideCompleted() ? completed.get()::isCompleted : feature -> false;
+        }
+
+        @Override
+        public BiomePalette palette() {
+            return settings().get().palette();
+        }
+
+        @Override
+        public void createPin(Component name, int x, int z) {
+            SeedMapScreen.this.createPin(name, x, z, Optional.empty());
+        }
+
+        @Override
+        public void focus(GuiEventListener widget) {
+            setFocused(widget);
         }
     });
 
@@ -471,9 +491,56 @@ public final class SeedMapScreen extends Screen {
         return toolbar.measureTool().measurement();
     }
 
-    /** The biome highlighted, if any (tests and tooling). */
-    public Optional<ResourceKey<Biome>> highlightedBiome() {
+    /** The biomes highlighted in the dimension shown (tests and tooling). */
+    public Set<ResourceKey<Biome>> highlightedBiomes() {
         return toolbar.highlighted();
+    }
+
+    /** The Feature Kinds checked in the Nearest tool for the dimension shown (tests and tooling). */
+    public Set<FeatureKind> nearestKinds() {
+        return toolbar.checkedKinds();
+    }
+
+    /** The last nearest biome search, once finished (tests and tooling). */
+    public Optional<NearestBiome> nearestBiome() {
+        return toolbar.biomeResult().map(MapToolbar.BiomeResult::found);
+    }
+
+    /** True while a nearest biome search runs (tests and tooling). */
+    public boolean searchingBiome() {
+        return toolbar.searchingBiome();
+    }
+
+    /** The row of {@code biome} in the open Biome tool's list, {x, y, width, height} in GUI pixels, if in view (tests). */
+    public int @Nullable [] biomeRow(ResourceKey<Biome> biome) {
+        return toolbar.biomeRow(biome);
+    }
+
+    /** The row of {@code kind} in the open Nearest tool's list, if in view (tests and tooling). */
+    public int @Nullable [] featureKindRow(FeatureKind kind) {
+        return toolbar.kindRow(kind);
+    }
+
+    /** The ids of the rows the open tool's list shows with its filter (tests and tooling). */
+    public List<String> pickerRows() {
+        return toolbar.pickerRows();
+    }
+
+    /** True if the open tool's filter field has the keyboard focus (tests and tooling). */
+    public boolean pickerFilterFocused() {
+        return toolbar.pickerFilterFocused();
+    }
+
+    /** The biome drawn under GUI pixel ({@code x}, {@code y}) of the map, once its tile is ready (tests and tooling). */
+    public Optional<ResourceKey<Biome>> biomeUnder(double x, double y) {
+        if (map == null || camera == null || !map.isReady()) {
+            return Optional.empty();
+        }
+        int sampleStep = sampleStep();
+        int blockX = (int) Math.floor(camera.blockX(x, width)), blockZ = (int) Math.floor(camera.blockZ(y, height));
+        TileKey key = TileKey.containing(blockX, blockZ, sampleStep);
+        return map.tile(key).map(tile -> tile.biomeAt(Math.floorDiv(blockX - key.minBlockX(), sampleStep),
+            Math.floorDiv(blockZ - key.minBlockZ(), sampleStep)));
     }
 
     /** The last nearest Feature search, once finished (tests and tooling). */
@@ -615,7 +682,7 @@ public final class SeedMapScreen extends Screen {
                 addRenderableWidget(button);
                 x += button.getWidth() + 2;
             }
-            toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, sidebar.left() - 4, this::addRenderableWidget);
+            toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, sidebar.left() - 4, height, this::addRenderableWidget);
         } else if (ManualSeed.available()) {
             // "World Seed unknown": the field and its button, centred; drawNoSeed puts them under the text.
             int buttonWidth = Math.max(60, font.width(Component.translatable("screen.chunkbasemod.seed_entry.use")) + 16);
@@ -713,7 +780,8 @@ public final class SeedMapScreen extends Screen {
                 drawHud(graphics);
                 sidebar.extract(graphics);
                 // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map).
-                if (!sidebar.contains(mouseX, mouseY) && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
+                if (!sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY)
+                    && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
                     hoverTooltip(graphics, mouseX, mouseY, sampleStep);
                 }
             }
@@ -930,7 +998,7 @@ public final class SeedMapScreen extends Screen {
         map.retainOnly(visible);
         textures.beginFrame();
         BiomePalette palette = settings().get().palette();
-        Set<ResourceKey<Biome>> highlighted = toolbar.highlighted().map(Set::of).orElse(Set.of());
+        Set<ResourceKey<Biome>> highlighted = toolbar.highlighted();
         for (TileKey key : visible) {
             // Whole GUI pixels, rounded the same way for neighbouring tiles, so tiles meet without seams.
             int x0 = (int) Math.round(camera.screenX(key.minBlockX(), width));
@@ -975,7 +1043,16 @@ public final class SeedMapScreen extends Screen {
             z = (int) Math.floor(camera.blockZ(mouseY, height));
             name = Component.translatable("chunkbasemod.pin.default_name", x, z);
         }
-        Pin pin = pins.get().create(name.getString(), dimension, x, groundHeight(x, z), z, target.map(PinTarget::feature));
+        createPin(name, x, z, target.map(PinTarget::feature));
+    }
+
+    /** Makes a Pin named {@code name} at block ({@code x}, {@code z}) of the dimension shown, and tells it in chat. */
+    private void createPin(Component name, int x, int z, Optional<Pin.FeatureRef> feature) {
+        Optional<Pins> pins = SeedSession.pins();
+        if (pins.isEmpty()) {
+            return;
+        }
+        Pin pin = pins.get().create(name.getString(), dimension, x, groundHeight(x, z), z, feature);
         if (toolbar.openTool() == MapToolbar.Tool.PINS) {
             rebuildWidgets();
         }
@@ -1242,6 +1319,8 @@ public final class SeedMapScreen extends Screen {
                 ResourceKey<Biome> biome = tile.biomeAt(Math.floorDiv(blockX - key.minBlockX(), sampleStep),
                     Math.floorDiv(blockZ - key.minBlockZ(), sampleStep));
                 lines.add(Component.translatable(biome.identifier().toLanguageKey("biome")));
+                lines.add(Component.translatable(toolbar.highlighted().contains(biome) ? "screen.chunkbasemod.biome.unhighlight_hint"
+                    : "screen.chunkbasemod.biome.highlight_hint").withStyle(ChatFormatting.DARK_GRAY));
             });
         }
         lines.add(Component.translatable("screen.chunkbasemod.coordinates", blockX, blockZ));
@@ -1325,8 +1404,8 @@ public final class SeedMapScreen extends Screen {
             panning = false;
             return true;
         }
-        // Only a press on the map itself starts panning, not one on a widget or the sidebar.
-        panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y());
+        // Only a press on the map itself starts panning, not one on a widget, the sidebar or a tool's panel.
+        panning = !handled && tab == Tab.MAP && !sidebar.contains(event.x(), event.y()) && !toolbar.overPanel(event.x(), event.y());
         pressX = event.x();
         pressY = event.y();
         dragged = false;
@@ -1339,7 +1418,10 @@ public final class SeedMapScreen extends Screen {
         // sets an end of the measurement instead.
         if (panning && !dragged && event.button() == InputConstants.MOUSE_BUTTON_LEFT && camera != null && map != null) {
             int blockX = (int) Math.floor(camera.blockX(event.x(), width)), blockZ = (int) Math.floor(camera.blockZ(event.y(), height));
-            if (toolbar.measuring()) {
+            if (event.hasShiftDown() || minecraft.hasShiftDown()) {
+                // Shift + click: the biome under the mouse joins the highlighted biomes, or leaves them.
+                biomeUnder(event.x(), event.y()).ifPresent(toolbar::toggleHighlighted);
+            } else if (toolbar.measuring()) {
                 toolbar.measureTool().click(blockX, blockZ);
             } else {
                 markedPoint = new int[] {blockX, blockZ};
@@ -1391,6 +1473,9 @@ public final class SeedMapScreen extends Screen {
             return true;
         }
         if (tab == Tab.MAP && sidebar.mouseScrolled(mouseX, mouseY, scrollY)) {
+            return true;
+        }
+        if (tab == Tab.MAP && (toolbar.mouseScrolled(mouseX, mouseY, scrollY) || toolbar.overPanel(mouseX, mouseY))) {
             return true;
         }
         if (tab == Tab.MAP && camera != null && scrollY != 0) {

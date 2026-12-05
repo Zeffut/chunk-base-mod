@@ -10,14 +10,20 @@ import dev.zeffut.chunkbasemod.map.MeasureTool;
 import dev.zeffut.chunkbasemod.map.SeedMap;
 import dev.zeffut.chunkbasemod.world.Feature;
 import dev.zeffut.chunkbasemod.world.FeatureKind;
+import dev.zeffut.chunkbasemod.world.NearestBiome;
 import dev.zeffut.chunkbasemod.world.NearestFeature;
+import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.world.WorldModel;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import javax.imageio.ImageIO;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -27,7 +33,6 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.worldselection.WorldCreationUiState;
 import net.minecraft.client.resources.language.I18n;
@@ -42,9 +47,11 @@ import org.slf4j.Logger;
  * Ticket 09 in the real dev client, in a new normal world of a fixed seed: each tool of the Map tab used with real
  * clicks and typing. Go to (typed X / Z, the Go button, then Enter in a field) centres the map; Measure (opened with
  * Tab and Enter) turns two clicks into a measurement whose length is in the status panel and drawn on the map, Esc
- * clears it then leaves the tool, and a click marks a point again; Biome keeps the chosen biome's colour and dims the
- * others; Nearest finds the same village as the World Model from the player, centres the map on it and draws its
- * pulsing frame, then an ancient city; Esc closes the open tool, then the screen. Screenshots {@code map_tools_*}; timings logged as {@code [ChunkBaseModTools]}.
+ * clears it then leaves the tool, and a click marks a point again; Biome (ticket 30): two biomes checked through the
+ * filter typed with real keys, they keep their colour while the others are dimmed, kept when the map is opened again,
+ * then "Find nearest", "Next" and "Pin it", and Shift + click toggling the biome under the mouse; Nearest finds the same
+ * village as the World Model from the player, centres the map on it and draws its pulsing frame, then the nearest of
+ * villages and pillager outposts, then an ancient city; Esc closes the open tool, then the screen. Screenshots {@code map_tools_*}; timings logged as {@code [ChunkBaseModTools]}.
  */
 public class MapToolsClientGameTest implements FabricClientGameTest {
 
@@ -148,38 +155,167 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         BiomePalette palette = SeedSession.settings().get().palette();
         WorldModel model = WorldModel.create(SEED, Level.OVERWORLD);
         ResourceKey<Biome> target = model.biomeAt(1234, SeedMap.SAMPLE_Y, -5678);
-        int targetColour = palette.argb(target.identifier().toString()) & 0xFFFFFF;
+        // A second biome of the view: the most common other one around the centre.
+        Map<ResourceKey<Biome>, Integer> around = new HashMap<>();
+        for (int dx = -160; dx <= 160; dx += 16) {
+            for (int dz = -100; dz <= 100; dz += 16) {
+                around.merge(model.biomeAt(1234 + dx, SeedMap.SAMPLE_Y, -5678 + dz), 1, Integer::sum);
+            }
+        }
+        around.remove(target);
+        ResourceKey<Biome> second = around.entrySet().stream().max(Map.Entry.comparingByValue()).orElseThrow().getKey();
+        Set<Integer> kept = Set.of(palette.argb(target.identifier().toString()) & 0xFFFFFF, palette.argb(second.identifier().toString()) & 0xFFFFFF);
         Set<Integer> others = context.computeOnClient(mc -> mc.level.registryAccess().lookupOrThrow(Registries.BIOME).listElementIds()
-            .filter(key -> !key.equals(target))
+            .filter(key -> !key.equals(target) && !key.equals(second))
             .map(key -> palette.argb(key.identifier().toString()) & 0xFFFFFF).collect(Collectors.toSet()));
-        others.remove(targetColour);
+        others.removeAll(kept);
         moveCursor(context, 0, -100);
         context.waitTicks(5);
         BufferedImage before = SeedMapScreenClientGameTest.mapArea(context, read(context.takeScreenshot("map_tools_biome_before")));
 
+        // The panel opens with the filter focused: typing goes there.
         clickExact(context, "chunkbasemod.tool.biome");
-        for (int i = 0; i < 80 && !context.computeOnClient(mc -> screen(mc).highlightedBiome().equals(Optional.of(target))); i++) {
-            clickCycleButton(context);
-        }
-        assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiome().equals(Optional.of(target))), "picked " + target.identifier());
+        assertThat(context.computeOnClient(mc -> screen(mc).pickerFilterFocused()), "the filter has the focus when the panel opens");
+        int all = context.computeOnClient(mc -> screen(mc).pickerRows().size());
+        assertThat(all > 40, "every Overworld biome listed: " + all);
+        pickBiome(context, target);
+        // Esc empties the filter, the panel stays open.
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitTicks(2);
+        assertThat(context.computeOnClient(mc -> screen(mc).pickerRows().size()) == all && context.computeOnClient(mc -> exact(mc, "chunkbasemod.tool.biome.find").isPresent()),
+            "Esc empties the filter and keeps the panel");
+        clickWidget(context, mc -> screen(mc).children().stream().filter(EditBox.class::isInstance).map(AbstractWidget.class::cast).findFirst().orElseThrow());
+        pickBiome(context, second);
+        assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiomes()).equals(Set.of(target, second)), "two biomes highlighted");
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        moveCursor(context, -200, -100);
+        context.waitTicks(10);
+        Path pickerShot = context.takeScreenshot("map_tools_biome_picker");
+        LOGGER.info("[ChunkBaseModTools] Biome picker with {} and {} checked: {}", target.identifier(), second.identifier(), pickerShot.toAbsolutePath());
+
+        // The panel closed, the highlight stays.
+        clickExact(context, "chunkbasemod.tool.biome");
         moveCursor(context, 0, -100);
         context.waitTicks(10);
         Path shot = context.takeScreenshot("map_tools_biome");
         BufferedImage after = SeedMapScreenClientGameTest.mapArea(context, read(shot));
-        double targetBefore = share(before, Set.of(targetColour)), targetAfter = share(after, Set.of(targetColour));
+        double keptBefore = share(before, kept), keptAfter = share(after, kept);
         double othersBefore = share(before, others), othersAfter = share(after, others);
-        LOGGER.info("[ChunkBaseModTools] Highlight {}: its pixels {}% -> {}%, other biome colours {}% -> {}%: {}", target.identifier(),
-            Math.round(targetBefore * 1000) / 10.0, Math.round(targetAfter * 1000) / 10.0,
+        LOGGER.info("[ChunkBaseModTools] Highlight {} + {}: their pixels {}% -> {}%, other biome colours {}% -> {}%: {}", target.identifier(),
+            second.identifier(), Math.round(keptBefore * 1000) / 10.0, Math.round(keptAfter * 1000) / 10.0,
             Math.round(othersBefore * 1000) / 10.0, Math.round(othersAfter * 1000) / 10.0, shot.toAbsolutePath());
-        assertThat(targetAfter > 0.02 && targetAfter > targetBefore * 0.8, "the highlighted biome keeps its colour: " + targetBefore + " -> " + targetAfter);
-        assertThat(othersBefore > 0.1 && othersAfter < othersBefore / 5, "the other biomes are dimmed: " + othersBefore + " -> " + othersAfter);
+        assertThat(share(after, Set.of(palette.argb(second.identifier().toString()) & 0xFFFFFF)) > 0.01, "the second biome keeps its colour too");
+        assertThat(keptAfter > 0.02 && keptAfter > keptBefore * 0.8, "the highlighted biomes keep their colour: " + keptBefore + " -> " + keptAfter);
+        assertThat(othersBefore > 0.05 && othersAfter < othersBefore / 5, "the other biomes are dimmed: " + othersBefore + " -> " + othersAfter);
+
+        // Closing and opening the map again keeps the highlighted biomes.
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitFor(mc -> VersionedScreens.current(mc) == null);
+        context.getInput().pressKey(KeyMapping.get("key.chunkbasemod.open_seed_map"));
+        context.waitForScreen(SeedMapScreen.class);
+        context.waitFor(mc -> screen(mc).map() != null && screen(mc).map().isReady(), 600);
+        assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiomes()).equals(Set.of(target, second)), "kept when the map is opened again");
+
+        findBiomes(context, model, Set.of(target, second));
+        shiftClickToggles(context);
+
+        // "None" unchecks everything: no highlight for the tests after this one.
+        clickExact(context, "chunkbasemod.picker.none");
+        assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiomes().isEmpty()), "None unchecks every biome");
         clickExact(context, "chunkbasemod.tool.biome");
-        assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiome().isPresent()), "the highlight stays when the panel closes");
+    }
+
+    /** Types part of the biome's name in the filter with real keys, then clicks its row. */
+    private static void pickBiome(ClientGameTestContext context, ResourceKey<Biome> biome) {
+        String name = I18n.get(biome.identifier().toLanguageKey("biome"));
+        String typed = name.toLowerCase(Locale.ROOT).substring(0, Math.min(name.length(), 6));
+        context.getInput().typeChars(typed);
+        context.waitTicks(2);
+        List<String> rows = context.computeOnClient(mc -> screen(mc).pickerRows());
+        assertThat(rows.contains(biome.identifier().toString()) && rows.size() < 20, "the filter \"" + typed + "\" keeps " + biome.identifier() + ": " + rows);
+        clickWidgetAt(context, mc -> screen(mc).biomeRow(biome));
+        assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiomes().contains(biome)), "checked " + biome.identifier());
+    }
+
+    /** "Find nearest", then "Next", then "Pin it", with real clicks. */
+    private static void findBiomes(ClientGameTestContext context, WorldModel model, Set<ResourceKey<Biome>> biomes) {
+        clickExact(context, "chunkbasemod.tool.biome");
+        BufferedImage before = read(context.takeScreenshot("map_tools_biome_find_before"));
+        long start = System.nanoTime();
+        clickExact(context, "chunkbasemod.tool.biome.find");
+        context.waitFor(mc -> !screen(mc).searchingBiome() && screen(mc).nearestBiome().isPresent(), 2400);
+        long millis = (System.nanoTime() - start) / 1_000_000;
+        NearestBiome first = context.computeOnClient(mc -> screen(mc).nearestBiome().orElseThrow());
+        NearestBiome.Spot spot = first.spot().orElseThrow(() -> new AssertionError("expected: one of " + biomes + " near the player"));
+        assertThat(biomes.contains(model.biomeAt(spot.blockX(), SeedMap.SAMPLE_Y, spot.blockZ())), "the block found is in a highlighted biome: " + spot);
+        double[] centre = context.computeOnClient(mc -> screen(mc).centre());
+        assertThat(centre[0] == spot.blockX() + 0.5 && centre[1] == spot.blockZ() + 0.5, "the map centred on the block found");
+        String line = I18n.get("chunkbasemod.tool.biome.found.player", I18n.get(spot.biome().identifier().toLanguageKey("biome")), spot.blockX(),
+            spot.blockZ(), Math.round(first.distance()));
+        assertThat(context.computeOnClient(mc -> screen(mc).statusLines()).contains(line), "status shows \"" + line + "\"");
+        moveCursor(context, 60, -100);
+        context.waitTicks(10);
+        Path shot = context.takeScreenshot("map_tools_biome_find");
+        long marker = count(read(shot), Set.of(PULSE)) - count(before, Set.of(PULSE));
+        LOGGER.info("[ChunkBaseModTools] Nearest of {}: {} at {} blocks, in {} ms, {} marker pixels: {}", biomes, spot, Math.round(first.distance()),
+            millis, marker, shot.toAbsolutePath());
+        assertThat(marker > 30, "the block found is marked: " + marker);
+
+        clickExact(context, "chunkbasemod.tool.biome.next");
+        context.waitFor(mc -> !screen(mc).searchingBiome() && screen(mc).nearestBiome().isPresent()
+            && !screen(mc).nearestBiome().get().spot().equals(first.spot()), 2400);
+        NearestBiome next = context.computeOnClient(mc -> screen(mc).nearestBiome().orElseThrow());
+        NearestBiome.Spot nextSpot = next.spot().orElseThrow(() -> new AssertionError("expected: another patch"));
+        assertThat(next.distance() >= first.distance() && !first.excluding().contains(nextSpot.blockX(), nextSpot.blockZ()),
+            "a patch further away, not the first one: " + nextSpot + " at " + next.distance());
+        assertThat(biomes.contains(model.biomeAt(nextSpot.blockX(), SeedMap.SAMPLE_Y, nextSpot.blockZ())), "in a highlighted biome");
+        String nextLine = I18n.get("chunkbasemod.tool.biome.next_found.player", I18n.get(nextSpot.biome().identifier().toLanguageKey("biome")), 2,
+            nextSpot.blockX(), nextSpot.blockZ(), Math.round(next.distance()));
+        assertThat(context.computeOnClient(mc -> screen(mc).statusLines()).contains(nextLine), "status shows \"" + nextLine + "\"");
+        moveCursor(context, 60, -100);
+        context.waitTicks(5);
+        Path nextShot = context.takeScreenshot("map_tools_biome_next");
+        LOGGER.info("[ChunkBaseModTools] Next patch: {} at {} blocks: {}", nextSpot, Math.round(next.distance()), nextShot.toAbsolutePath());
+
+        clickExact(context, "chunkbasemod.tool.biome.pin");
+        Pin pin = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().all().stream()
+            .filter(p -> p.x() == nextSpot.blockX() && p.z() == nextSpot.blockZ()).findFirst()
+            .orElseThrow(() -> new AssertionError("expected: a Pin at " + nextSpot)));
+        assertThat(pin.name().equals(I18n.get(nextSpot.biome().identifier().toLanguageKey("biome"))), "the Pin is named after the biome: " + pin.name());
+        context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(pin.id()));
+    }
+
+    /** Shift + a real click on the map adds the biome under the mouse, a second one removes it; no point is marked. */
+    private static void shiftClickToggles(ClientGameTestContext context) {
+        int[] marked = context.computeOnClient(mc -> screen(mc).markedPoint());
+        moveCursor(context, 40, -60);
+        context.waitTicks(5);
+        ResourceKey<Biome> under = context.computeOnClient(mc -> {
+            double scale = mc.getWindow().getGuiScale();
+            return screen(mc).biomeUnder(mc.mouseHandler.xpos() / scale, mc.mouseHandler.ypos() / scale)
+                .orElseThrow(() -> new AssertionError("expected: a biome drawn under the mouse"));
+        });
+        Set<ResourceKey<Biome>> before = context.computeOnClient(mc -> screen(mc).highlightedBiomes());
+        context.getInput().holdShift();
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.getInput().releaseShift();
+        context.waitTicks(2);
+        Set<ResourceKey<Biome>> after = context.computeOnClient(mc -> screen(mc).highlightedBiomes());
+        assertThat(after.contains(under) != before.contains(under) && after.size() == before.size() + (before.contains(under) ? -1 : 1),
+            "Shift+click toggles " + under.identifier() + ": " + before + " -> " + after);
+        context.getInput().holdShift();
+        context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.getInput().releaseShift();
+        context.waitTicks(2);
+        assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiomes()).equals(before), "a second Shift+click toggles it back");
+        assertThat(java.util.Arrays.equals(marked, context.computeOnClient(mc -> screen(mc).markedPoint())), "Shift+click marks no point");
+        LOGGER.info("[ChunkBaseModTools] Shift+click toggled {}", under.identifier());
     }
 
     private static void nearest(ClientGameTestContext context) {
         clickExact(context, "chunkbasemod.tool.nearest");
-        assertThat(context.computeOnClient(mc -> cycleButton(mc).getValue() == FeatureKind.VILLAGE), "villages first");
+        assertThat(context.computeOnClient(mc -> screen(mc).nearestKinds()).equals(Set.of(FeatureKind.VILLAGE)), "villages checked by default");
+        assertThat(context.computeOnClient(mc -> screen(mc).pickerFilterFocused()), "the filter has the focus");
         double[] player = context.computeOnClient(mc -> new double[] {mc.player.getX(), mc.player.getZ()});
         BufferedImage before = read(context.takeScreenshot("map_tools_nearest_before"));
         long start = System.nanoTime();
@@ -187,7 +323,8 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         context.waitFor(mc -> !screen(mc).searchingNearest() && screen(mc).nearestFeature().isPresent(), 2400);
         long uiMillis = (System.nanoTime() - start) / 1_000_000;
         NearestFeature found = context.computeOnClient(mc -> screen(mc).nearestFeature().orElseThrow());
-        NearestFeature expected = WorldModel.create(SEED, Level.OVERWORLD).nearestFeature(FeatureKind.VILLAGE, player[0], player[1], 10_000);
+        WorldModel model = WorldModel.create(SEED, Level.OVERWORLD);
+        NearestFeature expected = model.nearestFeature(FeatureKind.VILLAGE, player[0], player[1], 10_000);
         assertThat(found.feature().isPresent() && found.feature().equals(expected.feature()),
             "the same village as the World Model: " + found.feature() + " vs " + expected.feature());
         Feature village = found.feature().get();
@@ -198,7 +335,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         List<String> status = context.computeOnClient(mc -> screen(mc).statusLines());
         assertThat(status.contains(line), "status shows \"" + line + "\": " + status);
 
-        moveCursor(context, 0, -100);
+        moveCursor(context, 60, -100);
         context.waitTicks(10);
         Path shot = context.takeScreenshot("map_tools_nearest");
         long pulse = count(read(shot), Set.of(PULSE)) - count(before, Set.of(PULSE));
@@ -206,10 +343,36 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
             Math.round(player[0]), Math.round(player[1]), village, Math.round(found.distance()), uiMillis, pulse, shot.toAbsolutePath());
         assertThat(pulse > 30, "the found village is framed: " + pulse + " frame pixels");
 
-        // Another kind, picked by clicking through the list.
-        for (int i = 0; i < 20 && context.computeOnClient(mc -> cycleButton(mc).getValue() != FeatureKind.ANCIENT_CITY); i++) {
-            clickCycleButton(context);
-        }
+        // Several kinds: villages and the pillager outposts checked through the filter, the nearest of either.
+        clickWidget(context, mc -> screen(mc).children().stream().filter(EditBox.class::isInstance).map(AbstractWidget.class::cast).findFirst().orElseThrow());
+        context.getInput().typeChars("outpost");
+        context.waitTicks(2);
+        assertThat(context.computeOnClient(mc -> screen(mc).pickerRows()).equals(List.of("chunkbasemod:pillager_outpost")), "the filter keeps the outposts");
+        clickWidgetAt(context, mc -> screen(mc).featureKindRow(FeatureKind.PILLAGER_OUTPOST));
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitTicks(2);
+        Set<FeatureKind> both = Set.of(FeatureKind.VILLAGE, FeatureKind.PILLAGER_OUTPOST);
+        assertThat(context.computeOnClient(mc -> screen(mc).nearestKinds()).equals(both), "villages and outposts checked");
+        moveCursor(context, -200, -100);
+        context.waitTicks(5);
+        Path pickerShot = context.takeScreenshot("map_tools_nearest_picker");
+        LOGGER.info("[ChunkBaseModTools] Nearest picker: {}", pickerShot.toAbsolutePath());
+        clickExact(context, "chunkbasemod.tool.nearest.find");
+        context.waitFor(mc -> !screen(mc).searchingNearest() && screen(mc).nearestFeature().isPresent(), 2400);
+        NearestFeature either = context.computeOnClient(mc -> screen(mc).nearestFeature().orElseThrow());
+        NearestFeature outpost = model.nearestFeature(FeatureKind.PILLAGER_OUTPOST, player[0], player[1], 10_000);
+        Optional<Feature> closer = outpost.feature().isPresent() && outpost.distance() < expected.distance() ? outpost.feature() : expected.feature();
+        LOGGER.info("[ChunkBaseModTools] Nearest village or outpost: {} (village {} blocks, outpost {} blocks)", either.feature(),
+            Math.round(expected.distance()), Math.round(outpost.distance()));
+        assertThat(either.feature().equals(closer), "the closer of the nearest village and outpost: " + either.feature() + " vs " + closer);
+
+        // Only ancient cities: None, then the filter.
+        clickExact(context, "chunkbasemod.picker.none");
+        clickWidget(context, mc -> screen(mc).children().stream().filter(EditBox.class::isInstance).map(AbstractWidget.class::cast).findFirst().orElseThrow());
+        context.getInput().typeChars("ancient");
+        context.waitTicks(2);
+        clickWidgetAt(context, mc -> screen(mc).featureKindRow(FeatureKind.ANCIENT_CITY));
+        assertThat(context.computeOnClient(mc -> screen(mc).nearestKinds()).equals(Set.of(FeatureKind.ANCIENT_CITY)), "only ancient cities checked");
         start = System.nanoTime();
         clickExact(context, "chunkbasemod.tool.nearest.find");
         context.waitFor(mc -> !screen(mc).searchingNearest() && screen(mc).nearestFeature().isPresent()
@@ -218,6 +381,13 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         LOGGER.info("[ChunkBaseModTools] Nearest ancient city from the player: {}, {} blocks, found in {} ms (from the click, in game)",
             city.feature(), Math.round(city.distance()), (System.nanoTime() - start) / 1_000_000);
         assertThat(city.feature().isPresent() && city.feature().get().checked(), "an ancient city found");
+
+        // Back to villages alone, for the tests after this one.
+        clickExact(context, "chunkbasemod.picker.none");
+        context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        context.waitTicks(2);
+        clickWidgetAt(context, mc -> screen(mc).featureKindRow(FeatureKind.VILLAGE));
+        assertThat(context.computeOnClient(mc -> screen(mc).nearestKinds()).equals(Set.of(FeatureKind.VILLAGE)), "villages alone again");
     }
 
     // --- Input helpers ---
@@ -276,22 +446,28 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         throw new AssertionError("expected: " + key + " reachable with Tab");
     }
 
-    @SuppressWarnings("unchecked")
-    private static <T> CycleButton<T> cycleButton(Minecraft mc) {
-        return (CycleButton<T>) screen(mc).children().stream().filter(CycleButton.class::isInstance).findFirst()
-            .orElseThrow(() -> new AssertionError("expected: the tool's picker"));
+    /** Clicks the middle of the widget {@code widget} gives. */
+    private static void clickWidget(ClientGameTestContext context, Function<Minecraft, AbstractWidget> widget) {
+        clickWidgetAt(context, mc -> {
+            AbstractWidget w = widget.apply(mc);
+            return new int[] {w.getX(), w.getY(), w.getWidth(), w.getHeight()};
+        });
     }
 
-    private static void clickCycleButton(ClientGameTestContext context) {
+    /** Clicks the middle of the GUI rectangle {x, y, width, height} {@code bounds} gives (null: not on screen). */
+    private static void clickWidgetAt(ClientGameTestContext context, Function<Minecraft, int[]> bounds) {
         double[] at = context.computeOnClient(mc -> {
-            CycleButton<?> button = cycleButton(mc);
+            int[] b = bounds.apply(mc);
+            if (b == null) {
+                throw new AssertionError("expected: the row or widget on screen");
+            }
             double scale = mc.getWindow().getGuiScale();
-            return new double[] {(button.getX() + button.getWidth() / 2.0) * scale, (button.getY() + button.getHeight() / 2.0) * scale};
+            return new double[] {(b[0] + b[2] / 2.0) * scale, (b[1] + b[3] / 2.0) * scale};
         });
         context.getInput().setCursorPos(at[0], at[1]);
         context.waitTick();
         context.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-        context.waitTick();
+        context.waitTicks(2);
     }
 
     /** Puts the mouse ({@code dx}, {@code dy}) GUI pixels from the centre of the screen, on a whole window pixel. */

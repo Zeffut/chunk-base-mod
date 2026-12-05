@@ -1,6 +1,7 @@
 package dev.zeffut.chunkbasemod.client.map;
 
 import dev.zeffut.chunkbasemod.Constants;
+import dev.zeffut.chunkbasemod.map.BiomePalette;
 import dev.zeffut.chunkbasemod.map.MapCamera;
 import dev.zeffut.chunkbasemod.map.MeasureTool;
 import dev.zeffut.chunkbasemod.map.SeedMap;
@@ -8,13 +9,18 @@ import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.Pins;
 import dev.zeffut.chunkbasemod.world.Feature;
 import dev.zeffut.chunkbasemod.world.FeatureKind;
+import dev.zeffut.chunkbasemod.world.NearestBiome;
 import dev.zeffut.chunkbasemod.world.NearestFeature;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -25,10 +31,10 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.resources.language.I18n;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
@@ -44,24 +50,31 @@ import org.jspecify.annotations.Nullable;
  * <ul>
  *   <li><b>Go to</b>: X and Z fields and "Go" (or Enter in a field) centre the map on that block of the dimension
  *   shown.</li>
- *   <li><b>Nearest</b>: a Feature Kind of the dimension and "Find": the nearest checked Feature from the player (or
- *   from the map centre when the player is in another dimension), searched in the background; the map centres on it,
- *   which pulses, and the status panel gives its distance, or that there is none within {@link #NEAREST_RADIUS}. Once
- *   found, a button marks it Completed or unmarks it (the keyboard's way to the Shift + right-click on the map). While
- *   Completed Features are hidden, searches skip them.</li>
- *   <li><b>Biome</b>: a biome of the dimension, which keeps its colour while the others are dimmed (the tiles are
- *   recoloured, not sampled again). Stays on when the panel closes.</li>
+ *   <li><b>Nearest</b>: Feature Kinds of the dimension checked in a {@link SearchablePicker} and "Find": the nearest
+ *   checked Feature of any of them from the player (or from the map centre when the player is in another dimension),
+ *   searched in the background; the map centres on it, which pulses, and the status panel gives its distance, or that
+ *   there is none within {@link #NEAREST_RADIUS}. Once found, a button marks it Completed or unmarks it (the keyboard's
+ *   way to the Shift + right-click on the map). While Completed Features are hidden, searches skip them.</li>
+ *   <li><b>Biome</b>: biomes of the dimension checked in a {@link SearchablePicker}: they keep their colour while the
+ *   others are dimmed (the tiles are recoloured, not sampled again); stays on when the panel closes. Shift + click on
+ *   the map adds or removes the biome under the mouse, panel open or not. "Find nearest" searches the nearest block in
+ *   a checked biome ({@link NearestBiome}), centres the map there and marks it; "Next" gives the next patch further
+ *   away; "Pin it" makes a Pin there.</li>
  *   <li><b>Pins</b>: the {@link PinsPanel}, to rename, delete or show the Pins (made by right-clicking the map).</li>
  *   <li><b>Measure</b>: while open, a click on the map sets the start then the end of a measurement instead of marking
  *   a point; a line and its length in blocks are drawn. Esc clears it, a second Esc leaves the tool.</li>
  * </ul>
- * Dragging always pans the map. Everything is forgotten when the dimension shown changes.
+ * Dragging always pans the map. The checked biomes and Feature Kinds are kept per dimension for the game session
+ * (closing the map or switching dimension keeps them); results, measurement and typed coordinates are forgotten when the
+ * dimension shown changes. Esc empties a picker's filter, then closes the tool.
  */
 final class MapToolbar {
 
     /** Nearest searches look this far, in blocks. */
     static final int NEAREST_RADIUS = 10_000;
     static final int ROW_HEIGHT = 16;
+    /** Widest a picker gets, in GUI pixels. */
+    private static final int PICKER_WIDTH = 210;
     private static final int GAP = 2;
     private static final int MEASURE = 0xFFFF6060;
     private static final int OUTLINE = 0xFF000000;
@@ -113,31 +126,56 @@ final class MapToolbar {
 
         /** The Features a nearest search leaves out now: the Completed ones while they are hidden. */
         Predicate<Feature> skippedInSearches();
+
+        /** The biome palette of the map (the pickers' swatches). */
+        BiomePalette palette();
+
+        /** Makes a Pin named {@code name} at block ({@code x}, {@code z}) of the dimension shown, and tells it in chat. */
+        void createPin(Component name, int x, int z);
+
+        /** Gives the keyboard focus to {@code widget}. */
+        void focus(GuiEventListener widget);
     }
 
-    /** A biome of the picker, or none (no highlight). */
-    record BiomeChoice(@Nullable ResourceKey<Biome> biome) {
-        Component name() {
-            return biome == null ? Component.translatable("chunkbasemod.tool.biome.none")
-                : Component.translatable(biome.identifier().toLanguageKey("biome"));
-        }
+    static Component biomeName(ResourceKey<Biome> biome) {
+        return Component.translatable(biome.identifier().toLanguageKey("biome"));
     }
 
     /** A finished search, kept to draw and describe it. */
-    record NearestResult(FeatureKind kind, NearestFeature nearest, boolean fromPlayer) {
+    record NearestResult(Set<FeatureKind> kinds, NearestFeature nearest, boolean fromPlayer) {
     }
+
+    /**
+     * A biome search, started or finished: the {@code index}-th patch (from 1) of {@code biomes} from the same starting
+     * block; {@code found} is null while it runs.
+     */
+    record BiomeResult(Set<ResourceKey<Biome>> biomes, @Nullable NearestBiome found, int index, boolean fromPlayer, double fromX, double fromZ) {
+    }
+
+    /** Biomes highlighted, per dimension, for the game session (ticket 30). */
+    private static final Map<ResourceKey<Level>, Set<ResourceKey<Biome>>> HIGHLIGHTED = new HashMap<>();
+    /** Feature Kinds checked in the Nearest tool, per dimension, for the game session. */
+    private static final Map<ResourceKey<Level>, Set<FeatureKind>> NEAREST_KINDS = new HashMap<>();
 
     private final Host host;
     private @Nullable Tool open;
     private String goToX = "", goToZ = "";
     private boolean goToInvalid;
-    private @Nullable FeatureKind nearestKind;
     private @Nullable CompletableFuture<NearestFeature> search;
-    private @Nullable FeatureKind searchKind;
+    private Set<FeatureKind> searchKinds = Set.of();
     private boolean searchFromPlayer;
     private @Nullable NearestResult nearest;
     private boolean searchFailed;
-    private @Nullable ResourceKey<Biome> highlighted;
+    private @Nullable CompletableFuture<NearestBiome> biomeSearch;
+    /** The biome search running, its {@code found} still null. */
+    private @Nullable BiomeResult biomeSearchStart;
+    /** The last biome search finished, its {@code found} set. */
+    private @Nullable BiomeResult biomeResult;
+    private boolean biomeSearchFailed;
+    private final SearchablePicker<ResourceKey<Biome>> biomePicker;
+    private final SearchablePicker<FeatureKind> kindPicker;
+    /** The action buttons of the open picker tool, kept to follow the checked rows without rebuilding the screen. */
+    private @Nullable Button findButton, nextButton, pinButton;
     private final MeasureTool measure = new MeasureTool();
     private @Nullable EditBox xField, zField;
     private int top;
@@ -145,6 +183,34 @@ final class MapToolbar {
 
     MapToolbar(Host host) {
         this.host = host;
+        this.biomePicker = new SearchablePicker<>(this::biomeEntries, new SearchablePicker.Selection<>() {
+            @Override
+            public boolean contains(ResourceKey<Biome> biome) {
+                return highlightedSet().contains(biome);
+            }
+
+            @Override
+            public void set(ResourceKey<Biome> biome, boolean checked) {
+                setHighlighted(biome, checked);
+            }
+        }, Component.translatable("chunkbasemod.tool.biome.list"));
+        this.kindPicker = new SearchablePicker<>(this::kindEntries, new SearchablePicker.Selection<>() {
+            @Override
+            public boolean contains(FeatureKind kind) {
+                return nearestKinds().contains(kind);
+            }
+
+            @Override
+            public void set(FeatureKind kind, boolean checked) {
+                Set<FeatureKind> kinds = nearestKinds();
+                if (checked) {
+                    kinds.add(kind);
+                } else {
+                    kinds.remove(kind);
+                }
+                refreshButtons();
+            }
+        }, Component.translatable("chunkbasemod.tool.nearest.list"));
         this.pinsPanel = new PinsPanel(new PinsPanel.Host() {
             @Override
             public Optional<Pins> pins() {
@@ -172,7 +238,7 @@ final class MapToolbar {
      * Builds the tool buttons from {@code x} on the row at {@code rowY} if they fit before {@code maxRight}, on the
      * row above from the left edge otherwise, then the open tool's panel above them; adds them with {@code add}.
      */
-    void init(Font font, int x, int rowY, int maxRight, Consumer<AbstractWidget> add) {
+    void init(Font font, int x, int rowY, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
         int buttonsWidth = 0;
         for (Tool tool : Tool.values()) {
             buttonsWidth += font.width(tool.label()) + 12 + GAP;
@@ -182,6 +248,7 @@ final class MapToolbar {
             rowY -= ROW_HEIGHT + GAP;
         }
         top = rowY;
+        findButton = nextButton = pinButton = null;
         for (Tool tool : Tool.values()) {
             Component label = tool == open ? tool.label().copy().withStyle(ChatFormatting.YELLOW, ChatFormatting.UNDERLINE) : tool.label();
             Button button = Button.builder(label, pressed -> toggle(tool))
@@ -198,8 +265,8 @@ final class MapToolbar {
         top = panelY;
         switch (open) {
             case GO_TO -> goToPanel(font, panelY, add);
-            case NEAREST -> nearestPanel(font, panelY, add);
-            case BIOME -> biomePanel(font, panelY, add);
+            case NEAREST -> top = nearestPanel(font, panelY, maxRight, screenHeight, add);
+            case BIOME -> top = biomePanel(font, panelY, maxRight, screenHeight, add);
             case PINS -> top = pinsPanel.init(font, panelY, add);
             case MEASURE -> add.accept(Button.builder(Component.translatable("chunkbasemod.tool.measure.clear"), pressed -> measure.clear())
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.measure.clear.tooltip")))
@@ -244,25 +311,55 @@ final class MapToolbar {
         return new StringWidget(x, y + 4, 8, 9, Component.literal(text), font);
     }
 
-    private void nearestPanel(Font font, int y, Consumer<AbstractWidget> add) {
-        List<FeatureKind> kinds = Arrays.stream(FeatureKind.values()).filter(kind -> kind.dimension().equals(host.dimension())).toList();
+    /** The Feature Kinds of the dimension shown, in their order, with their icons. */
+    private List<SearchablePicker.Entry<FeatureKind>> kindEntries() {
+        return Arrays.stream(FeatureKind.values()).filter(kind -> kind.dimension().equals(host.dimension()))
+            .map(kind -> new SearchablePicker.Entry<>(kind, kindName(kind), Constants.MOD_ID + ":" + kind.id(),
+                (graphics, x, y) -> FeatureIcons.draw(graphics, kind, x - 1, y - 1, 12, 0xFFFFFFFF)))
+            .toList();
+    }
+
+    /** The biomes of the dimension shown, by translated name, with their map colours. */
+    private List<SearchablePicker.Entry<ResourceKey<Biome>>> biomeEntries() {
+        SeedMap map = host.map();
+        if (map == null) {
+            return List.of();
+        }
+        BiomePalette palette = host.palette();
+        return map.biomes().stream()
+            .map(biome -> new SearchablePicker.Entry<>(biome, biomeName(biome), biome.identifier().toString(),
+                SearchablePicker.Icon.swatch(palette.argb(biome.identifier().toString()))))
+            .sorted(Comparator.comparing(entry -> PickerFilter.fold(entry.name().getString())))
+            .toList();
+    }
+
+    /**
+     * Lays {@code picker} out above the action row at {@code actionsY}: as many rows as fit between the lower part of
+     * the screen (the status panel keeps its top lines) and the action row, 12 at most. Returns the panel's top.
+     */
+    private int picker(SearchablePicker<?> picker, int rowCount, Font font, int actionsY, int maxRight, int screenHeight,
+                       Consumer<AbstractWidget> add) {
+        int bottom = actionsY - GAP - 2;
+        int minTop = Math.max(30, screenHeight * 3 / 10);
+        int wanted = SearchablePicker.height(Math.clamp(rowCount, 3, 12));
+        int pickerTop = Math.max(minTop, bottom - wanted);
+        int width = Math.min(PICKER_WIDTH, maxRight - 3 * GAP);
+        picker.init(font, GAP + 2, pickerTop, width, bottom, add, host::focus);
+        return pickerTop - 2;
+    }
+
+    private int nearestPanel(Font font, int y, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
+        List<SearchablePicker.Entry<FeatureKind>> kinds = kindEntries();
         if (kinds.isEmpty()) {
-            return;
+            return y;
         }
-        if (nearestKind == null || !kinds.contains(nearestKind)) {
-            nearestKind = kinds.getFirst();
-        }
-        int width = kinds.stream().mapToInt(kind -> font.width(kindName(kind))).max().orElse(60) + 16;
-        add.accept(CycleButton.builder(MapToolbar::kindName, nearestKind)
-            .withValues(kinds)
-            .displayOnlyValue()
-            .withTooltip(value -> Tooltip.create(Component.translatable("chunkbasemod.tool.nearest.kind.tooltip")))
-            .create(GAP, y, width, ROW_HEIGHT, Component.translatable("chunkbasemod.tool.nearest.kind"), (button, value) -> nearestKind = value));
         Component find = Component.translatable("chunkbasemod.tool.nearest.find");
         int findWidth = font.width(find) + 12;
-        add.accept(Button.builder(find, pressed -> findNearest())
+        findButton = Button.builder(find, pressed -> findNearest())
             .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.nearest.find.tooltip", NEAREST_RADIUS)))
-            .bounds(GAP + width + GAP, y, findWidth, ROW_HEIGHT).build());
+            .bounds(GAP, y, findWidth, ROW_HEIGHT).build();
+        add.accept(findButton);
+        refreshButtons();
         Optional<Feature> found = nearest == null ? Optional.empty() : nearest.nearest().feature();
         if (found.isPresent()) {
             Feature feature = found.get();
@@ -270,29 +367,47 @@ final class MapToolbar {
             Component label = Component.translatable(key);
             add.accept(Button.builder(label, pressed -> host.toggleCompleted(feature))
                 .tooltip(Tooltip.create(Component.translatable(key + ".tooltip")))
-                .bounds(GAP + width + GAP + findWidth + GAP, y, font.width(label) + 12, ROW_HEIGHT).build());
+                .bounds(GAP + findWidth + GAP, y, font.width(label) + 12, ROW_HEIGHT).build());
         }
+        return picker(kindPicker, kinds.size(), font, y, maxRight, screenHeight, add);
     }
 
-    private void biomePanel(Font font, int y, Consumer<AbstractWidget> add) {
-        SeedMap map = host.map();
-        List<BiomeChoice> choices = new ArrayList<>();
-        choices.add(new BiomeChoice(null));
-        if (map != null) {
-            map.biomes().stream().map(BiomeChoice::new)
-                .sorted(Comparator.comparing(choice -> choice.name().getString().toLowerCase(Locale.ROOT)))
-                .forEach(choices::add);
+    private int biomePanel(Font font, int y, int maxRight, int screenHeight, Consumer<AbstractWidget> add) {
+        int x = GAP;
+        Component find = Component.translatable("chunkbasemod.tool.biome.find");
+        findButton = Button.builder(find, pressed -> findNearestBiome())
+            .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.biome.find.tooltip", NEAREST_RADIUS)))
+            .bounds(x, y, font.width(find) + 12, ROW_HEIGHT).build();
+        add.accept(findButton);
+        x += findButton.getWidth() + GAP;
+        Component next = Component.translatable("chunkbasemod.tool.biome.next");
+        nextButton = Button.builder(next, pressed -> nextBiome())
+            .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.biome.next.tooltip", NearestBiome.PATCH_RADIUS)))
+            .bounds(x, y, font.width(next) + 12, ROW_HEIGHT).build();
+        add.accept(nextButton);
+        x += nextButton.getWidth() + GAP;
+        Component pin = Component.translatable("chunkbasemod.tool.biome.pin");
+        pinButton = Button.builder(pin, pressed -> pinBiomeResult())
+            .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.biome.pin.tooltip")))
+            .bounds(x, y, font.width(pin) + 12, ROW_HEIGHT).build();
+        add.accept(pinButton);
+        refreshButtons();
+        return picker(biomePicker, biomeEntries().size(), font, y, maxRight, screenHeight, add);
+    }
+
+    /** Greys out the action buttons that have nothing to act on (nothing checked, no result, a search running). */
+    private void refreshButtons() {
+        if (open == Tool.NEAREST && findButton != null) {
+            findButton.active = !nearestKinds().isEmpty();
+        } else if (open == Tool.BIOME && findButton != null) {
+            findButton.active = !highlightedSet().isEmpty();
+            if (nextButton != null) {
+                nextButton.active = canFindNextBiome();
+            }
+            if (pinButton != null) {
+                pinButton.active = biomeResult != null && biomeResult.found().spot().isPresent() && host.pins().isPresent();
+            }
         }
-        BiomeChoice current = new BiomeChoice(highlighted);
-        if (!choices.contains(current)) {
-            current = choices.getFirst();
-        }
-        int width = Math.min(170, choices.stream().mapToInt(choice -> font.width(choice.name())).max().orElse(60) + 16);
-        add.accept(CycleButton.builder(BiomeChoice::name, current)
-            .withValues(choices)
-            .displayOnlyValue()
-            .withTooltip(value -> Tooltip.create(Component.translatable("chunkbasemod.tool.biome.choice.tooltip")))
-            .create(GAP, y, width, ROW_HEIGHT, Component.translatable("chunkbasemod.tool.biome.choice"), (button, value) -> highlighted = value.biome()));
     }
 
     private static Component kindName(FeatureKind kind) {
@@ -313,6 +428,12 @@ final class MapToolbar {
             open = null;
         } else {
             open = tool;
+            // Typing goes straight to the filter of a picker.
+            if (tool == Tool.BIOME) {
+                biomePicker.focusFilterNext();
+            } else if (tool == Tool.NEAREST) {
+                kindPicker.focusFilterNext();
+            }
         }
         host.relayout();
     }
@@ -342,17 +463,97 @@ final class MapToolbar {
         return measure;
     }
 
-    /** The biome highlighted, if any. */
-    Optional<ResourceKey<Biome>> highlighted() {
-        return Optional.ofNullable(highlighted);
+    /** The biomes highlighted in the dimension shown (a live, modifiable set). */
+    private Set<ResourceKey<Biome>> highlightedSet() {
+        return HIGHLIGHTED.computeIfAbsent(host.dimension(), dimension -> new LinkedHashSet<>());
     }
 
-    void setHighlighted(@Nullable ResourceKey<Biome> biome) {
-        highlighted = biome;
+    /** The biomes highlighted in the dimension shown. */
+    Set<ResourceKey<Biome>> highlighted() {
+        return Set.copyOf(highlightedSet());
+    }
+
+    /** Highlights {@code biome}, or stops highlighting it. */
+    void setHighlighted(ResourceKey<Biome> biome, boolean highlighted) {
+        Set<ResourceKey<Biome>> set = highlightedSet();
+        if (highlighted) {
+            set.add(biome);
+        } else {
+            set.remove(biome);
+        }
+        refreshButtons();
+    }
+
+    /** Shift + click on the map: adds {@code biome} to the highlighted biomes, or removes it. */
+    void toggleHighlighted(ResourceKey<Biome> biome) {
+        setHighlighted(biome, !highlightedSet().contains(biome));
+    }
+
+    /** The Feature Kinds checked in the Nearest tool for the dimension shown (a live set; the first kind by default). */
+    private Set<FeatureKind> nearestKinds() {
+        return NEAREST_KINDS.computeIfAbsent(host.dimension(), dimension -> {
+            Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
+            Arrays.stream(FeatureKind.values()).filter(kind -> kind.dimension().equals(dimension)).findFirst().ifPresent(kinds::add);
+            return kinds;
+        });
+    }
+
+    /** The Feature Kinds checked in the Nearest tool for the dimension shown. */
+    Set<FeatureKind> checkedKinds() {
+        Set<FeatureKind> kinds = nearestKinds();
+        return kinds.isEmpty() ? Set.of() : Set.copyOf(EnumSet.copyOf(kinds));
     }
 
     Optional<NearestResult> nearest() {
         return Optional.ofNullable(nearest);
+    }
+
+    /** The last biome search finished, if any. */
+    Optional<BiomeResult> biomeResult() {
+        return Optional.ofNullable(biomeResult);
+    }
+
+    boolean searchingBiome() {
+        return biomeSearch != null && !biomeSearch.isDone();
+    }
+
+    /** The picker of the open tool, if it has one. */
+    private @Nullable SearchablePicker<?> openPicker() {
+        return open == Tool.BIOME ? biomePicker : open == Tool.NEAREST ? kindPicker : null;
+    }
+
+    /** The screen rectangle {x, y, width, height} of a biome's row in the open Biome picker, if in view (tests). */
+    int @Nullable [] biomeRow(ResourceKey<Biome> biome) {
+        return open == Tool.BIOME ? biomePicker.rowBounds(biome) : null;
+    }
+
+    /** The screen rectangle of a Feature Kind's row in the open Nearest picker, if in view (tests). */
+    int @Nullable [] kindRow(FeatureKind kind) {
+        return open == Tool.NEAREST ? kindPicker.rowBounds(kind) : null;
+    }
+
+    /** The ids of the rows the open picker's filter shows (tests). */
+    List<String> pickerRows() {
+        SearchablePicker<?> picker = openPicker();
+        return picker == null ? List.of() : picker.shown().stream().map(SearchablePicker.Entry::id).toList();
+    }
+
+    /** True if the open picker's filter field has the focus (tests). */
+    boolean pickerFilterFocused() {
+        SearchablePicker<?> picker = openPicker();
+        return picker != null && picker.field() != null && picker.field().isFocused();
+    }
+
+    /** Scrolls the open picker's list when the mouse is over it; true if it was. */
+    boolean mouseScrolled(double x, double y, double scrollY) {
+        SearchablePicker<?> picker = openPicker();
+        return picker != null && picker.mouseScrolled(x, y, scrollY);
+    }
+
+    /** True if ({@code x}, {@code y}) is over the open picker's panel. */
+    boolean overPanel(double x, double y) {
+        SearchablePicker<?> picker = openPicker();
+        return picker != null && picker.contains(x, y);
     }
 
     boolean searching() {
@@ -394,20 +595,64 @@ final class MapToolbar {
     /** Starts the nearest search for the chosen kind (the "Find" button, tests and tooling). */
     void findNearest() {
         SeedMap map = host.map();
-        if (map == null || nearestKind == null) {
+        Set<FeatureKind> kinds = checkedKinds();
+        if (map == null || kinds.isEmpty()) {
             return;
         }
         Optional<double[]> player = host.playerPosition();
         double[] from = player.orElseGet(() -> new double[] {host.camera().centreX(), host.camera().centreZ()});
-        searchKind = nearestKind;
+        searchKinds = kinds;
         searchFromPlayer = player.isPresent();
         searchFailed = false;
         nearest = null;
-        search = map.nearest(nearestKind, from[0], from[1], NEAREST_RADIUS, host.skippedInSearches());
+        search = map.nearest(kinds, from[0], from[1], NEAREST_RADIUS, host.skippedInSearches());
+    }
+
+    /** Starts the search of the nearest block in a highlighted biome ("Find nearest", tests and tooling). */
+    void findNearestBiome() {
+        SeedMap map = host.map();
+        Set<ResourceKey<Biome>> biomes = highlighted();
+        if (map == null || biomes.isEmpty()) {
+            return;
+        }
+        Optional<double[]> player = host.playerPosition();
+        double[] from = player.orElseGet(() -> new double[] {host.camera().centreX(), host.camera().centreZ()});
+        startBiomeSearch(map, new BiomeResult(biomes, null, 1, player.isPresent(), from[0], from[1]), NearestBiome.Exclusions.none());
+    }
+
+    /** True if "Next" can look for another patch: a patch was found for the biomes highlighted now. */
+    private boolean canFindNextBiome() {
+        return biomeResult != null && biomeResult.found().spot().isPresent() && biomeResult.biomes().equals(highlighted()) && !searchingBiome();
+    }
+
+    /** Looks for the next patch of the same biomes, further from the same block ("Next", tests and tooling). */
+    void nextBiome() {
+        SeedMap map = host.map();
+        if (map == null || !canFindNextBiome()) {
+            return;
+        }
+        BiomeResult last = biomeResult;
+        startBiomeSearch(map, new BiomeResult(last.biomes(), null, last.index() + 1, last.fromPlayer(), last.fromX(), last.fromZ()),
+            last.found().excluding());
+    }
+
+    private void startBiomeSearch(SeedMap map, BiomeResult start, NearestBiome.Exclusions excluded) {
+        biomeSearchStart = start;
+        biomeSearchFailed = false;
+        biomeSearch = map.nearestBiome(start.biomes(), start.fromX(), start.fromZ(), NEAREST_RADIUS, excluded);
+        refreshButtons();
+    }
+
+    /** Makes a Pin of the biome block found, named after its biome ("Pin it"). */
+    void pinBiomeResult() {
+        if (biomeResult != null) {
+            biomeResult.found().spot().ifPresent(spot -> host.createPin(biomeName(spot.biome()), spot.blockX(), spot.blockZ()));
+        }
     }
 
     /** Each frame: takes a finished search, centring the map on its Feature. */
     void tick() {
+        tickBiomeSearch();
         CompletableFuture<NearestFeature> running = search;
         if (running == null || !running.isDone()) {
             return;
@@ -415,7 +660,7 @@ final class MapToolbar {
         search = null;
         try {
             NearestFeature found = running.join();
-            nearest = new NearestResult(searchKind, found, searchFromPlayer);
+            nearest = new NearestResult(searchKinds, found, searchFromPlayer);
             if (open == Tool.NEAREST) {
                 // Shows the Completed button for what was found.
                 host.relayout();
@@ -437,10 +682,40 @@ final class MapToolbar {
         }
     }
 
-    /** Forgets everything that belongs to the dimension shown (highlight, search, measurement). */
+    /** Takes a finished biome search: the map centres on the block found. */
+    private void tickBiomeSearch() {
+        CompletableFuture<NearestBiome> running = biomeSearch;
+        if (running == null || !running.isDone()) {
+            return;
+        }
+        biomeSearch = null;
+        BiomeResult start = biomeSearchStart;
+        biomeSearchStart = null;
+        try {
+            NearestBiome found = running.join();
+            if (start == null) {
+                return;
+            }
+            biomeResult = new BiomeResult(start.biomes(), found, start.index(), start.fromPlayer(), start.fromX(), start.fromZ());
+            found.spot().ifPresent(spot -> host.centreOn(spot.blockX() + 0.5, spot.blockZ() + 0.5));
+        } catch (CancellationException | CompletionException e) {
+            if (!(e instanceof CancellationException)) {
+                Constants.LOG.error("Nearest biome search failed", e);
+                biomeSearchFailed = true;
+            }
+        }
+        refreshButtons();
+    }
+
+    /** Forgets what belongs to the dimension shown (results, searches, measurement); the checked lists stay. */
     void dimensionChanged() {
-        highlighted = null;
         nearest = null;
+        biomeResult = null;
+        biomeSearchStart = null;
+        if (biomeSearch != null) {
+            biomeSearch.cancel(false);
+            biomeSearch = null;
+        }
         if (search != null) {
             search.cancel(false);
             search = null;
@@ -455,6 +730,10 @@ final class MapToolbar {
         if (open == Tool.MEASURE && measure.clear()) {
             return true;
         }
+        SearchablePicker<?> picker = openPicker();
+        if (picker != null && picker.escape()) {
+            return true;
+        }
         if (open != null) {
             toggle(open);
             return true;
@@ -466,18 +745,33 @@ final class MapToolbar {
     List<Component> statusLines() {
         List<Component> lines = new ArrayList<>();
         if (searching()) {
-            lines.add(Component.translatable("chunkbasemod.tool.nearest.searching", kindName(searchKind)));
+            lines.add(searchKinds.size() == 1
+                ? Component.translatable("chunkbasemod.tool.nearest.searching", kindName(searchKinds.iterator().next()))
+                : Component.translatable("chunkbasemod.tool.nearest.searching.many", searchKinds.size()));
         } else if (searchFailed) {
             lines.add(Component.translatable("chunkbasemod.tool.nearest.failed"));
         } else if (nearest != null) {
-            Component kind = kindName(nearest.kind());
-            lines.add(nearest.nearest().feature().<Component>map(feature -> Component.translatable(
-                    nearest.fromPlayer() ? "chunkbasemod.tool.nearest.found.player" : "chunkbasemod.tool.nearest.found.centre",
-                    kind, feature.blockX(), feature.blockZ(), Math.round(nearest.nearest().distance())))
-                .orElseGet(() -> Component.translatable("chunkbasemod.tool.nearest.none", kind, nearest.nearest().maxRadius())));
+            NearestResult result = nearest;
+            lines.add(result.nearest().feature().<Component>map(feature -> Component.translatable(
+                    result.fromPlayer() ? "chunkbasemod.tool.nearest.found.player" : "chunkbasemod.tool.nearest.found.centre",
+                    kindName(feature.kind()), feature.blockX(), feature.blockZ(), Math.round(result.nearest().distance())))
+                .orElseGet(() -> result.kinds().size() == 1
+                    ? Component.translatable("chunkbasemod.tool.nearest.none", kindName(result.kinds().iterator().next()), result.nearest().maxRadius())
+                    : Component.translatable("chunkbasemod.tool.nearest.none.many", result.nearest().maxRadius())));
         }
-        if (highlighted != null) {
-            lines.add(Component.translatable("chunkbasemod.tool.biome.highlighted", new BiomeChoice(highlighted).name()));
+        if (searchingBiome()) {
+            lines.add(Component.translatable("chunkbasemod.tool.biome.searching"));
+        } else if (biomeSearchFailed) {
+            lines.add(Component.translatable("chunkbasemod.tool.nearest.failed"));
+        } else if (biomeResult != null) {
+            lines.add(biomeResultText(biomeResult));
+        }
+        Set<ResourceKey<Biome>> highlighted = highlighted();
+        if (!highlighted.isEmpty()) {
+            Component names = highlighted.size() <= 3
+                ? Component.literal(String.join(", ", highlighted.stream().map(biome -> biomeName(biome).getString()).sorted().toList()))
+                : Component.translatable("chunkbasemod.tool.biome.count", highlighted.size());
+            lines.add(Component.translatable("chunkbasemod.tool.biome.highlighted", names));
         }
         if (open == Tool.MEASURE) {
             Optional<MeasureTool.Measurement> done = measure.measurement();
@@ -488,6 +782,19 @@ final class MapToolbar {
             }
         }
         return lines;
+    }
+
+    /** "Nearest Desert: X -524  Z -1052, 1019 blocks from you", "Next Desert (#2): ...", or that there is none (further). */
+    static Component biomeResultText(BiomeResult result) {
+        NearestBiome found = result.found();
+        String place = result.fromPlayer() ? "player" : "centre";
+        return found.spot().<Component>map(spot -> result.index() == 1
+                ? Component.translatable("chunkbasemod.tool.biome.found." + place, biomeName(spot.biome()), spot.blockX(), spot.blockZ(),
+                    Math.round(found.distance()))
+                : Component.translatable("chunkbasemod.tool.biome.next_found." + place, biomeName(spot.biome()), result.index(), spot.blockX(),
+                    spot.blockZ(), Math.round(found.distance())))
+            .orElseGet(() -> Component.translatable(result.index() == 1 ? "chunkbasemod.tool.biome.none" : "chunkbasemod.tool.biome.no_more",
+                found.maxRadius()));
     }
 
     /** "Distance: 345 blocks (X 300, Z 170)". */
@@ -507,6 +814,13 @@ final class MapToolbar {
         if (nearest != null) {
             nearest.nearest().feature().ifPresent(feature -> drawFound(graphics, camera, feature, width, height));
         }
+        if (biomeResult != null) {
+            biomeResult.found().spot().ifPresent(spot -> drawBiomeSpot(graphics, camera, spot, width, height));
+        }
+        SearchablePicker<?> picker = openPicker();
+        if (picker != null) {
+            picker.extractBacking(graphics);
+        }
         if (open == Tool.MEASURE) {
             int blockX = (int) Math.floor(camera.blockX(mouseX, width)), blockZ = (int) Math.floor(camera.blockZ(mouseY, height));
             measure.preview(blockX, blockZ).ifPresent(m -> drawMeasurement(graphics, font, camera, m, width, height));
@@ -520,6 +834,20 @@ final class MapToolbar {
         FeatureIcons.draw(graphics, feature.kind(), x - half, y - half, FeatureIcons.TEXTURE_SIZE, 0xFFFFFFFF);
         // A frame breathing between 12 and 18 pixels from the icon's centre, twice a second.
         int pulse = 12 + (int) Math.round(3 + 3 * Math.sin(Util.getMillis() / 1000.0 * 4 * Math.PI));
+        graphics.outline(x - pulse - 1, y - pulse - 1, 2 * pulse + 3, 2 * pulse + 3, OUTLINE);
+        graphics.outline(x - pulse, y - pulse, 2 * pulse + 1, 2 * pulse + 1, PULSE);
+        graphics.outline(x - pulse + 1, y - pulse + 1, 2 * pulse - 1, 2 * pulse - 1, OUTLINE);
+    }
+
+    /** A cross on the block found, in a pulsing frame like a found Feature's. */
+    private static void drawBiomeSpot(GuiGraphicsExtractor graphics, MapCamera camera, NearestBiome.Spot spot, int width, int height) {
+        int x = (int) Math.round(camera.screenX(spot.blockX() + 0.5, width));
+        int y = (int) Math.round(camera.screenY(spot.blockZ() + 0.5, height));
+        graphics.fill(x - 6, y - 1, x + 7, y + 2, OUTLINE);
+        graphics.fill(x - 1, y - 6, x + 2, y + 7, OUTLINE);
+        graphics.fill(x - 5, y, x + 6, y + 1, PULSE);
+        graphics.fill(x, y - 5, x + 1, y + 6, PULSE);
+        int pulse = 9 + (int) Math.round(2 + 2 * Math.sin(Util.getMillis() / 1000.0 * 4 * Math.PI));
         graphics.outline(x - pulse - 1, y - pulse - 1, 2 * pulse + 3, 2 * pulse + 3, OUTLINE);
         graphics.outline(x - pulse, y - pulse, 2 * pulse + 1, 2 * pulse + 1, PULSE);
         graphics.outline(x - pulse + 1, y - pulse + 1, 2 * pulse - 1, 2 * pulse - 1, OUTLINE);

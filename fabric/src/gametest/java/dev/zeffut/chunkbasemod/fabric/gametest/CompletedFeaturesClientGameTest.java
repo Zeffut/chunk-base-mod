@@ -156,13 +156,13 @@ public class CompletedFeaturesClientGameTest implements FabricClientGameTest {
             .orElseThrow(() -> new AssertionError("expected: the village at " + VILLAGE_X + ", " + VILLAGE_Z)));
     }
 
-    /** Opens the Nearest tool (villages are its first kind) and clicks Find, then waits for the result. */
+    /** Opens the Nearest tool (villages, its first kind, checked alone by default) and clicks Find, then waits for the result. */
     private static NearestFeature findNearestVillage(ClientGameTestContext context) {
         if (!context.computeOnClient(mc -> visibleLabels(mc)).contains(I18n.get("chunkbasemod.tool.nearest.find"))) {
             clickStartingWith(context, I18n.get("chunkbasemod.tool.nearest"));
         }
-        String kind = I18n.get("chunkbasemod.feature.village");
-        assertThat(context.computeOnClient(mc -> visibleLabels(mc)).contains(kind), "the Nearest panel is on villages");
+        assertThat(context.computeOnClient(mc -> screen(mc).nearestKinds()).equals(java.util.Set.of(FeatureKind.VILLAGE)),
+            "the Nearest panel has villages checked, alone");
         clickStartingWith(context, I18n.get("chunkbasemod.tool.nearest.find"));
         context.waitFor(mc -> !screen(mc).searchingNearest() && screen(mc).nearestFeature().isPresent(), 1200);
         context.waitTicks(2);

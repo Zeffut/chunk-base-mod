@@ -44,6 +44,18 @@ Client-side commands, never sent to the server. `/cbm` is a short alias of `/chu
 
 Settings and per-world data live in `config/chunkbasemod/` (`chunkbasemod.properties`, `profiles/`). A `config/seedatlas/` folder left by the mod's former working name is moved there once.
 
+## Map tools
+
+The buttons at the bottom left of the seed map:
+
+- **Go to**: type X and Z, then "Go" (or Enter) centres the map there.
+- **Nearest**: check the kinds of structure to look for in a searchable list (type part of a name to filter it, accents and case do not matter; "All" and "None" act on the rows shown), then "Find" centres the map on the nearest structure of any checked kind, from you (or from the map centre when you are in another dimension), up to 10,000 blocks away. "Mark completed" then marks it visited.
+- **Biome**: check any number of biomes in the same kind of list (with each biome's map colour): they keep their colour while the others are dimmed. "Find nearest" looks for the nearest place in one of them (up to 10,000 blocks, sampled every 16 blocks at the map's height, y 64) and centres the map on it; "Next" finds another patch further away (a patch is the area joined to the place found, followed up to 1,024 blocks around it); "Pin it" makes a pin there. **Shift + click** on the map adds or removes the biome under the mouse, panel open or not.
+- **Pins**: rename, show or delete the pins (made by right-clicking the map).
+- **Measure**: click two points for the distance between them.
+
+Esc empties a list's filter, then closes the open tool, then the map. The checked biomes and structures are kept per dimension until the game closes.
+
 ## Map mods
 
 Pins made on the seed map are exported as waypoints to the map mods installed, if any (each can be turned off in the

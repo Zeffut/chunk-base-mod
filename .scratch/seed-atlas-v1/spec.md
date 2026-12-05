@@ -52,8 +52,10 @@ Chunk Base Mod est un mod client qui :
 22. As a player, I want slime chunks and the world spawn shown, so that I can plan farms.
 23. As a player, I want the map to show only structures that would really generate (biome viability checked), so that I don't travel to nothing.
 24. As a player, I want to type X/Z coordinates and jump there, so that I can inspect a precise spot.
-25. As a player, I want to search "nearest <Feature Kind>" from my position, so that I find the closest one instantly.
-26. As a player, I want a "highlight biome" picker that dims other biomes, so that I can find rare biomes.
+25. As a player, I want to search the nearest structure of one or several Feature Kinds, checked in a list I can filter by typing, from my position, so that I find the closest one instantly (ticket 30).
+26. As a player, I want a searchable "highlight biomes" checklist that keeps any number of biomes in colour and dims the others, so that I can find rare biomes (ticket 30).
+26b. As a player, I want to find the nearest place in one of the highlighted biomes, then the next patch further away, and pin it, so that I can travel to a rare biome without scanning the map by eye (ticket 30).
+26c. As a player, I want Shift + click on the map to add or remove the biome under the mouse from the highlight, so that I can pick biomes straight from the map (ticket 30).
 27. As a player, I want to mark a Feature as Completed and optionally hide Completed ones, so that I track progress.
 28. As a player, I want Features I have actually seen in game marked as Observed, so that I trust the prediction.
 29. As a player, I want the map to stay smooth while it computes (progressive tile loading), so that the game doesn't freeze.
