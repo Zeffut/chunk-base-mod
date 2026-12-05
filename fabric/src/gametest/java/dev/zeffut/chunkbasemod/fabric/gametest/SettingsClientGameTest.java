@@ -97,7 +97,9 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             assertThat(context.computeOnClient(mc -> widget(mc, "chunkbasemod.settings.crack_auto").map(w -> !w.active).orElse(false)),
                 "the seed cracker's setting is greyed out in singleplayer");
 
-            // Keyboard: Tab reaches the settings, Enter changes the focused one.
+            // Keyboard: Tab reaches the settings in view, Enter changes the focused one (the Layer rows clicked above
+            // scrolled the palette out of view: scroll back first).
+            scrollIntoView(context, "chunkbasemod.settings.palette");
             focusWithTab(context, "chunkbasemod.settings.palette");
             input.pressKey(InputConstants.KEY_RETURN);
             awaitSetting(context, s -> s.palette() == BiomePalette.IN_GAME, "palette back to in game with the keyboard");
@@ -187,6 +189,24 @@ public class SettingsClientGameTest implements FabricClientGameTest {
      * it while it is scrolled out of view (rows of the Layer sidebar).
      */
     static void clickWidget(ClientGameTestContext context, String key) {
+        scrollIntoView(context, key);
+        double[] at = context.computeOnClient(mc -> {
+            AbstractWidget widget = widget(mc, key).orElseThrow(() -> new AssertionError("expected: a widget " + key + " on "
+                + VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance)
+                .map(w -> ((AbstractWidget) w).getMessage().getString()).toList()));
+            assertThat(widget.active, key + " can be clicked");
+            double scale = mc.getWindow().getGuiScale();
+            return new double[] {(widget.getX() + widget.getWidth() / 2.0) * scale, (widget.getY() + widget.getHeight() / 2.0) * scale};
+        });
+        TestInput input = context.getInput();
+        input.setCursorPos(at[0], at[1]);
+        context.waitTick();
+        input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        context.waitTicks(2);
+    }
+
+    /** Scrolls the wheel over the widget named {@code key} while it is scrolled out of view (Settings tab, Layer sidebar). */
+    static void scrollIntoView(ClientGameTestContext context, String key) {
         for (int i = 0; i < 40; i++) {
             double[] scroll = context.computeOnClient(mc -> widget(mc, key).filter(w -> !w.visible).map(w -> {
                 double scale = mc.getWindow().getGuiScale();
@@ -201,19 +221,6 @@ public class SettingsClientGameTest implements FabricClientGameTest {
             context.getInput().scroll(scroll[2]);
             context.waitTick();
         }
-        double[] at = context.computeOnClient(mc -> {
-            AbstractWidget widget = widget(mc, key).orElseThrow(() -> new AssertionError("expected: a widget " + key + " on "
-                + VersionedScreens.current(mc).children().stream().filter(AbstractWidget.class::isInstance)
-                .map(w -> ((AbstractWidget) w).getMessage().getString()).toList()));
-            assertThat(widget.active, key + " can be clicked");
-            double scale = mc.getWindow().getGuiScale();
-            return new double[] {(widget.getX() + widget.getWidth() / 2.0) * scale, (widget.getY() + widget.getHeight() / 2.0) * scale};
-        });
-        TestInput input = context.getInput();
-        input.setCursorPos(at[0], at[1]);
-        context.waitTick();
-        input.pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-        context.waitTicks(2);
     }
 
     private static void focusWithTab(ClientGameTestContext context, String key) {
