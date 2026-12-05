@@ -592,9 +592,23 @@ public final class SeedMapScreen extends Screen {
         return tab == Tab.MAP && map != null ? sidebar.left() : width;
     }
 
+    /** The rows of the Layer sidebar as drawn now, empty when it is folded or not shown (tests and tooling). */
+    public List<LayerRow> layerRows() {
+        return tab == Tab.MAP && map != null ? sidebar.rows() : List.of();
+    }
+
+    /** True if the rows of the Layer sidebar do not all fit and it scrolls (tests and tooling). */
+    public boolean layerSidebarScrolls() {
+        return tab == Tab.MAP && map != null && sidebar.scrolls();
+    }
+
     @Override
     public void tick() {
         toolbar.tick();
+        // The language changed: the Layer names have new widths.
+        if (tab == Tab.MAP && map != null && sidebar.needsLayout()) {
+            rebuildWidgets();
+        }
         // The seed changed while the screen was open (typed, forgotten, rejected): show the right map or message.
         SeedStatus status = SeedSession.status();
         boolean shown = map != null;
@@ -797,7 +811,7 @@ public final class SeedMapScreen extends Screen {
         // Widgets (tab buttons, sidebar, settings) on top of the map.
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         if (mapTab && map != null && map.isReady()) {
-            sidebar.extractScrollHints(graphics);
+            sidebar.extractScrollbar(graphics);
         }
     }
 
@@ -1391,6 +1405,10 @@ public final class SeedMapScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         boolean handled = super.mouseClicked(event, doubleClick);
         applyPendingFocus();
+        if (!handled && tab == Tab.MAP && map != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT && sidebar.mouseClicked(event.x(), event.y())) {
+            panning = false;
+            return true;
+        }
         if (!handled) {
             // A click on the map leaves the Go to fields, so typing no longer goes there.
             setFocused(null);
@@ -1434,6 +1452,7 @@ public final class SeedMapScreen extends Screen {
             }
         }
         panning = false;
+        sidebar.mouseReleased();
         return super.mouseReleased(event);
     }
 
@@ -1481,6 +1500,9 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (tab == Tab.MAP && sidebar.mouseDragged(event.y())) {
+            return true;
+        }
         if (panning && tab == Tab.MAP && camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             dragged |= Math.abs(event.x() - pressX) > 2 || Math.abs(event.y() - pressY) > 2;
             camera.drag(dx, dy);

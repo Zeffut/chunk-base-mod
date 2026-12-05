@@ -4,7 +4,9 @@ import dev.zeffut.chunkbasemod.map.Layer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -20,21 +22,28 @@ import net.minecraft.network.chat.Component;
  * then in the Overworld the slime chunks, the world spawn and each Feature Kind with its icon) that shows or hides it
  * for the session, with "All" and "None" for the Feature Kinds of the dimension ({@link Layer#featureKindsIn}: the
  * biomes, the slime chunks and the world spawn keep their state) and a button folding the sidebar away. The Settings
- * tab sets which Layers are on when the map opens; this changes only
- * the open map. Rows are widgets (Tab and Enter work, the narrator reads "Villages: ON"); the list scrolls with the
- * mouse wheel when taller than the screen.
+ * tab sets which Layers are on when the map opens; this changes only the open map. Rows are widgets (Tab and Enter
+ * work, the narrator reads "Villages: ON").
+ *
+ * <p>Ticket 31: the sidebar is as wide as its longest name allows ({@link SidebarLayout}); a name that still does not
+ * fit ends with "..." and every row has a tooltip with the full name and what its state means. A row tells three
+ * states apart: on and drawn (green box, white name), on but left out at this zoom (green box, italic name and a
+ * magnifier: zoom in) and off (empty box, grey name, dimmed icon). Rows get compact before the list scrolls; when it
+ * does, a scrollbar in its own gutter on the right shows where it is, dragged or moved with the mouse wheel.
  */
 final class LayerSidebar {
 
-    static final int WIDTH = 128;
-    private static final int TOP = 26;
-    private static final int HEADER_HEIGHT = 14;
-    private static final int ROW_HEIGHT = 13;
-    private static final int ICON = 12;
+    private static final int TOP = SidebarLayout.TOP;
+    private static final int HEADER_HEIGHT = SidebarLayout.HEADER_HEIGHT;
+    private static final int ROWS_TOP = SidebarLayout.ROWS_TOP;
     private static final int PANEL = 0xC0101418;
     private static final int TEXT = 0xFFFFFFFF;
     private static final int TEXT_OFF = 0xFF8A9096;
-    private static final int TEXT_TOO_DENSE = 0xFF707880;
+    private static final int CHECK = 0xFF70D070;
+    private static final int ZOOM_MARK = 0xFFE0C060;
+    private static final int TRACK = 0xFF2A323A;
+    private static final int THUMB = 0xFFA0A8B0;
+    private static final int THUMB_DRAGGED = 0xFFE0E0E0;
 
     /** Folded away or not, kept for the session. */
     private static boolean open = true;
@@ -51,7 +60,12 @@ final class LayerSidebar {
 
     private final List<LayerToggle> toggles = new ArrayList<>();
     private List<Layer> featureKinds = List.of();
-    private int left, bottom, screenHeight, scroll;
+    private SidebarLayout layout = SidebarLayout.of(0, 0, List.of());
+    /** The names the layout was made for: another language needs another layout. */
+    private List<String> laidOutNames = List.of();
+    private int left;
+    private int firstRow;
+    private boolean draggingBar;
 
     /**
      * Builds the sidebar's widgets for a screen of this size and adds them with {@code add}: one row per Layer of
@@ -60,8 +74,8 @@ final class LayerSidebar {
     void init(Minecraft minecraft, Target target, List<Layer> layers, List<Layer> featureKinds, int screenWidth, int screenHeight, Consumer<AbstractWidget> add,
               Runnable relayout) {
         toggles.clear();
+        draggingBar = false;
         this.featureKinds = featureKinds;
-        this.screenHeight = screenHeight;
         if (!open) {
             int width = 60;
             this.left = screenWidth;
@@ -73,9 +87,13 @@ final class LayerSidebar {
                 .bounds(screenWidth - width - 2, TOP, width, HEADER_HEIGHT).build());
             return;
         }
-        this.left = screenWidth - WIDTH - 2;
+        Font font = minecraft.font;
+        laidOutNames = names(layers);
+        layout = SidebarLayout.of(screenWidth, screenHeight, laidOutNames.stream().map(font::width).toList());
+        int width = layout.width();
+        this.left = screenWidth - width - 2;
         int fold = 16;
-        int half = (WIDTH - fold - 2) / 2;
+        int half = (width - fold - 2) / 2;
         add.accept(Button.builder(Component.translatable("chunkbasemod.sidebar.all"), button -> setAll(target, true))
             .tooltip(Tooltip.create(Component.translatable("chunkbasemod.sidebar.all.tooltip")))
             .bounds(left, TOP, half, HEADER_HEIGHT).build());
@@ -87,16 +105,22 @@ final class LayerSidebar {
                 relayout.run();
             })
             .tooltip(Tooltip.create(Component.translatable("chunkbasemod.sidebar.hide")))
-            .bounds(left + WIDTH - fold, TOP, fold, HEADER_HEIGHT).build());
-        int y = TOP + HEADER_HEIGHT + 2;
+            .bounds(left + width - fold, TOP, fold, HEADER_HEIGHT).build());
         for (Layer layer : layers) {
-            LayerToggle toggle = new LayerToggle(layer, target, left, y);
+            LayerToggle toggle = new LayerToggle(layer, target, left, layout);
             toggles.add(toggle);
             add.accept(toggle);
-            y += ROW_HEIGHT;
         }
-        this.bottom = y;
         scrollBy(0);
+    }
+
+    private static List<String> names(List<Layer> layers) {
+        return layers.stream().map(layer -> LayerToggle.name(layer).getString()).toList();
+    }
+
+    /** True if the names changed since the layout was made (the language did): the screen then lays out again. */
+    boolean needsLayout() {
+        return open && !toggles.isEmpty() && !names(toggles.stream().map(toggle -> toggle.layer).toList()).equals(laidOutNames);
     }
 
     private void setAll(Target target, boolean shown) {
@@ -110,9 +134,23 @@ final class LayerSidebar {
         return left;
     }
 
+    /** The rows as drawn now (tests and tooling). */
+    List<LayerRow> rows() {
+        return toggles.stream().map(LayerToggle::row).toList();
+    }
+
+    /** True if the rows do not all fit and the list scrolls (tests and tooling). */
+    boolean scrolls() {
+        return open && layout.scrolls();
+    }
+
+    private int rowsBottom() {
+        return ROWS_TOP + layout.visibleRows() * layout.rowHeight();
+    }
+
     /** True if ({@code x}, {@code y}) is over the open sidebar. */
     boolean contains(double x, double y) {
-        return open && x >= left && y >= TOP && y < Math.min(bottom - scroll, screenHeight);
+        return open && x >= left - 2 && y >= TOP - 2 && y < rowsBottom() + 1;
     }
 
     /** Scrolls the rows when the mouse is over the sidebar; returns true if it was. */
@@ -120,62 +158,122 @@ final class LayerSidebar {
         if (!contains(x, y)) {
             return false;
         }
-        scrollBy((int) Math.round(-scrollY * ROW_HEIGHT));
+        if (scrollY != 0) {
+            scrollBy((scrollY > 0 ? -1 : 1) * Math.max(1, (int) Math.round(Math.abs(scrollY))));
+        }
         return true;
     }
 
-    private void scrollBy(int delta) {
-        int rowsTop = TOP + HEADER_HEIGHT + 2;
-        int maxScroll = Math.max(0, bottom + 2 - screenHeight);
-        scroll = Math.clamp(scroll + delta, 0, maxScroll);
+    /** A press on the scrollbar starts dragging it; returns true if it was on the scrollbar. */
+    boolean mouseClicked(double x, double y) {
+        if (!scrolls() || x < left + layout.rowWidth() || x >= left + layout.width() + 2 || y < ROWS_TOP || y >= rowsBottom()) {
+            return false;
+        }
+        draggingBar = true;
+        scrollTo(y);
+        return true;
+    }
+
+    /** Moves the scrollbar being dragged; returns true if one is. */
+    boolean mouseDragged(double y) {
+        if (draggingBar) {
+            scrollTo(y);
+        }
+        return draggingBar;
+    }
+
+    void mouseReleased() {
+        draggingBar = false;
+    }
+
+    private void scrollTo(double y) {
+        double share = (y - ROWS_TOP) / Math.max(1, rowsBottom() - ROWS_TOP);
+        scrollBy((int) Math.round(share * layout.maxFirstRow(toggles.size())) - firstRow);
+    }
+
+    private void scrollBy(int rows) {
+        firstRow = Math.clamp(firstRow + rows, 0, layout.maxFirstRow(toggles.size()));
         for (int i = 0; i < toggles.size(); i++) {
             LayerToggle toggle = toggles.get(i);
-            int y = rowsTop + i * ROW_HEIGHT - scroll;
-            toggle.setY(y);
-            toggle.visible = y >= rowsTop && y + ROW_HEIGHT <= screenHeight;
+            int row = i - firstRow;
+            toggle.setY(ROWS_TOP + row * layout.rowHeight());
+            toggle.visible = row >= 0 && row < layout.visibleRows();
         }
     }
 
     /** Draws the backing panel (the rows draw themselves). */
     void extract(GuiGraphicsExtractor graphics) {
         if (open) {
-            graphics.fill(left - 2, TOP - 2, left + WIDTH + 2, Math.min(bottom - scroll, screenHeight) + 1, PANEL);
+            graphics.fill(left - 2, TOP - 2, left + layout.width() + 2, rowsBottom() + 1, PANEL);
         }
     }
 
-    /** Arrows at the right edge when rows are hidden above or below (drawn over the rows). */
-    void extractScrollHints(GuiGraphicsExtractor graphics) {
-        if (!open) {
+    /** Draws the scrollbar in its gutter, right of the rows, when the list scrolls. */
+    void extractScrollbar(GuiGraphicsExtractor graphics) {
+        if (!scrolls()) {
             return;
         }
-        int maxScroll = Math.max(0, bottom + 2 - screenHeight);
-        int x = left + WIDTH - 8;
-        Minecraft minecraft = Minecraft.getInstance();
-        if (scroll > 0) {
-            graphics.text(minecraft.font, "▲", x, TOP + HEADER_HEIGHT + 3, 0xFFE0C060);
-        }
-        if (scroll < maxScroll) {
-            graphics.text(minecraft.font, "▼", x, screenHeight - 10, 0xFFE0C060);
-        }
+        int x = left + layout.width() - SidebarLayout.SCROLLBAR;
+        int top = ROWS_TOP, bottom = rowsBottom(), track = bottom - top;
+        graphics.fill(x, top, x + SidebarLayout.SCROLLBAR, bottom, TRACK);
+        int rows = toggles.size();
+        int thumb = Math.max(8, track * layout.visibleRows() / Math.max(1, rows));
+        int maxFirst = Math.max(1, layout.maxFirstRow(rows));
+        int thumbY = top + (track - thumb) * firstRow / maxFirst;
+        graphics.fill(x, thumbY, x + SidebarLayout.SCROLLBAR, thumbY + thumb, draggingBar ? THUMB_DRAGGED : THUMB);
     }
 
-    /** One Layer's row: check box, icon, name. */
+    /** One Layer's row: check box, icon, name, and the magnifier when on but hidden at this zoom. */
     private static final class LayerToggle extends AbstractButton {
         private final Layer layer;
         private final Target target;
+        private final SidebarLayout layout;
+        /** The tooltip set last, so it is rebuilt only when the state or the name changes. */
+        private List<String> tooltipShown = List.of();
 
-        LayerToggle(Layer layer, Target target, int x, int y) {
-            super(x, y, WIDTH, ROW_HEIGHT, message(layer, target.shows(layer)));
+        LayerToggle(Layer layer, Target target, int x, SidebarLayout layout) {
+            super(x, SidebarLayout.ROWS_TOP, layout.rowWidth(), layout.rowHeight(), message(layer, target.shows(layer)));
             this.layer = layer;
             this.target = target;
+            this.layout = layout;
         }
 
-        private static Component name(Layer layer) {
+        static Component name(Layer layer) {
             return Component.translatable("chunkbasemod.layer." + layer.id());
         }
 
         private static Component message(Layer layer, boolean shown) {
             return CommonComponents.optionStatus(name(layer), shown);
+        }
+
+        LayerRow.State state() {
+            if (!target.shows(layer)) {
+                return LayerRow.State.OFF;
+            }
+            return target.tooDenseAtThisZoom(layer) ? LayerRow.State.HIDDEN_AT_THIS_ZOOM : LayerRow.State.SHOWN;
+        }
+
+        private static String stateKey(LayerRow.State state) {
+            return switch (state) {
+                case SHOWN -> "chunkbasemod.sidebar.state.shown";
+                case HIDDEN_AT_THIS_ZOOM -> "chunkbasemod.sidebar.state.hidden_at_this_zoom";
+                case OFF -> "chunkbasemod.sidebar.state.off";
+            };
+        }
+
+        LayerRow row() {
+            LayerRow.State state = state();
+            String name = name(layer).getString();
+            return new LayerRow(layer, state, name, drawnName(name, state), tooltipLines(name, state), visible, getX(), getY(), width, height);
+        }
+
+        private String drawnName(String name, LayerRow.State state) {
+            Font font = Minecraft.getInstance().font;
+            return SidebarLayout.fit(name, layout.labelSpace(state == LayerRow.State.HIDDEN_AT_THIS_ZOOM), font::width);
+        }
+
+        private static List<String> tooltipLines(String name, LayerRow.State state) {
+            return List.of(name, Component.translatable(stateKey(state)).getString());
         }
 
         @Override
@@ -190,28 +288,57 @@ final class LayerSidebar {
 
         @Override
         protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
-            boolean shown = target.shows(layer);
-            int x = getX(), y = getY();
+            LayerRow.State state = state();
+            boolean on = state != LayerRow.State.OFF;
+            String name = name(layer).getString();
+            List<String> tooltip = tooltipLines(name, state);
+            if (!tooltip.equals(tooltipShown)) {
+                tooltipShown = tooltip;
+                setTooltip(Tooltip.create(Component.literal(name).append("\n")
+                    .append(Component.translatable(stateKey(state)).withStyle(ChatFormatting.GRAY))));
+            }
+            int x = getX(), y = getY(), h = height;
             if (isHoveredOrFocused()) {
-                graphics.fill(x, y, x + width, y + height, 0x40FFFFFF);
+                graphics.fill(x, y, x + width, y + h, 0x40FFFFFF);
             }
-            graphics.outline(x + 2, y + 2, 9, 9, 0xFFD0D0D0);
-            if (shown) {
-                graphics.fill(x + 4, y + 4, x + 9, y + 9, 0xFF70D070);
+            int box = Math.min(9, h - 2);
+            int boxY = y + (h - box) / 2;
+            graphics.outline(x + 2, boxY, box, box, 0xFFD0D0D0);
+            if (on) {
+                graphics.fill(x + 4, boxY + 2, x + box, boxY + box - 2, CHECK);
             }
-            int iconX = x + 14;
+            int icon = Math.min(12, h - 1);
+            int iconX = x + 14, iconY = y + (h - icon) / 2;
             if (FeatureIcons.has(layer)) {
-                FeatureIcons.draw(graphics, layer, iconX, y, ICON, shown ? 0xFFFFFFFF : 0x90FFFFFF);
+                FeatureIcons.draw(graphics, layer, iconX, iconY, icon, on ? 0xFFFFFFFF : 0x90FFFFFF);
             } else {
                 // The biome Layer: four biome-like colours.
-                graphics.fill(iconX + 1, y + 1, iconX + 6, y + 6, 0xFF5E9D34);
-                graphics.fill(iconX + 6, y + 1, iconX + 11, y + 6, 0xFFD9C98A);
-                graphics.fill(iconX + 1, y + 6, iconX + 6, y + 11, 0xFF3F76E4);
-                graphics.fill(iconX + 6, y + 6, iconX + 11, y + 11, 0xFFF0F0F0);
+                int half = icon / 2;
+                graphics.fill(iconX, iconY, iconX + half, iconY + half, 0xFF5E9D34);
+                graphics.fill(iconX + half, iconY, iconX + icon - 1, iconY + half, 0xFFD9C98A);
+                graphics.fill(iconX, iconY + half, iconX + half, iconY + icon - 1, 0xFF3F76E4);
+                graphics.fill(iconX + half, iconY + half, iconX + icon - 1, iconY + icon - 1, 0xFFF0F0F0);
             }
-            int colour = !shown ? TEXT_OFF : target.tooDenseAtThisZoom(layer) ? TEXT_TOO_DENSE : TEXT;
-            Minecraft minecraft = Minecraft.getInstance();
-            graphics.text(minecraft.font, minecraft.font.plainSubstrByWidth(name(layer).getString(), width - 30), iconX + ICON + 3, y + 3, colour);
+            Font font = Minecraft.getInstance().font;
+            int textX = x + SidebarLayout.TEXT_X, textY = y + (h - 8) / 2;
+            Component text = Component.literal(drawnName(name, state));
+            if (state == LayerRow.State.HIDDEN_AT_THIS_ZOOM) {
+                text = text.copy().withStyle(ChatFormatting.ITALIC);
+            }
+            graphics.text(font, text, textX, textY, on ? TEXT : TEXT_OFF);
+            if (state == LayerRow.State.HIDDEN_AT_THIS_ZOOM) {
+                drawMagnifier(graphics, textX + font.width(text) + 2, y + (h - 7) / 2);
+            }
+        }
+
+        /** A small magnifier, 7 x 7: "zoom in to see them". */
+        private static void drawMagnifier(GuiGraphicsExtractor graphics, int x, int y) {
+            graphics.fill(x + 1, y, x + 4, y + 1, ZOOM_MARK);
+            graphics.fill(x + 1, y + 4, x + 4, y + 5, ZOOM_MARK);
+            graphics.fill(x, y + 1, x + 1, y + 4, ZOOM_MARK);
+            graphics.fill(x + 4, y + 1, x + 5, y + 4, ZOOM_MARK);
+            graphics.fill(x + 4, y + 4, x + 6, y + 6, ZOOM_MARK);
+            graphics.fill(x + 5, y + 5, x + 7, y + 7, ZOOM_MARK);
         }
 
         @Override

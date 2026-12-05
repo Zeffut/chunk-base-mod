@@ -31,7 +31,7 @@ record SidebarLayout(int width, int rowHeight, int visibleRows, boolean scrolls)
     static final int RIGHT_PADDING = 2;
     /** Room for the "zoom in" mark after a name (a Layer on but hidden at this zoom). */
     static final int ZOOM_MARK = 9;
-    static final int SCROLLBAR = 4;
+    static final int SCROLLBAR = 5;
     static final int SCROLLBAR_GUTTER = SCROLLBAR + 1;
     static final String ELLIPSIS = "...";
 
