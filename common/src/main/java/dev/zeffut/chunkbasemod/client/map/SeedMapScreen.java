@@ -4,6 +4,7 @@ import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.SettingsStore;
+import dev.zeffut.chunkbasemod.client.ChunkBaseModClient;
 import dev.zeffut.chunkbasemod.client.seed.CrackStatusText;
 import dev.zeffut.chunkbasemod.client.seed.ManualSeed;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
@@ -45,6 +46,7 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -100,6 +102,11 @@ import org.jspecify.annotations.Nullable;
  * The Settings tab ({@link SettingsTab}) holds every setting of the mod, applied at once: Layers shown when the map
  * opens, biome palette, Crack on or off, and a reminder of the key with a way to the vanilla controls. Mod Menu, when
  * installed, opens this same screen on the Settings tab.
+ * Ticket 32 (review items F2, F7, F20): a "?" button next to the tabs, or the H key, shows or hides the
+ * {@link ControlsHelp}, shown by itself the first time the map is opened; a "Me" button at the bottom right of the map,
+ * or the C key, centres the map on the player (in the player's dimension); the arrow keys and the movement keys pan the
+ * map and + and - zoom it while no text field has the focus; the Seed Map key closes the screen like Esc; a scale bar
+ * with a round length sits left of the "Me" button.
  */
 public final class SeedMapScreen extends Screen {
 
@@ -109,6 +116,12 @@ public final class SeedMapScreen extends Screen {
     private static final int TEXT = 0xFFFFFFFF;
     private static final int TEXT_DIM = 0xFFB0B8C0;
     private static final double WHEEL_ZOOM_STEP = 0.8;
+    /** GUI pixels the map moves per press of an arrow or movement key (held keys repeat). */
+    private static final int KEY_PAN_STEP = 48;
+    /** Side of the "?" button, next to the tabs. */
+    private static final int HELP_BUTTON = 20;
+    /** Room kept on the bottom row for the scale bar, right of the tools when they share the row of the dimensions. */
+    private static final int SCALE_ROOM = 64;
     private static final int TAB_WIDTH = 80;
     /** Feature icon side, in GUI pixels (one texture pixel per GUI pixel). */
     private static final int FEATURE_ICON = FeatureIcons.TEXTURE_SIZE;
@@ -312,6 +325,17 @@ public final class SeedMapScreen extends Screen {
     /** What a right-click on an icon makes a Pin of: its name and the Feature it is. */
     private record PinTarget(Component name, Pin.FeatureRef feature) {
     }
+
+    /** The controls help, drawn over the map while {@link #helpShown}. */
+    private final ControlsHelp controlsHelp = new ControlsHelp();
+    private boolean helpShown;
+    /** The "?" and "Me" buttons, while the map is shown. */
+    private @Nullable Button helpButton, meButton;
+    /** Where the scale bar may go on the bottom row, from {@link #scaleLeft} to {@link #scaleRight}. */
+    private int scaleLeft, scaleRight;
+    /** The scale bar last drawn, and its left edge, if any. */
+    private @Nullable ScaleBar drawnScale;
+    private int drawnScaleX;
 
     /** A widget to give the focus to once the current input event is handled (a picker's filter as its panel opens). */
     private @Nullable GuiEventListener pendingFocus;
@@ -675,6 +699,8 @@ public final class SeedMapScreen extends Screen {
     protected void init() {
         widgetsBuilt = true;
         builtStatus = SeedSession.status();
+        helpButton = null;
+        meButton = null;
         noSeedField = null;
         noSeedButton = null;
         crackPanelBuilt = false;
@@ -688,6 +714,17 @@ public final class SeedMapScreen extends Screen {
             settingsTab.init(new SettingsTab.Context(minecraft, settings(), this, seedEntry), width, height, 26, this::addRenderableWidget);
         } else if (map != null) {
             sidebar.init(minecraft, sidebarTarget, Layer.in(dimension), Layer.featureKindsIn(dimension), width, height, this::addRenderableWidget, this::rebuildWidgets);
+            helpButton = addRenderableWidget(Button.builder(Component.literal("?"), pressed -> showControlsHelp(!helpShown))
+                .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.help.tooltip")))
+                .bounds(width - 2 * TAB_WIDTH - 6 - HELP_BUTTON - 4, 2, HELP_BUTTON, SettingsTab.ROW_HEIGHT)
+                .build());
+            Component me = Component.translatable("screen.chunkbasemod.me");
+            int meWidth = font.width(me) + 12;
+            meButton = addRenderableWidget(Button.builder(me, pressed -> centreOnPlayer())
+                .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.me.tooltip")))
+                .bounds(sidebar.left() - 4 - meWidth, height - DIMENSION_BUTTON_HEIGHT - 2, meWidth, DIMENSION_BUTTON_HEIGHT)
+                .build());
+            meButton.active = playerDimension().isPresent();
             int x = 2;
             for (ResourceKey<Level> target : DIMENSIONS) {
                 Component name = dimensionName(target);
@@ -700,7 +737,15 @@ public final class SeedMapScreen extends Screen {
                 addRenderableWidget(button);
                 x += button.getWidth() + 2;
             }
-            toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, sidebar.left() - 4, width, height, this::addRenderableWidget);
+            int rowEnd = toolbar.init(font, x + 6, height - DIMENSION_BUTTON_HEIGHT - 2, meButton.getX() - 4 - SCALE_ROOM, sidebar.left() - 4,
+                width, height, this::addRenderableWidget);
+            scaleLeft = rowEnd + 6;
+            scaleRight = meButton.getX() - 6;
+            // The first opening of the map shows how to use it, once.
+            if (!settings().get().controlsHelpSeen()) {
+                helpShown = true;
+                settings().update(s -> s.withControlsHelpSeen(true));
+            }
         } else if (ManualSeed.available()) {
             // "World Seed unknown": the field and its button, centred; drawNoSeed puts them under the text.
             int buttonWidth = Math.max(60, font.width(Component.translatable("screen.chunkbasemod.seed_entry.use")) + 16);
@@ -797,9 +842,10 @@ public final class SeedMapScreen extends Screen {
             if (mapTab) {
                 toolbar.extract(graphics, font, width, height, mouseX, mouseY);
                 drawHud(graphics);
+                drawScaleBar(graphics);
                 sidebar.extract(graphics);
-                // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map).
-                if (!sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY)
+                // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map), nor the help.
+                if (!sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY) && !helpShown
                     && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
                     hoverTooltip(graphics, mouseX, mouseY, sampleStep);
                 }
@@ -813,6 +859,106 @@ public final class SeedMapScreen extends Screen {
         if (mapTab && map != null && map.isReady()) {
             sidebar.extractScrollbar(graphics);
         }
+        if (mapTab && map != null && helpShown) {
+            controlsHelp.extract(graphics, font, controlsHelpRows(), 0, 26, sidebarLeft(), bottomControlsTop());
+        } else {
+            controlsHelp.hidden();
+        }
+    }
+
+    private List<ControlsHelp.Row> controlsHelpRows() {
+        Component key = ChunkBaseModClient.openSeedMapKeyName().orElse(Component.literal("-"));
+        return ControlsHelp.rows(minecraft, key);
+    }
+
+    /**
+     * The scale bar: a round length in blocks, as long as the room on the bottom row allows (at most 100 GUI pixels),
+     * right-aligned against the "Me" button, its length written above it. Nothing when the row has no room.
+     */
+    private void drawScaleBar(GuiGraphicsExtractor graphics) {
+        drawnScale = null;
+        if (camera == null || meButton == null) {
+            return;
+        }
+        Optional<ScaleBar> bar = ScaleBar.fitting(camera.blocksPerPixel(), Math.min(100, scaleRight - scaleLeft));
+        if (bar.isEmpty()) {
+            return;
+        }
+        Component label = Component.translatable("chunkbasemod.tool.measure.length", bar.get().blocks());
+        int labelWidth = font.width(label);
+        int barWidth = bar.get().pixels();
+        if (Math.max(barWidth, labelWidth) > scaleRight - scaleLeft) {
+            return;
+        }
+        int right = scaleRight;
+        int left = right - barWidth;
+        int y = height - 5;
+        graphics.fill(left - 1, y - 3, right + 1, y + 2, 0xA0000000);
+        graphics.fill(left, y, right, y + 1, TEXT);
+        graphics.fill(left, y - 2, left + 1, y + 1, TEXT);
+        graphics.fill(right - 1, y - 2, right, y + 1, TEXT);
+        int labelX = Math.min(right - labelWidth, left + (barWidth - labelWidth) / 2);
+        graphics.fill(labelX - 2, y - 13, labelX + labelWidth + 1, y - 3, 0xA0000000);
+        graphics.text(font, label, labelX, y - 12, TEXT);
+        drawnScale = bar.get();
+        drawnScaleX = left;
+    }
+
+    /** The scale bar drawn last frame: its length in blocks and in GUI pixels, if one fitted (tests and tooling). */
+    public Optional<int[]> scaleBar() {
+        return Optional.ofNullable(drawnScale).map(bar -> new int[] {bar.blocks(), bar.pixels(), drawnScaleX, height - 5});
+    }
+
+    /** True while the controls help is shown over the map (tests and tooling). */
+    public boolean controlsHelpShown() {
+        return helpShown;
+    }
+
+    /** The controls help as last drawn, {x, y, width, height}, or null when hidden (tests and tooling). */
+    public int @Nullable [] controlsHelpBounds() {
+        return controlsHelp.bounds();
+    }
+
+    /** The lines of the controls help, gesture then action (tests and tooling). */
+    public List<String> controlsHelpLines() {
+        return controlsHelpRows().stream().map(row -> row.gesture().getString() + " | " + row.action().getString()).toList();
+    }
+
+    /** Shows or hides the controls help (the "?" button, the H key, tests and tooling). */
+    public void showControlsHelp(boolean shown) {
+        helpShown = shown;
+    }
+
+    /** The "Me" button, while the map is shown (tests and tooling). */
+    public Optional<Button> meButton() {
+        return Optional.ofNullable(meButton);
+    }
+
+    /** The "?" button, while the map is shown (tests and tooling). */
+    public Optional<Button> helpButton() {
+        return Optional.ofNullable(helpButton);
+    }
+
+    /** The player's dimension, if the Seed Map has one for it. */
+    private Optional<ResourceKey<Level>> playerDimension() {
+        LocalPlayer player = minecraft.player;
+        return player == null ? Optional.empty() : Optional.of(player.level().dimension()).filter(DIMENSIONS::contains);
+    }
+
+    /**
+     * Centres the map on the player, keeping the zoom; shows the player's dimension first if another one is shown (the
+     * "Me" button, the C key, tests and tooling).
+     */
+    public void centreOnPlayer() {
+        Optional<ResourceKey<Level>> playerDimension = playerDimension();
+        if (playerDimension.isEmpty()) {
+            return;
+        }
+        if (!playerDimension.get().equals(dimension)) {
+            showDimension(playerDimension.get());
+        }
+        LocalPlayer player = minecraft.player;
+        centreOn(player.getX(), player.getZ());
     }
 
     /**
@@ -1405,6 +1551,12 @@ public final class SeedMapScreen extends Screen {
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         boolean handled = super.mouseClicked(event, doubleClick);
         applyPendingFocus();
+        // A click on the controls help closes it; elsewhere the map works as usual.
+        if (!handled && helpShown && controlsHelp.contains(event.x(), event.y())) {
+            helpShown = false;
+            panning = false;
+            return true;
+        }
         if (!handled && tab == Tab.MAP && map != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT && sidebar.mouseClicked(event.x(), event.y())) {
             panning = false;
             return true;
@@ -1480,8 +1632,23 @@ public final class SeedMapScreen extends Screen {
             return true;
         }
         if (tab == Tab.MAP && map != null) {
-            // Esc first clears the measurement, then leaves the open tool; only then closes the screen.
-            if (event.key() == InputConstants.KEY_ESCAPE && toolbar.escape()) {
+            boolean typing = getFocused() instanceof EditBox;
+            // The Seed Map key closes the map like Esc (not while typing, where it may be a character).
+            boolean escape = event.key() == InputConstants.KEY_ESCAPE
+                || !typing && ChunkBaseModClient.openSeedMapKeyName().isPresent() && ChunkBaseModClient.openSeedMapKey().matches(event);
+            // Esc first hides the controls help, clears the measurement, then leaves the open tool; only then closes the screen.
+            if (escape && helpShown) {
+                helpShown = false;
+                return true;
+            }
+            if (escape && toolbar.escape()) {
+                return true;
+            }
+            if (escape && event.key() != InputConstants.KEY_ESCAPE) {
+                onClose();
+                return true;
+            }
+            if (!typing && mapKey(event)) {
                 return true;
             }
             boolean enter = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER;
@@ -1496,6 +1663,66 @@ public final class SeedMapScreen extends Screen {
             }
         }
         return super.keyPressed(event);
+    }
+
+    /**
+     * The map's keys while no text field has the focus: H shows or hides the controls help, C centres on the player,
+     * the arrow keys and the player's movement keys pan the map.
+     */
+    private boolean mapKey(KeyEvent event) {
+        int key = event.key();
+        if (key == InputConstants.KEY_H) {
+            showControlsHelp(!helpShown);
+            return true;
+        }
+        if (key == InputConstants.KEY_C) {
+            centreOnPlayer();
+            return true;
+        }
+        if (camera == null) {
+            return false;
+        }
+        int dx = 0, dy = 0;
+        if (key == InputConstants.KEY_LEFT || minecraft.options.keyLeft.matches(event)) {
+            dx = -1;
+        } else if (key == InputConstants.KEY_RIGHT || minecraft.options.keyRight.matches(event)) {
+            dx = 1;
+        } else if (key == InputConstants.KEY_UP || minecraft.options.keyUp.matches(event)) {
+            dy = -1;
+        } else if (key == InputConstants.KEY_DOWN || minecraft.options.keyDown.matches(event)) {
+            dy = 1;
+        }
+        if (dx == 0 && dy == 0) {
+            return false;
+        }
+        // The view moves the way the key points: the map slides the other way, as when dragged.
+        camera.drag(-dx * KEY_PAN_STEP, -dy * KEY_PAN_STEP);
+        return true;
+    }
+
+    /** + (or =) zooms in and - zooms out around the centre of the map while no text field has the focus. */
+    @Override
+    public boolean charTyped(CharacterEvent event) {
+        if (tab == Tab.MAP && map != null && camera != null && !(getFocused() instanceof EditBox)) {
+            int character = event.codepoint();
+            if (character == '+' || character == '=' || character == '-') {
+                zoomKey(character != '-');
+                return true;
+            }
+        }
+        return super.charTyped(event);
+    }
+
+    /** Zooms the map in or out one wheel step, around the centre of the map (+ and - keys, tests and tooling). */
+    public void zoomKey(boolean in) {
+        if (camera != null) {
+            camera.zoomAt(in ? WHEEL_ZOOM_STEP : 1 / WHEEL_ZOOM_STEP, width / 2.0, height / 2.0, width, height);
+        }
+    }
+
+    /** The zoom of the map, in blocks per GUI pixel (tests and tooling). */
+    public double blocksPerPixel() {
+        return camera == null ? 2 : camera.blocksPerPixel();
     }
 
     @Override

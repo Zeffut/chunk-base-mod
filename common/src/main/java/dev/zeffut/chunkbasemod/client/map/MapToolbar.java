@@ -237,19 +237,24 @@ final class MapToolbar {
     }
 
     /**
-     * Builds the tool buttons from {@code x} on the row at {@code rowY} if they fit before {@code maxRight}, on the
-     * row above from the left edge otherwise, then the open tool's panel above them; adds them with {@code add}.
+     * Builds the tool buttons from {@code x} on the row at {@code rowY} if they fit before {@code rowRight}, on the
+     * row above from the left edge otherwise, then the open tool's panel above them (up to {@code maxRight}); adds them
+     * with {@code add}. Returns the right edge of the buttons when they stayed on the row at {@code rowY}, {@code x}
+     * otherwise: the room left on that row (for the scale bar, ticket 32).
      */
-    void init(Font font, int x, int rowY, int maxRight, int screenWidth, int screenHeight, Consumer<AbstractWidget> add) {
+    int init(Font font, int x, int rowY, int rowRight, int maxRight, int screenWidth, int screenHeight, Consumer<AbstractWidget> add) {
         this.maxRight = maxRight;
         this.screenWidth = screenWidth;
         int buttonsWidth = 0;
         for (Tool tool : Tool.values()) {
             buttonsWidth += font.width(tool.label()) + 12 + GAP;
         }
-        if (x + buttonsWidth > maxRight) {
+        int rowEnd = x;
+        if (x + buttonsWidth > rowRight) {
             x = GAP;
             rowY -= ROW_HEIGHT + GAP;
+        } else {
+            rowEnd = x + buttonsWidth - GAP;
         }
         top = rowY;
         findButton = nextButton = pinButton = null;
@@ -263,7 +268,7 @@ final class MapToolbar {
             x += button.getWidth() + GAP;
         }
         if (open == null) {
-            return;
+            return rowEnd;
         }
         int panelY = rowY - ROW_HEIGHT - GAP;
         top = panelY;
@@ -276,6 +281,7 @@ final class MapToolbar {
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.measure.clear.tooltip")))
                 .bounds(GAP, panelY, font.width(Component.translatable("chunkbasemod.tool.measure.clear")) + 12, ROW_HEIGHT).build());
         }
+        return rowEnd;
     }
 
     private void goToPanel(Font font, int y, Consumer<AbstractWidget> add) {
