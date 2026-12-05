@@ -11,6 +11,7 @@ import dev.zeffut.chunkbasemod.world.WorldModel;
 import dev.zeffut.chunkbasemod.world.WorldSpawn;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -255,11 +256,21 @@ public final class SeedMap {
      * Like {@link #nearest(FeatureKind, double, double, int)}, leaving out the Features {@code skipped} says yes to
      * (the Features marked Completed while they are hidden); asked on the search threads.
      */
-    public synchronized CompletableFuture<NearestFeature> nearest(FeatureKind kind, double blockX, double blockZ, int maxRadius,
+    public CompletableFuture<NearestFeature> nearest(FeatureKind kind, double blockX, double blockZ, int maxRadius,
+                                                     Predicate<Feature> skipped) {
+        return nearest(Set.of(kind), blockX, blockZ, maxRadius, skipped);
+    }
+
+    /**
+     * The nearest checked Feature of any of {@code kinds} (ticket 30), as {@link #nearest(FeatureKind, double, double, int,
+     * Predicate)} does for one: each region's Features of every kind, ring by ring, the closest overall.
+     */
+    public synchronized CompletableFuture<NearestFeature> nearest(Set<FeatureKind> kinds, double blockX, double blockZ, int maxRadius,
                                                                   Predicate<Feature> skipped) {
         if (search != null) {
             search.cancel(false);
         }
+        List<FeatureKind> wanted = List.copyOf(EnumSet.copyOf(kinds.isEmpty() ? EnumSet.noneOf(FeatureKind.class) : kinds));
         CompletableFuture<NearestFeature> result = new CompletableFuture<>();
         search = result;
         SEARCHES.execute(() -> {
@@ -267,9 +278,17 @@ public final class SeedMap {
                 return;
             }
             try {
-                result.complete(NearestFeature.search(
-                    region -> checks.peek(new FeatureKey(kind, region)).orElseGet(() -> featureSource.check(kind, region)).stream()
-                        .filter(skipped.negate()).toList(),
+                result.complete(NearestFeature.search(region -> {
+                        List<Feature> features = new ArrayList<>();
+                        for (FeatureKind kind : wanted) {
+                            if (result.isDone()) {
+                                break;
+                            }
+                            checks.peek(new FeatureKey(kind, region)).orElseGet(() -> featureSource.check(kind, region)).stream()
+                                .filter(skipped.negate()).forEach(features::add);
+                        }
+                        return features;
+                    },
                     blockX, blockZ, maxRadius, SEARCH_WORKERS, result::isDone));
             } catch (Throwable error) {
                 result.completeExceptionally(error);
