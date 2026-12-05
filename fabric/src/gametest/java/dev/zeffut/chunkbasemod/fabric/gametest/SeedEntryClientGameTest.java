@@ -114,9 +114,17 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
             clickWidget(context, "chunkbasemod.settings.seed.change");
             awaitStatus(context, s -> s.state() == SeedState.CONFIRMED && s.worldSeed().equals(OptionalLong.of(SEED)), "seed changed back");
 
-            // Forget, like /chunkbasemod seed forget.
+            // Forget, like /chunkbasemod seed forget, in two clicks (ticket 34, F14): the first one only asks for the second.
             context.waitTicks(3);
             clickWidget(context, "chunkbasemod.settings.seed.forget");
+            context.waitTicks(5);
+            assertThat(context.computeOnClient(mc -> screen(mc).forgetAsksConfirmation()), "the first click asks for confirmation");
+            assertThat(context.computeOnClient(mc -> SeedSession.status().state() == SeedState.CONFIRMED), "the seed is not forgotten after one click");
+            assertThat(context.computeOnClient(mc -> texts(mc).contains(I18n.get("chunkbasemod.settings.seed.forget.confirm"))),
+                "the button now says to click again");
+            Path confirm = context.takeScreenshot("seed_entry_forget_confirm");
+            LOGGER.info("[ChunkBaseModSeedEntryTest] Forget asks for a second click: {}", confirm.toAbsolutePath());
+            clickWidget(context, "chunkbasemod.settings.seed.forget.confirm");
             awaitStatus(context, s -> s.state() == SeedState.UNKNOWN, "seed forgotten");
             context.waitFor(mc -> VersionedScreens.current(mc) instanceof SeedMapScreen screen && screen.map() == null,
                 MultiplayerSeedClientGameTest.TIMEOUT_TICKS);

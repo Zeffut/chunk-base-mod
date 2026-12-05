@@ -96,6 +96,17 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
                 "the same Waypoint, renamed: " + renamed);
             assertThat(waypoints(context).size() == 2, "still two Waypoints: " + waypoints(context));
 
+            // A new colour (ticket 34): the same Waypoint takes it; the export report and its text name JourneyMap.
+            context.runOnClient(mc -> SeedSession.pins().orElseThrow().edit(base.id(), "Home base", Pin.COLOURS.get(6)));
+            JmWaypoint recoloured = only(waypoints(context), "Home base");
+            assertThat(recoloured.guid().equals(baseGuid) && recoloured.colour() == Pin.COLOURS.get(6), "the same Waypoint, teal: " + recoloured);
+            List<String> sentTo = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().exportReport(base.id()).orElseThrow().sentTo());
+            assertThat(sentTo.equals(List.of("JourneyMap")), "the export report names JourneyMap: " + sentTo);
+            String exportText = context.computeOnClient(mc -> dev.zeffut.chunkbasemod.client.map.SeedMapScreen.exportText(
+                SeedSession.pins().orElseThrow().exportReport(base.id()).orElseThrow()).getString());
+            assertThat(exportText.equals(net.minecraft.client.resources.language.I18n.get("chunkbasemod.export.sent.one", 1, "JourneyMap")),
+                "the export text: " + exportText);
+
             // Deleting the Nether Pin deletes its Waypoint only.
             context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(nether.id()));
             waypoints = waypoints(context);

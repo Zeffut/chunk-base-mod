@@ -276,7 +276,14 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         Path nextShot = context.takeScreenshot("map_tools_biome_next");
         LOGGER.info("[ChunkBaseModTools] Next patch: {} at {} blocks: {}", nextSpot, Math.round(next.distance()), nextShot.toAbsolutePath());
 
+        // "Pin it" opens the dialog of a new Pin, named after the biome; Enter makes it (ticket 34).
         clickExact(context, "chunkbasemod.tool.biome.pin");
+        String biomeName = I18n.get(nextSpot.biome().identifier().toLanguageKey("biome"));
+        assertThat(context.computeOnClient(mc -> screen(mc).pinEditorOpen()
+            && screen(mc).pinEditorField().map(EditBox::getValue).orElse("").equals(biomeName)), "the dialog opens named " + biomeName);
+        context.getInput().pressKey(InputConstants.KEY_RETURN);
+        context.waitTicks(2);
+        assertThat(context.computeOnClient(mc -> !screen(mc).pinEditorOpen()), "Enter closes the dialog");
         Pin pin = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().all().stream()
             .filter(p -> p.x() == nextSpot.blockX() && p.z() == nextSpot.blockZ()).findFirst()
             .orElseThrow(() -> new AssertionError("expected: a Pin at " + nextSpot)));
@@ -341,6 +348,23 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
         LOGGER.info("[ChunkBaseModTools] Nearest village from the player ({}, {}): {}, {} blocks, found in {} ms (from the click, in game), {} frame pixels: {}",
             Math.round(player[0]), Math.round(player[1]), village, Math.round(found.distance()), uiMillis, pulse, shot.toAbsolutePath());
         assertThat(pulse > 30, "the found village is framed: " + pulse + " frame pixels");
+
+        // "Pin it" (ticket 34, F10): the dialog of a new Pin on the village, named after it; Enter makes it.
+        clickExact(context, "chunkbasemod.tool.nearest.pin");
+        String villageName = I18n.get("chunkbasemod.feature.village");
+        assertThat(context.computeOnClient(mc -> screen(mc).pinEditorOpen()
+            && screen(mc).pinEditorField().map(EditBox::getValue).orElse("").equals(villageName)), "the dialog opens named " + villageName);
+        Path pinShot = context.takeScreenshot("map_tools_nearest_pin_dialog");
+        LOGGER.info("[ChunkBaseModTools] Nearest, Pin it: {}", pinShot.toAbsolutePath());
+        context.getInput().pressKey(InputConstants.KEY_RETURN);
+        context.waitTicks(2);
+        Pin villagePin = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().all().stream()
+            .filter(p -> p.x() == village.blockX() && p.z() == village.blockZ()).findFirst()
+            .orElseThrow(() -> new AssertionError("expected: a Pin on " + village)));
+        assertThat(villagePin.name().equals(villageName)
+                && villagePin.feature().equals(Optional.of(new Pin.FeatureRef(village.kind().id(), village.blockX(), village.blockZ()))),
+            "the Pin is the village's: " + villagePin);
+        context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(villagePin.id()));
 
         // Several kinds: villages and the pillager outposts checked through the filter, the nearest of either.
         clickWidget(context, mc -> screen(mc).children().stream().filter(EditBox.class::isInstance).map(AbstractWidget.class::cast).findFirst().orElseThrow());

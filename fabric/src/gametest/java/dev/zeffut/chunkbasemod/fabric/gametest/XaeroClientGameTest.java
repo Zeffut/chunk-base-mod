@@ -10,6 +10,7 @@ import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.WaypointExporter;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -73,6 +74,13 @@ public class XaeroClientGameTest implements FabricClientGameTest {
             Waypoint renamed = find(context, xaero, Level.OVERWORLD, village.id());
             assertThat(renamed != null && renamed.getName().equals("Home base") && renamed.getInitials().equals("H"),
                 "renaming the Pin renames its waypoint: " + (renamed == null ? null : renamed.getName()));
+            // A new colour (ticket 34): the waypoint takes Xaero's colour closest to it, and the export names Xaero's.
+            context.runOnClient(mc -> SeedSession.pins().orElseThrow().edit(village.id(), "Home base", Pin.COLOURS.get(3)));
+            Waypoint recoloured = find(context, xaero, Level.OVERWORLD, village.id());
+            assertThat(recoloured != null && recoloured.getWaypointColor() == WaypointColor.GREEN,
+                "green Pin, green waypoint: " + (recoloured == null ? null : recoloured.getWaypointColor()));
+            List<String> sentTo = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().exportReport(village.id()).orElseThrow().sentTo());
+            assertThat(sentTo.contains(xaero.displayName()), "the export report names Xaero's: " + sentTo);
             home = SeedSession.pins().orElseThrow().get(village.id()).orElseThrow();
 
             context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(fortress.id()));
