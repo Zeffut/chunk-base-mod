@@ -1549,14 +1549,14 @@ public final class SeedMapScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        boolean handled = super.mouseClicked(event, doubleClick);
-        applyPendingFocus();
-        // A click on the controls help closes it; elsewhere the map works as usual.
-        if (!handled && helpShown && controlsHelp.contains(event.x(), event.y())) {
+        // A click on the controls help closes it, even over a widget it covers; elsewhere the map works as usual.
+        if (tab == Tab.MAP && helpShown && controlsHelp.contains(event.x(), event.y())) {
             helpShown = false;
             panning = false;
             return true;
         }
+        boolean handled = super.mouseClicked(event, doubleClick);
+        applyPendingFocus();
         if (!handled && tab == Tab.MAP && map != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT && sidebar.mouseClicked(event.x(), event.y())) {
             panning = false;
             return true;
