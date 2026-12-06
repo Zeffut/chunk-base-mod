@@ -478,5 +478,13 @@
   "chunkbasemod.pins.group.show.tooltip": "Centrer la carte sur le groupe « %s ».",
   "chunkbasemod.pins.group.delete.tooltip": "Supprimer le groupe « %s » : tous ses Pins et leurs waypoints (Annuler les remet pendant quelques secondes).",
   "chunkbasemod.help.controls.area": "Épingler une zone",
-  "chunkbasemod.help.controls.area.action": "Tracer un rectangle : épingler ses structures"
+  "chunkbasemod.help.controls.area.action": "Tracer un rectangle : épingler ses structures",
+  "chunkbasemod.help.pins_undo": "Remettre les pins supprimés en dernier avec leur waypoint dans Xaero's ou JourneyMap",
+  "chunkbasemod.command.pins.undone.one": "%s pin remis, avec son waypoint.",
+  "chunkbasemod.command.pins.undone.other": "%s pins remis, avec leurs waypoints.",
+  "chunkbasemod.command.pins.nothing_to_undo": "Aucun pin à remettre : aucun n'a été supprimé avec son waypoint dans un mod de carte depuis.",
+  "chunkbasemod.toast.pin_deleted_with_waypoint": "Pin « %s » supprimé avec son waypoint",
+  "chunkbasemod.toast.pins_deleted_with_waypoints.one": "%s pin supprimé avec son waypoint",
+  "chunkbasemod.toast.pins_deleted_with_waypoints.other": "%s pins supprimés avec leurs waypoints",
+  "chunkbasemod.toast.undo_with_command": "Annuler : %s"
 }

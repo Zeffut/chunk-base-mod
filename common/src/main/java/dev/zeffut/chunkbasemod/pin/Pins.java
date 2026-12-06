@@ -28,6 +28,9 @@ import net.minecraft.world.level.Level;
  * <p>Pins made together ("Pin an area", ticket 37) form a {@link Pin.Group}: {@link #createGroup} makes them at once
  * (never twice at the same place, nothing past a limit), {@link #deleteGroup} deletes them at once and
  * {@link #restoreAll} puts them back.
+ *
+ * <p>A Pin follows its Waypoint deleted by the player inside a Map Mod ({@link #followDeletions}, ticket 38), on the
+ * Map Mod's clear sign only.
  */
 public final class Pins {
 
@@ -169,7 +172,22 @@ public final class Pins {
      * {@link #restoreAll}), none if the group has no Pin.
      */
     public synchronized List<Pin> deleteGroup(String groupId) {
-        List<StoredPin> deleted = pins.stream().filter(stored -> stored.pin().group().map(group -> group.id().equals(groupId)).orElse(false)).toList();
+        return deleteAll(pins.stream().filter(stored -> stored.pin().group().map(group -> group.id().equals(groupId)).orElse(false)).toList());
+    }
+
+    /**
+     * Deletes the Pins whose Waypoint the player deleted inside the Map Mod {@code exporterId} (ticket 38: the Pin
+     * follows its Waypoint), each with its Waypoints in the other Map Mods, saved once; returns them (for
+     * {@link #restoreAll}, the Undo), none if there are none. Only on the adapter's clear sign of a deletion, while it is
+     * usable and receives Pins ({@link WaypointExport}): in doubt, the Pins stay. A Pin deleted in Chunk Base Mod has no
+     * Waypoint left to follow, so deleting never loops.
+     */
+    public synchronized List<Pin> followDeletions(String exporterId) {
+        return deleteAll(export.deletedByPlayer(world, List.copyOf(pins), exporterId));
+    }
+
+    /** Deletes {@code deleted} (Pins of the list) and their Waypoints, saved once, told one by one; returns them. */
+    private List<Pin> deleteAll(List<StoredPin> deleted) {
         if (deleted.isEmpty()) {
             return List.of();
         }
@@ -185,7 +203,10 @@ public final class Pins {
         return deleted.stream().map(StoredPin::pin).toList();
     }
 
-    /** Puts back {@code deleted} (a group deleted a moment ago), as {@link #restore} does each; returns how many came back. */
+    /**
+     * Puts back {@code deleted} (a group, or Pins that followed their Waypoints deleted in a Map Mod, a moment ago), as
+     * {@link #restore} does each; returns how many came back.
+     */
     public synchronized int restoreAll(List<Pin> deleted) {
         List<Pin> restored = deleted.stream().filter(this::putBack).toList();
         if (!restored.isEmpty()) {

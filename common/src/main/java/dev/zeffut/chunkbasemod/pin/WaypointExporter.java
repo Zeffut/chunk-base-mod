@@ -42,4 +42,15 @@ public interface WaypointExporter {
 
     /** Deletes the Waypoint {@code handle} made for {@code pin}; a Waypoint already gone is not an error. */
     void delete(PlayedWorld world, Pin pin, String handle) throws Exception;
+
+    /**
+     * True if the player deleted, inside the Map Mod, the Waypoint {@code handle} made for {@code pin} (ticket 38): the
+     * Pin then follows ({@link Pins#followDeletions}). Only on a clear sign of it from the Map Mod, never because the
+     * Waypoint is merely missing (another world, dimension or sub-world loaded, the Map Mod not ready...): in doubt,
+     * false. Asked often (each client tick, for each Pin with a Waypoint here), so cheap; only while the adapter is usable
+     * and receives Pins. By default never: a Map Mod whose deletions are not followed.
+     */
+    default boolean deletedByPlayer(PlayedWorld world, Pin pin, String handle) throws Exception {
+        return false;
+    }
 }

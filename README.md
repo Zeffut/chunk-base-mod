@@ -82,6 +82,7 @@ Every answer starts with `[Chunk Base Mod]`.
 - `/chunkbasemod seed set <seed>` sets the world seed: a number or a text (as when creating a world). On a server the seed is checked before it is trusted. `/chunkbasemod seed forget` forgets it.
 - `/chunkbasemod status` tells where the world seed stands.
 - `/chunkbasemod pins area <kind> <x1> <z1> <x2> <z2>` pins every structure of a kind (`ancient_city`, `village`…; Tab suggests the kinds of your dimension) between two corners, in your dimension, as one group of pins: for example `/cbm pins area ancient_city -2500 -2500 2500 2500`. It works like the map's **Pin an area** (below), in the background; the answer comes in the chat.
+- `/chunkbasemod pins undo` puts back the pins last deleted with their waypoint in Xaero's or JourneyMap (see Map mods), with their waypoints.
 - `/chunkbasemod crack ...` drives the built-in seed cracker (multiplayer). It is **off by default**: nothing is recorded or computed until you start it, from the seed map ("Start the seed cracker", then "Crack the seed") or with these commands:
   - `start` records the structures you meet (kept per server across reconnects); `stop` stops recording and any computation, keeping what was recorded. `resume` and `pause` are aliases of `start` and `stop`.
   - `compute` cracks the seed once one of its two methods is ready: the **structures method** (desert pyramids, jungle temples, swamp huts, igloos and shipwrecks: about five of them), or the **End pillars method** (the pillars of the End's central island, then a few structures of any kind); it never starts on its own. `cancel` stops a computation.
@@ -111,10 +112,16 @@ cancels. Pins are exported as waypoints, in their colour (Xaero's: its closest c
 any (each can be turned off in the Settings tab); the message at the bottom of the map, and the chat line, say which
 map mods got it, or why none did. None is required, none is shipped with Chunk Base Mod.
 
+Deleting a pin in Chunk Base Mod deletes its waypoints. The other way round, a waypoint of Chunk Base Mod that you
+delete in Xaero's (its waypoint list or its World Map) or in JourneyMap (its waypoint list or its full-screen map)
+deletes its pin, and its waypoints in the other map mods: a toast and a chat line say so, and the chat line's
+**[Undo]** (`/cbm pins undo`) puts them back. Only a deletion you make counts: changing world, dimension or
+sub-world, a map mod not ready yet, or its export turned off in the Settings tab never deletes a pin.
+
 | Map mod | Tested versions | How |
 | --- | --- | --- |
-| JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3), `26.2-6.0.11+fabric` (Minecraft 26.2) and `26.1.2-6.0.11+fabric` (Minecraft 26.1.2), both compiled against client API `26.2-2.0.0` (none is published for 26.1); on NeoForge compiled against `journeymap-api-neoforge 26.3-2.0.0`, not yet run with JourneyMap | Its official client API: one persistent waypoint per pin, in a "Chunk Base Mod" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint deleted inside JourneyMap is not made again. |
-| Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3); on Minecraft 26.2 and 26.1.2 compiled against their `fabric-<minecraft>-26.6.2` Minimap, not yet run with Xaero's; on NeoForge compiled against `neoforge-26.3-26.6.2` (same classes), not yet run with Xaero's | Third-party waypoints of origin `chunkbasemod:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
+| JourneyMap | `26.3-6.0.11+fabric` (client API `26.3-2.0.0`, Minecraft 26.3), `26.2-6.0.11+fabric` (Minecraft 26.2) and `26.1.2-6.0.11+fabric` (Minecraft 26.1.2), both compiled against client API `26.2-2.0.0` (none is published for 26.1); on NeoForge compiled against `journeymap-api-neoforge 26.3-2.0.0`, not yet run with JourneyMap | Its official client API: one persistent waypoint per pin, in a "Chunk Base Mod" group, kept by JourneyMap per world. Pins made while JourneyMap was not mapping the world yet, or while its export was off, are exported as soon as it is back; a waypoint removed from JourneyMap is not made again. A waypoint you delete in a JourneyMap screen deletes its pin; one removed otherwise (another mod, a server allowing only its own waypoints) leaves the pin. |
+| Xaero's Minimap (and the World Map, which shows its waypoints) | Minimap `fabric-26.3-26.6.2`, World Map `fabric-26.3-1.47.2` (Minecraft 26.3); on Minecraft 26.2 and 26.1.2 compiled against their `fabric-<minecraft>-26.6.2` Minimap, not yet run with Xaero's; on NeoForge compiled against `neoforge-26.3-26.6.2` (same classes), not yet run with Xaero's | Third-party waypoints of origin `chunkbasemod:pins`, given again each time a world is opened; the player's own waypoint sets are not touched. A waypoint deleted in Xaero's (it marks it deleted) deletes its pin. Xaero's has no public API: an update of it may break the export, which then turns itself off for the session (logged) while the game goes on. |
 
 ## Icon
 

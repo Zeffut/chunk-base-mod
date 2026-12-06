@@ -8,7 +8,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Wires a Map Mod adapter into the game: registered with the Waypoint Export, and caught up ({@link WaypointCatchUp})
- * at the end of every client tick ({@link #tick}) and on every settings change. Each Map Mod integration (Xaero's, JourneyMap) only
+ * at the end of every client tick ({@link #tick}) and on every settings change. The Pins it deletes because the player
+ * deleted their Waypoints in the Map Mod are told to the player, with an Undo ({@link MapModDeletions}, ticket 38). Each Map Mod integration (Xaero's, JourneyMap) only
  * says what the world it maps is.
  */
 public final class WaypointCatchUps {
@@ -26,6 +27,7 @@ public final class WaypointCatchUps {
         WaypointCatchUp catchUp = new WaypointCatchUp(adapter.id(), SeedSession.waypointExport(), SeedSession.settings().get(),
             mappedWorld, unreachable);
         SeedSession.settings().onChange(catchUp::settingsChanged);
+        catchUp.onDeletedInMapMod(MapModDeletions::deleted);
         CATCH_UPS.add(catchUp);
         return catchUp;
     }

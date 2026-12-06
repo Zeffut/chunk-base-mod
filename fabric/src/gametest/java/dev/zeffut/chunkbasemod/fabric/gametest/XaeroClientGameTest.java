@@ -3,6 +3,7 @@ package dev.zeffut.chunkbasemod.fabric.gametest;
 import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Settings;
+import dev.zeffut.chunkbasemod.client.compat.MapModDeletions;
 import dev.zeffut.chunkbasemod.client.compat.xaero.XaeroCompat;
 import dev.zeffut.chunkbasemod.client.compat.xaero.XaeroWaypointExporter;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
@@ -18,11 +19,15 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import xaero.common.minimap.waypoints.Waypoint;
+import xaero.hud.minimap.BuiltInHudModules;
+import xaero.hud.minimap.module.MinimapSession;
 import xaero.hud.minimap.waypoint.WaypointColor;
 
 /**
@@ -32,6 +37,10 @@ import xaero.hud.minimap.waypoint.WaypointColor;
  * renaming a Pin renames its waypoint, deleting it deletes the waypoint. Xaero's keeps such waypoints in memory only:
  * after the world is closed and opened again, the remaining Pin is a waypoint again. Screenshots {@code xaero_*},
  * with Xaero's minimap on screen and its World Map opened by its key.
+ *
+ * <p>Ticket 38: a waypoint deleted the way Xaero's waypoint list deletes it (marked deleted, Xaero's config saved)
+ * deletes its Pin, with a toast and a chat line; {@code /cbm pins undo} puts the Pin back, with a waypoint again. Going
+ * to the Nether and back, where Xaero's loads other containers, deletes no Pin.
  */
 public class XaeroClientGameTest implements FabricClientGameTest {
 
@@ -39,6 +48,7 @@ public class XaeroClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         assertThat(XaeroCompat.MOD_IDS.stream().anyMatch(FabricLoader.getInstance()::isModLoaded), "Xaero's Minimap is loaded");
         assertThat(context.computeOnClient(mc -> SeedSession.waypointExport().registered().stream().map(WaypointExporter::id).toList())
             .contains(XaeroWaypointExporter.ID), "the Xaero's adapter is registered");
@@ -86,6 +96,8 @@ public class XaeroClientGameTest implements FabricClientGameTest {
             context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(fortress.id()));
             assertThat(find(context, xaero, Level.NETHER, fortress.id()) == null, "deleting the Pin deletes its waypoint");
 
+            followsDeletionsInXaeros(context, world, xaero);
+
             context.waitTicks(5);
             Path minimap = context.takeScreenshot("xaero_minimap");
             pressWorldMapKey(context);
@@ -105,6 +117,9 @@ public class XaeroClientGameTest implements FabricClientGameTest {
             assertThat(again != null && again.getName().equals("Home base"), "after a reload the Pin is a waypoint again");
             assertThat(context.computeOnClient(mc -> !SeedSession.waypointExport().disabled(XaeroWaypointExporter.ID)),
                 "the adapter never failed");
+            List<String> names = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().all().stream().map(Pin::name).toList());
+            assertThat(!names.contains("Ruin") && names.contains("Gate"), "the Pin deleted in Xaero's stays deleted after a reload: " + names);
+            assertThat(find(context, xaero, Level.OVERWORLD, ruinId) == null, "and gets no waypoint again");
 
             // Turned off in the settings: new Pins no longer reach Xaero's.
             context.runOnClient(mc -> SeedSession.settings().update(settings -> settings.with(Settings.receivesPins(XaeroWaypointExporter.ID), false)));
@@ -117,6 +132,90 @@ public class XaeroClientGameTest implements FabricClientGameTest {
             context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(home.id()));
             assertThat(find(context, xaero, Level.OVERWORLD, home.id()) == null, "deleted after a reload too");
         }
+    }
+
+    /** The id of the Pin deleted in Xaero's (ticket 38), checked again after the reload. */
+    private static String ruinId = "";
+
+    /**
+     * Ticket 38: a waypoint deleted in Xaero's deletes its Pin, with a notice and an Undo; changing dimension loses no
+     * Pin.
+     */
+    private static void followsDeletionsInXaeros(ClientGameTestContext context, TestSingleplayerContext world, XaeroWaypointExporter xaero) {
+        ChatLog.clear();
+        Pin ruin = create(context, "Ruin", Level.OVERWORLD, 60, 64, 60);
+        ruinId = ruin.id();
+        context.waitTicks(2);
+        deleteAsXaerosListDoes(context, xaero, Level.OVERWORLD, ruin.id());
+        context.waitFor(mc -> SeedSession.pins().orElseThrow().get(ruin.id()).isEmpty(), 40);
+        assertThat(find(context, xaero, Level.OVERWORLD, ruin.id()) == null, "what Xaero's kept of the deleted waypoint is cleaned up");
+        String notice = context.computeOnClient(mc -> MapModDeletions.notice().orElse(""));
+        assertThat(notice.contains("Ruin"), "the player is told: " + notice);
+        assertThat(ChatLog.lines().stream().anyMatch(line -> has(line, "chunkbasemod.toast.pin_deleted_with_waypoint")),
+            "and told in the chat, with an Undo: " + ChatLog.lines());
+        assertThat(context.computeOnClient(mc -> MapModDeletions.toastShown()), "a toast of the game says so");
+        context.waitTicks(20);
+        Path shot = context.takeScreenshot("xaero_waypoint_deleted");
+        LOGGER.info("[ChunkBaseModXaero] Pin deleted with its waypoint: {}; screenshot {}", notice, shot.toAbsolutePath());
+
+        // The Undo puts the Pin back, the same one, with a waypoint Xaero's shows again; it is not deleted again.
+        MultiplayerSeedClientGameTest.command(context, "cbm pins undo");
+        context.waitFor(mc -> SeedSession.pins().orElseThrow().get(ruin.id()).isPresent(), 40);
+        context.waitTicks(5);
+        Waypoint back = find(context, xaero, Level.OVERWORLD, ruin.id());
+        assertThat(back != null && !back.isThirdPartyDeleted(), "the Undo gives Xaero's the waypoint again, shown");
+        assertThat(context.computeOnClient(mc -> SeedSession.pins().orElseThrow().get(ruin.id()).isPresent()), "and the Pin stays");
+
+        // Deleted again in Xaero's, for the reload below.
+        deleteAsXaerosListDoes(context, xaero, Level.OVERWORLD, ruin.id());
+        context.waitFor(mc -> SeedSession.pins().orElseThrow().get(ruin.id()).isEmpty(), 40);
+
+        // To the Nether and back: Xaero's loads other containers, no Pin is lost.
+        create(context, "Gate", Level.NETHER, 8, 70, 8);
+        List<String> before = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().all().stream().map(Pin::id).toList());
+        long told = ChatLog.lines().size();
+        world.getServer().runCommand("execute in minecraft:the_nether run tp @a 0 100 0");
+        context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.NETHER, 600);
+        context.waitTicks(40);
+        world.getServer().runCommand("execute in minecraft:overworld run tp @a 0 100 0");
+        context.waitFor(mc -> mc.level != null && mc.level.dimension() == Level.OVERWORLD, 600);
+        context.waitTicks(40);
+        List<String> after = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().all().stream().map(Pin::id).toList());
+        assertThat(after.equals(before), "no Pin lost going to the Nether and back: " + before + " -> " + after);
+        assertThat(ChatLog.lines().stream().skip(told).noneMatch(line -> has(line, "chunkbasemod.toast.pin_deleted_with_waypoint")
+            || has(line, "chunkbasemod.toast.pins_deleted_with_waypoints.one") || has(line, "chunkbasemod.toast.pins_deleted_with_waypoints.other")),
+            "nothing told as deleted: " + ChatLog.lines());
+    }
+
+    /**
+     * Deletes Chunk Base Mod's waypoint {@code id} as Xaero's waypoint list does ({@code GuiWaypoints}, read with javap
+     * in Xaero's Minimap 26.6.2): a third-party waypoint is not removed but its render override cleared and marked
+     * deleted, then Xaero's config of the world saved. (Its World Map marks it the same way.)
+     */
+    private static void deleteAsXaerosListDoes(ClientGameTestContext context, XaeroWaypointExporter xaero, ResourceKey<Level> dimension, String id) {
+        context.runOnClient(mc -> {
+            Waypoint waypoint = xaero.find(dimension, id);
+            assertThat(waypoint != null && waypoint.isThirdParty(), "Xaero's has the waypoint " + id + " to delete");
+            waypoint.getThirdPartyRenderOverride().clear();
+            waypoint.setThirdPartyDeleted(true);
+            MinimapSession session = BuiltInHudModules.MINIMAP.getCurrentSession();
+            session.getWorldManagerIO().getRootConfigIO().save(session.getWorldManager().getAutoRootContainer());
+        });
+    }
+
+    /** True if {@code line} or one of its parts is the translated text {@code key}. */
+    private static boolean has(Component line, String key) {
+        if (line.getContents() instanceof TranslatableContents translatable) {
+            if (translatable.getKey().equals(key)) {
+                return true;
+            }
+            for (Object argument : translatable.getArgs()) {
+                if (argument instanceof Component child && has(child, key)) {
+                    return true;
+                }
+            }
+        }
+        return line.getSiblings().stream().anyMatch(child -> has(child, key));
     }
 
     private static Pin create(ClientGameTestContext context, String name, ResourceKey<Level> dimension, int x, int y, int z) {

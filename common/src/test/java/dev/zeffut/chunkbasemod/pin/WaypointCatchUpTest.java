@@ -115,4 +115,45 @@ class WaypointCatchUpTest {
         assertFalse(catchUp.tick(Optional.of(pins)));
         assertEquals(List.of(), mapMod.calls);
     }
+
+    @Test
+    void deletionsInTheMapModAreFollowedOnlyOnceItMapsTheWorldOfThePinsAndNotTheTickItCatchesUp() {
+        List<List<Pin>> told = new java.util.ArrayList<>();
+        catchUp.onDeletedInMapMod((deletedFrom, deleted) -> {
+            assertTrue(deletedFrom == pins);
+            told.add(deleted);
+        });
+        Pin village = pins.all().getFirst();
+        mapMod.deletedByPlayer.add("fake-0");
+
+        assertFalse(catchUp.tick(Optional.of(pins)));
+        assertEquals(List.of(village), pins.all(), "nothing while the Map Mod maps no world");
+        mapped = "world A";
+        assertTrue(catchUp.tick(Optional.of(pins)));
+        assertEquals(List.of(village), pins.all(), "not the tick it catches up (a new world, its Waypoints given again)");
+
+        assertFalse(catchUp.tick(Optional.of(pins)));
+        assertEquals(List.of(), pins.all(), "the next tick");
+        assertEquals(List.of(List.of(village)), told);
+        assertFalse(catchUp.tick(Optional.of(pins)));
+        assertEquals(1, told.size(), "told once");
+    }
+
+    @Test
+    void noDeletionIsFollowedWhenTheWorldChangesOrTheExportIsTurnedBackOn() {
+        mapped = "world A";
+        catchUp.tick(Optional.of(pins));
+        mapMod.deletedByPlayer.add("fake-0");
+
+        mapped = "world B";
+        assertTrue(catchUp.tick(Optional.of(pins)));
+        assertEquals(1, pins.all().size(), "another world: caught up, nothing deleted");
+        Settings off = Settings.DEFAULTS.with(Settings.receivesPins("fake"), false);
+        catchUp.settingsChanged(off);
+        assertFalse(catchUp.tick(Optional.of(pins)));
+        assertEquals(1, pins.all().size(), "export turned off");
+        catchUp.settingsChanged(Settings.DEFAULTS);
+        assertTrue(catchUp.tick(Optional.of(pins)));
+        assertEquals(1, pins.all().size(), "turned back on: caught up, nothing deleted");
+    }
 }

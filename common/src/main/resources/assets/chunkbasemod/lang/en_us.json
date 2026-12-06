@@ -478,5 +478,13 @@
   "chunkbasemod.pins.group.show.tooltip": "Centre the map on the group “%s”.",
   "chunkbasemod.pins.group.delete.tooltip": "Delete the group “%s”: all its pins and their waypoints (Undo brings them back for a few seconds).",
   "chunkbasemod.help.controls.area": "Pin an area",
-  "chunkbasemod.help.controls.area.action": "Drag a rectangle: pin all its structures"
+  "chunkbasemod.help.controls.area.action": "Drag a rectangle: pin all its structures",
+  "chunkbasemod.help.pins_undo": "Put back the pins last deleted with their waypoint in Xaero's or JourneyMap",
+  "chunkbasemod.command.pins.undone.one": "%s pin put back, with its waypoint.",
+  "chunkbasemod.command.pins.undone.other": "%s pins put back, with their waypoints.",
+  "chunkbasemod.command.pins.nothing_to_undo": "No pin to put back: none was deleted with its waypoint in a map mod since.",
+  "chunkbasemod.toast.pin_deleted_with_waypoint": "Pin “%s” deleted with its waypoint",
+  "chunkbasemod.toast.pins_deleted_with_waypoints.one": "%s pin deleted with its waypoint",
+  "chunkbasemod.toast.pins_deleted_with_waypoints.other": "%s pins deleted with their waypoints",
+  "chunkbasemod.toast.undo_with_command": "Undo: %s"
 }

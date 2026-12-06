@@ -18,6 +18,7 @@ import xaero.hud.minimap.waypoint.WaypointColor;
 import xaero.hud.minimap.waypoint.WaypointPurpose;
 import xaero.hud.minimap.waypoint.thirdparty.ThirdPartyWaypoints;
 import xaero.hud.minimap.world.container.MinimapWorldRootContainer;
+import xaero.hud.path.XaeroPath;
 
 /**
  * Exports Pins as Waypoints of Xaero's Minimap, which Xaero's World Map shows too (ticket 12, ADR-0004).
@@ -28,6 +29,11 @@ import xaero.hud.minimap.world.container.MinimapWorldRootContainer;
  * world being played. Such waypoints are listed and drawn like the player's own (minimap, World Map, in world), in a
  * group of their own, but Xaero's keeps them in memory only: {@link XaeroCompat} gives every Pin again once Xaero's has
  * a world ready ({@code Pins#reexport}). The player's own waypoint sets are never touched.
+ *
+ * <p>Xaero's lets the player delete such a waypoint in its waypoint list or in its World Map: it is not removed, only
+ * marked deleted ({@code Waypoint#isThirdPartyDeleted}, kept in Xaero's config of that world) and hidden. That mark is
+ * the clear sign {@link #deletedByPlayer} looks for (ticket 38): a waypoint merely missing (another world, a
+ * dimension not loaded yet) is never one.
  *
  * <p>The handle is the Pin's id, the waypoint's id in that origin. Any error (an internal changed by an update of
  * Xaero's: {@link LinkageError}, a {@link ClassCastException}...) is thrown to the Waypoint Export, which disables the
@@ -73,6 +79,25 @@ public final class XaeroWaypointExporter implements WaypointExporter {
     @Override
     public void delete(PlayedWorld world, Pin pin, String handle) {
         waypoints(pin.dimension()).remove(handle);
+    }
+
+    /**
+     * True if the player deleted the Pin's waypoint in Xaero's (its waypoint list, its World Map): Xaero's marks it
+     * deleted and keeps it, hidden. False when Xaero's has no world ready, no container of that dimension in the world
+     * it has, or no such waypoint: never a deletion by default. Nothing is made while looking.
+     */
+    @Override
+    public boolean deletedByPlayer(PlayedWorld world, Pin pin, String handle) {
+        MinimapWorldRootContainer root = root();
+        if (root == null) {
+            return false;
+        }
+        XaeroPath path = root.getPath().resolve(root.getSession().getDimensionHelper().getDimensionDirectoryName(pin.dimension()));
+        if (!root.containsSubContainer(path)) {
+            return false;
+        }
+        Waypoint waypoint = root.addSubContainer(path).getThirdPartyWaypointManager().get(ORIGIN).get(handle);
+        return waypoint != null && waypoint.isThirdParty() && waypoint.isThirdPartyDeleted();
     }
 
     /**

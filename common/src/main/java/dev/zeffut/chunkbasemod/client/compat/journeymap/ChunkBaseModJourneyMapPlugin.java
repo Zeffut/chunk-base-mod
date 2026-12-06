@@ -4,6 +4,7 @@ import dev.zeffut.chunkbasemod.Constants;
 import journeymap.api.v2.client.IClientAPI;
 import journeymap.api.v2.client.IClientPlugin;
 import journeymap.api.v2.common.JourneyMapPlugin;
+import journeymap.api.v2.common.event.CommonEventRegistry;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -30,5 +31,12 @@ public final class ChunkBaseModJourneyMapPlugin implements IClientPlugin {
     public void initialize(IClientAPI jmClientApi) {
         api = jmClientApi;
         Constants.LOG.info("{}: JourneyMap client API {} received", Constants.MOD_NAME, IClientAPI.API_VERSION);
+        try {
+            // Waypoints deleted by the player in JourneyMap delete their Pins (ticket 38).
+            CommonEventRegistry.WAYPOINT_EVENT.subscribe(Constants.MOD_ID, JourneyMapExporter::waypointEvent);
+        } catch (Exception | LinkageError e) {
+            Constants.LOG.error("{}: could not listen to JourneyMap's Waypoint events; Waypoints deleted in JourneyMap keep their Pins",
+                Constants.MOD_NAME, e);
+        }
     }
 }
