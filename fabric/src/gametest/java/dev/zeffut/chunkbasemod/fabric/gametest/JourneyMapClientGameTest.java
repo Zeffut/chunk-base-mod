@@ -39,6 +39,7 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         List<String> exporters = context.computeOnClient(mc -> SeedSession.waypointExport().registered().stream().map(WaypointExporter::id).toList());
         if (!FabricLoader.getInstance().isModLoaded(JOURNEYMAP)) {
             assertThat(!exporters.contains(JOURNEYMAP), "no JourneyMap exporter without JourneyMap: " + exporters);

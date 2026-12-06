@@ -52,6 +52,7 @@ public class SettingsClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         resetSettings(context);
         assertOnlyOneKey(context);
         try (TestSingleplayerContext world = context.worldBuilder().create()) {

@@ -45,6 +45,7 @@ public class SeedEntryClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         MultiplayerSeedClientGameTest.clearSeedProfiles();
         // The Crack stays off (the default): only the typed seeds change the status here.
         context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false)));

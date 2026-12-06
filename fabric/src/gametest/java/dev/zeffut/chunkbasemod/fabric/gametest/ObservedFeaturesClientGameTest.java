@@ -48,6 +48,7 @@ public class ObservedFeaturesClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         TestWorldSave save;
         Feature target;
         // Consistent settings leave structures out of the world: the finders need real ones.
