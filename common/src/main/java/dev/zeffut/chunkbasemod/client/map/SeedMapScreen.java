@@ -20,11 +20,13 @@ import dev.zeffut.chunkbasemod.map.MapCamera;
 import dev.zeffut.chunkbasemod.map.MeasureTool;
 import dev.zeffut.chunkbasemod.map.SeedMap;
 import dev.zeffut.chunkbasemod.map.TileKey;
+import dev.zeffut.chunkbasemod.pin.AreaPins;
 import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.Pins;
 import dev.zeffut.chunkbasemod.pin.WaypointExport;
 import dev.zeffut.chunkbasemod.seed.SeedState;
 import dev.zeffut.chunkbasemod.seed.SeedStatus;
+import dev.zeffut.chunkbasemod.world.BlockArea;
 import dev.zeffut.chunkbasemod.world.Feature;
 import dev.zeffut.chunkbasemod.world.FeatureKind;
 import dev.zeffut.chunkbasemod.world.FeatureRegion;
@@ -343,6 +345,28 @@ public final class SeedMapScreen extends Screen {
         public void focus(GuiEventListener widget) {
             // Given once the event that rebuilt the widgets is over: a click on a tool button focuses that button last.
             pendingFocus = widget;
+        }
+
+        @Override
+        public Set<FeatureKind> shownKinds() {
+            Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
+            shownLayers.stream().filter(layer -> layer.isIn(dimension)).forEach(layer -> layer.featureKind().ifPresent(kinds::add));
+            return kinds;
+        }
+
+        @Override
+        public void pinArea(AreaPins.Survey survey) {
+            SeedMapScreen.this.pinArea(survey);
+        }
+
+        @Override
+        public void showGroup(List<Pin> group) {
+            SeedMapScreen.this.showGroup(group);
+        }
+
+        @Override
+        public void deleteGroup(Pin.Group group) {
+            deleteGroupWithUndo(group);
         }
     });
 
@@ -744,6 +768,51 @@ public final class SeedMapScreen extends Screen {
     /** Opens the Pins panel, or closes the open tool with false (tests and tooling). */
     public void showPinsPanel(boolean shown) {
         toolbar.open(shown ? MapToolbar.Tool.PINS : null);
+    }
+
+    /** Opens "Pin an area", or closes the open tool with false (tests and tooling). */
+    public void showAreaTool(boolean shown) {
+        toolbar.open(shown ? MapToolbar.Tool.AREA : null);
+    }
+
+    /** True while "Pin an area" is open (tests and tooling). */
+    public boolean areaToolOpen() {
+        return toolbar.drawsArea();
+    }
+
+    /** The area of "Pin an area", drawn or typed, if any (tests and tooling). */
+    public Optional<BlockArea> pinArea() {
+        return toolbar.areaTool().area();
+    }
+
+    /** The Feature Kinds checked in "Pin an area" (tests and tooling). */
+    public Set<FeatureKind> areaKinds() {
+        return toolbar.areaTool().kinds();
+    }
+
+    /** Checks exactly {@code kinds} in "Pin an area" (tests and tooling). */
+    public void setAreaKinds(Set<FeatureKind> kinds) {
+        toolbar.areaTool().setKinds(kinds);
+    }
+
+    /** The finished survey of the area and kinds of "Pin an area", if any (tests and tooling). */
+    public Optional<AreaPins.Survey> areaSurvey() {
+        return toolbar.areaTool().current();
+    }
+
+    /** The confirm button of "Pin an area", if built (tests and tooling). */
+    public Optional<Button> areaConfirmButton() {
+        return Optional.ofNullable(toolbar.areaTool().confirmButton());
+    }
+
+    /** The label over the area as last drawn, {x, y, width, height}, or null (tests and tooling). */
+    public int @Nullable [] areaLabelBounds() {
+        return toolbar.areaTool().labelBounds();
+    }
+
+    /** Where block ({@code x}, {@code z}) is drawn, in GUI pixels, {x, y} (tests and tooling). */
+    public double[] guiPosition(double x, double z) {
+        return new double[] {camera.screenX(x, width), camera.screenY(z, height)};
     }
 
     /** The block under GUI pixel ({@code x}, {@code y}) of the map, {x, z} (tests and tooling). */
@@ -1488,6 +1557,8 @@ public final class SeedMapScreen extends Screen {
         entries.add(new ContextMenu.Entry("copy", Component.translatable("chunkbasemod.menu.copy"), true, () -> copy(coordinates)));
         int cx = x, cz = z;
         entries.add(new ContextMenu.Entry("centre", Component.translatable("chunkbasemod.menu.centre"), true, () -> centreOn(cx + 0.5, cz + 0.5)));
+        entries.add(new ContextMenu.Entry("pin_area", Component.translatable("chunkbasemod.menu.pin_area"), canPin,
+            () -> toolbar.open(MapToolbar.Tool.AREA)));
         menu.open(title, titleColour, entries, mouseX, mouseY, font, width, height);
     }
 
@@ -1574,6 +1645,64 @@ public final class SeedMapScreen extends Screen {
             rebuildWidgets();
         });
         rebuildWidgets();
+    }
+
+    /**
+     * Pins the Features of {@code survey} as one Pin Group ("Pin an area", ticket 37): told in chat and in the toast,
+     * with where they were exported and an Undo that deletes the group; the tool closes once they are made.
+     */
+    private void pinArea(AreaPins.Survey survey) {
+        Optional<Pins> pins = SeedSession.pins();
+        if (pins.isEmpty()) {
+            return;
+        }
+        Pins.GroupResult result = AreaPins.pin(pins.get(), survey, AreaPinText.NAMING);
+        Component export = result instanceof Pins.GroupResult.Created created
+            ? pins.get().exportReport(created.pins().getFirst().id()).map(AreaPinText::export).orElse(Component.empty()) : Component.empty();
+        Set<FeatureKind> kinds = survey.counts().isEmpty() ? survey.kinds() : survey.counts().keySet();
+        Component text = AreaPinText.result(kinds, result, export);
+        LocalPlayer player = minecraft.player;
+        if (player != null) {
+            player.sendSystemMessage(Component.translatable("chunkbasemod.announce", text));
+        }
+        if (result instanceof Pins.GroupResult.Created created) {
+            toolbar.open(null);
+            toast.show(text, Component.translatable("chunkbasemod.toast.undo"), () -> {
+                pins.get().deleteGroup(created.group().id());
+                toast.show(Component.translatable("chunkbasemod.toast.group_removed", created.group().name()));
+                rebuildWidgets();
+            });
+        } else {
+            toast.show(text);
+        }
+        rebuildWidgets();
+    }
+
+    /** Deletes the Pin Group {@code group} and its Waypoints, with an Undo in the toast that puts it back (the Pins panel). */
+    public void deleteGroupWithUndo(Pin.Group group) {
+        Optional<Pins> pins = SeedSession.pins();
+        List<Pin> deleted = pins.map(all -> all.deleteGroup(group.id())).orElse(List.of());
+        if (deleted.isEmpty()) {
+            return;
+        }
+        toast.show(Wording.counted("chunkbasemod.toast.group_deleted", deleted.size(), group.name()), Component.translatable("chunkbasemod.toast.undo"),
+            () -> {
+                if (pins.get().restoreAll(deleted) > 0) {
+                    toast.show(Component.translatable("chunkbasemod.toast.group_restored", group.name()));
+                }
+                rebuildWidgets();
+            });
+        rebuildWidgets();
+    }
+
+    /** Centres the map on the middle of {@code group}'s Pins, in their dimension (the Pins panel's "Show" on a group). */
+    public void showGroup(List<Pin> group) {
+        if (group.isEmpty()) {
+            return;
+        }
+        showPin(group.getFirst());
+        double x = group.stream().mapToInt(Pin::x).average().orElse(0), z = group.stream().mapToInt(Pin::z).average().orElse(0);
+        centreOn(x + 0.5, z + 0.5);
     }
 
     /**
@@ -2211,9 +2340,17 @@ public final class SeedMapScreen extends Screen {
                 }
             }
         }
+        if (dragged) {
+            toolbar.areaTool().dragEnd();
+        }
         panning = false;
         sidebar.mouseReleased();
         return super.mouseReleased(event);
+    }
+
+    /** The block X (or Z, {@code x} false) under GUI coordinate {@code at}. */
+    private int blockUnder(double at, boolean x) {
+        return (int) Math.floor(x ? camera.blockX(at, width) : camera.blockZ(at, height));
     }
 
     /** True if ({@code x}, {@code y}) is on the cross of the marked point. */
@@ -2381,7 +2518,18 @@ public final class SeedMapScreen extends Screen {
             return true;
         }
         if (panning && tab == Tab.MAP && camera != null && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            boolean started = !dragged;
             dragged |= Math.abs(event.x() - pressX) > 2 || Math.abs(event.y() - pressY) > 2;
+            if (toolbar.drawsArea()) {
+                // "Pin an area": the drag draws the area, from where it was pressed (ticket 37).
+                if (dragged && started) {
+                    toolbar.areaTool().dragFrom(blockUnder(pressX, true), blockUnder(pressY, false));
+                }
+                if (dragged) {
+                    toolbar.areaTool().dragTo(blockUnder(event.x(), true), blockUnder(event.y(), false));
+                }
+                return true;
+            }
             camera.drag(dx, dy);
             return true;
         }

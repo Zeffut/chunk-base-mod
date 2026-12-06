@@ -5,9 +5,11 @@ import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.Pins;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -32,6 +34,10 @@ import org.jspecify.annotations.Nullable;
  * it; the map's toast offers to undo it for a few seconds). Below the rows, a scope button ("Show: this dimension /
  * all dimensions") and, when there are more Pins than rows, ▲ ▼ to scroll. Every control is a vanilla widget: Tab,
  * Enter and Esc work. Pins are made from the right-click menu of the map.
+ *
+ * <p>A Pin Group ("Pin an area", ticket 37) is one row, where its newest Pin would be: its colour, its name, how many
+ * Pins it holds, "Show" (centres the map on them) and "×" (deletes them all, with an undo). Its Pins are edited one by
+ * one from the map's right-click menu.
  */
 final class PinsPanel {
 
@@ -69,6 +75,22 @@ final class PinsPanel {
 
         /** Rebuilds the screen's widgets (a Pin deleted, the list scrolled). */
         void relayout();
+
+        /** Centres the map on the Pins of a group. */
+        void showGroup(List<Pin> group);
+
+        /** Deletes a Pin Group, with an undo. */
+        void deleteGroup(Pin.Group group);
+    }
+
+    /** A row of the panel: one Pin, or a Pin Group. */
+    sealed interface Row permits PinRow, GroupRow {
+    }
+
+    record PinRow(Pin pin) implements Row {
+    }
+
+    record GroupRow(Pin.Group group, List<Pin> pins) implements Row {
     }
 
     private final Host host;
@@ -92,10 +114,21 @@ final class PinsPanel {
         this.host = host;
     }
 
-    /** The Pins listed now, newest first. */
-    List<Pin> listed() {
+    /** The rows listed now, newest first: a Pin Group where its newest Pin is. */
+    List<Row> listed() {
         List<Pin> pins = host.pins().map(all -> allDimensions ? all.all() : all.in(host.dimension())).orElse(List.of());
-        return pins.reversed();
+        Map<String, List<Pin>> groups = new HashMap<>();
+        pins.forEach(pin -> pin.group().ifPresent(group -> groups.computeIfAbsent(group.id(), id -> new ArrayList<>()).add(pin)));
+        List<Row> rows = new ArrayList<>();
+        Set<String> placed = new HashSet<>();
+        for (Pin pin : pins.reversed()) {
+            if (pin.group().isEmpty()) {
+                rows.add(new PinRow(pin));
+            } else if (placed.add(pin.group().get().id())) {
+                rows.add(new GroupRow(pin.group().get(), List.copyOf(groups.get(pin.group().get().id()))));
+            }
+        }
+        return rows;
     }
 
     /** Builds the panel with its bottom row at {@code y}, no wider than {@code maxRight}; returns the panel's top. */
@@ -105,7 +138,7 @@ final class PinsPanel {
         swatches.clear();
         backing = null;
         emptyLines = List.of();
-        List<Pin> pins = listed();
+        List<Row> pins = listed();
         int rows = Math.max(1, Math.min(MAX_ROWS, (y - MIN_TOP) / (ROW_HEIGHT + GAP)));
         scroll = Math.clamp(scroll, 0, Math.max(0, pins.size() - rows));
 
@@ -157,9 +190,13 @@ final class PinsPanel {
         boolean info = infoWidth >= MIN_INFO;
         infoWidth = Math.min(infoWidth, 150);
         int rowY = y;
-        for (Pin pin : pins.subList(scroll, Math.min(pins.size(), scroll + rows))) {
+        for (Row listed : pins.subList(scroll, Math.min(pins.size(), scroll + rows))) {
             rowY -= ROW_HEIGHT + GAP;
-            right = Math.max(right, row(font, pin, rowY, info ? infoWidth : 0, add));
+            int rowRight = switch (listed) {
+                case PinRow pinRow -> row(font, pinRow.pin(), rowY, info ? infoWidth : 0, add);
+                case GroupRow groupRow -> groupRow(font, groupRow, rowY, info ? infoWidth : 0, add);
+            };
+            right = Math.max(right, rowRight);
         }
         int top = rowY - 3;
         backing = new int[] {0, top, right + 3, y + ROW_HEIGHT + 2 - top};
@@ -203,6 +240,37 @@ final class PinsPanel {
         x += font.width(show) + 10 + GAP;
         add.accept(Button.builder(Component.literal("×"), pressed -> delete(pin))
             .tooltip(Tooltip.create(Component.translatable("chunkbasemod.pins.delete.tooltip", pin.name())))
+            .bounds(x, y, ROW_HEIGHT, ROW_HEIGHT).build());
+        return x + ROW_HEIGHT;
+    }
+
+    /** Builds the row of a Pin Group at {@code y}; returns its right edge. */
+    private int groupRow(Font font, GroupRow group, int y, int infoWidth, Consumer<AbstractWidget> add) {
+        int x = GAP;
+        Pin first = group.pins().getFirst();
+        swatches.add(new Swatch(x, y + (ROW_HEIGHT - SWATCH) / 2, first.colour()));
+        x += SWATCH + GAP;
+        Component tooltip = Component.translatable("chunkbasemod.pins.group.tooltip", group.group().name());
+        StringWidget name = new StringWidget(x + 2, y + 4, NAME_WIDTH - 2, 9, Component.literal(group.group().name()).withColor(TEXT), font);
+        name.setMaxWidth(NAME_WIDTH - 2);
+        name.setTooltip(Tooltip.create(tooltip));
+        add.accept(name);
+        x += NAME_WIDTH + GAP;
+        if (infoWidth > 0) {
+            StringWidget text = new StringWidget(x + 2, y + 4, infoWidth - 2, 9,
+                Wording.counted("chunkbasemod.pins.group.info", group.pins().size()).withColor(DIM), font);
+            text.setMaxWidth(infoWidth - 2);
+            text.setTooltip(Tooltip.create(tooltip));
+            add.accept(text);
+            x += infoWidth + GAP;
+        }
+        Component show = Component.translatable("chunkbasemod.pins.show");
+        add.accept(Button.builder(show, pressed -> host.showGroup(group.pins()))
+            .tooltip(Tooltip.create(Component.translatable("chunkbasemod.pins.group.show.tooltip", group.group().name())))
+            .bounds(x, y, font.width(show) + 10, ROW_HEIGHT).build());
+        x += font.width(show) + 10 + GAP;
+        add.accept(Button.builder(Component.literal("×"), pressed -> host.deleteGroup(group.group()))
+            .tooltip(Tooltip.create(Component.translatable("chunkbasemod.pins.group.delete.tooltip", group.group().name())))
             .bounds(x, y, ROW_HEIGHT, ROW_HEIGHT).build());
         return x + ROW_HEIGHT;
     }

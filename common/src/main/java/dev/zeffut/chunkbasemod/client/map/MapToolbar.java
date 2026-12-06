@@ -5,6 +5,7 @@ import dev.zeffut.chunkbasemod.map.BiomePalette;
 import dev.zeffut.chunkbasemod.map.MapCamera;
 import dev.zeffut.chunkbasemod.map.MeasureTool;
 import dev.zeffut.chunkbasemod.map.SeedMap;
+import dev.zeffut.chunkbasemod.pin.AreaPins;
 import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.Pins;
 import dev.zeffut.chunkbasemod.world.Feature;
@@ -63,10 +64,13 @@ import org.jspecify.annotations.Nullable;
  *   away; "Pin it" opens the dialog of a new Pin there, named after its biome.</li>
  *   <li><b>Pins</b>: the {@link PinsPanel}, to rename, recolour, delete or show the Pins (made from the right-click menu of
  *   the map).</li>
+ *   <li><b>Pin an area</b>: the {@link AreaTool} (ticket 37): a rectangle dragged on the map (or typed), the Feature Kinds
+ *   checked (those shown on the map at first), the count of what it holds, and a button pinning them all as one Pin
+ *   Group.</li>
  *   <li><b>Measure</b>: while open, a click on the map sets the start then the end of a measurement instead of marking
  *   a point; a line and its length in blocks are drawn. Esc clears it, a second Esc leaves the tool.</li>
  * </ul>
- * Dragging always pans the map. The checked biomes and Feature Kinds are kept per dimension for the game session
+ * Dragging pans the map, except while "Pin an area" is open, where it draws the area. The checked biomes and Feature Kinds are kept per dimension for the game session
  * (closing the map or switching dimension keeps them); results, measurement and typed coordinates are forgotten when the
  * dimension shown changes. Esc empties a picker's filter, then closes the tool.
  * <p>The open tool's result (searching, found, nothing found, the measurement) is written next to the tool, just above
@@ -91,7 +95,7 @@ final class MapToolbar {
     private static final int RESULT_BACKING = 0xB0101418;
 
     enum Tool {
-        GO_TO("go_to"), NEAREST("nearest"), BIOME("biome"), MEASURE("measure"), PINS("pins");
+        GO_TO("go_to"), NEAREST("nearest"), BIOME("biome"), MEASURE("measure"), PINS("pins"), AREA("area");
 
         private final String id;
 
@@ -155,6 +159,18 @@ final class MapToolbar {
 
         /** Gives the keyboard focus to {@code widget}. */
         void focus(GuiEventListener widget);
+
+        /** The Feature Kinds of the dimension shown whose Layer is shown on the map. */
+        Set<FeatureKind> shownKinds();
+
+        /** Pins the Features of {@code survey} as one Pin Group, with an undo ("Pin an area"). */
+        void pinArea(AreaPins.Survey survey);
+
+        /** Centres the map on the Pins {@code group} (of one dimension). */
+        void showGroup(List<Pin> group);
+
+        /** Deletes the Pin Group {@code group}, with an undo. */
+        void deleteGroup(Pin.Group group);
     }
 
     static Component biomeName(ResourceKey<Biome> biome) {
@@ -208,9 +224,52 @@ final class MapToolbar {
     /** The result lines as last drawn, {x, y, width, height}, or null (tests and tooling). */
     private int @Nullable [] resultBounds;
     private final PinsPanel pinsPanel;
+    private final AreaTool areaTool;
+    private @Nullable Font font;
 
     MapToolbar(Host host) {
         this.host = host;
+        this.areaTool = new AreaTool(new AreaTool.Host() {
+            @Override
+            public MapCamera camera() {
+                return host.camera();
+            }
+
+            @Override
+            public ResourceKey<Level> dimension() {
+                return host.dimension();
+            }
+
+            @Override
+            public @Nullable SeedMap map() {
+                return host.map();
+            }
+
+            @Override
+            public Optional<Pins> pins() {
+                return host.pins();
+            }
+
+            @Override
+            public Set<FeatureKind> shownKinds() {
+                return host.shownKinds();
+            }
+
+            @Override
+            public void pin(AreaPins.Survey survey) {
+                host.pinArea(survey);
+            }
+
+            @Override
+            public void close() {
+                open(null);
+            }
+
+            @Override
+            public void focus(GuiEventListener widget) {
+                host.focus(widget);
+            }
+        }, this::kindEntries);
         this.biomePicker = new SearchablePicker<>(this::biomeEntries, new SearchablePicker.Selection<>() {
             @Override
             public boolean contains(ResourceKey<Biome> biome) {
@@ -274,6 +333,16 @@ final class MapToolbar {
             public void relayout() {
                 host.relayout();
             }
+
+            @Override
+            public void showGroup(List<Pin> group) {
+                host.showGroup(group);
+            }
+
+            @Override
+            public void deleteGroup(Pin.Group group) {
+                host.deleteGroup(group);
+            }
         });
     }
 
@@ -286,6 +355,7 @@ final class MapToolbar {
     int init(Font font, int x, int rowY, int rowRight, int maxRight, int screenWidth, int screenHeight, Consumer<AbstractWidget> add) {
         this.maxRight = maxRight;
         this.screenWidth = screenWidth;
+        this.font = font;
         int buttonsWidth = 0;
         for (Tool tool : Tool.values()) {
             buttonsWidth += font.width(tool.label()) + 12 + GAP;
@@ -312,6 +382,11 @@ final class MapToolbar {
             return rowEnd;
         }
         int panelY = rowY - ROW_HEIGHT - GAP;
+        // "Pin an area" has two rows: its corner fields just above the tools, its actions above them.
+        int fieldsY = panelY;
+        if (open == Tool.AREA) {
+            panelY -= ROW_HEIGHT + GAP;
+        }
         top = panelY;
         // The result goes between the tool's action row and its list.
         resultRows = resultLines().size();
@@ -323,6 +398,10 @@ final class MapToolbar {
             case NEAREST -> top = nearestPanel(font, panelY, above, maxRight, screenHeight, add);
             case BIOME -> top = biomePanel(font, panelY, above, maxRight, screenHeight, add);
             case PINS -> top = pinsPanel.init(font, panelY, maxRight, add);
+            case AREA -> {
+                areaTool.init(font, fieldsY, panelY, maxRight, screenWidth, screenHeight, add);
+                top = picker(areaTool.picker(), kindEntries().size(), font, above, maxRight, screenHeight, add);
+            }
             case MEASURE -> {
                 add.accept(Button.builder(Component.translatable("chunkbasemod.tool.measure.clear"), pressed -> measure.clear())
                     .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.measure.clear.tooltip")))
@@ -504,6 +583,9 @@ final class MapToolbar {
         if (open == Tool.MEASURE && tool != Tool.MEASURE) {
             measure.clear();
         }
+        if (open == Tool.AREA) {
+            areaTool.reset();
+        }
         if (open == tool) {
             if (tool == Tool.MEASURE) {
                 measure.clear();
@@ -516,6 +598,8 @@ final class MapToolbar {
                 biomePicker.focusFilterNext();
             } else if (tool == Tool.NEAREST) {
                 kindPicker.focusFilterNext();
+            } else if (tool == Tool.AREA) {
+                areaTool.opened();
             }
         }
         host.relayout();
@@ -535,6 +619,16 @@ final class MapToolbar {
     /** Top of the toolbar (and its open panel), in GUI pixels. */
     int top() {
         return top;
+    }
+
+    /** True while "Pin an area" is open: a drag on the map draws the area instead of panning. */
+    boolean drawsArea() {
+        return open == Tool.AREA;
+    }
+
+    /** The "Pin an area" tool (its state outlives its panel). */
+    AreaTool areaTool() {
+        return areaTool;
     }
 
     /** True while the measure tool is open: clicks on the map measure instead of marking a point. */
@@ -610,7 +704,7 @@ final class MapToolbar {
 
     /** The picker of the open tool, if it has one. */
     private @Nullable SearchablePicker<?> openPicker() {
-        return open == Tool.BIOME ? biomePicker : open == Tool.NEAREST ? kindPicker : null;
+        return open == Tool.BIOME ? biomePicker : open == Tool.NEAREST ? kindPicker : open == Tool.AREA ? areaTool.picker() : null;
     }
 
     /** The screen rectangle {x, y, width, height} of a biome's row in the open Biome picker, if in view (tests). */
@@ -748,6 +842,9 @@ final class MapToolbar {
             host.relayout();
         }
         tickBiomeSearch();
+        if (open == Tool.AREA && font != null) {
+            areaTool.tick(font);
+        }
         CompletableFuture<NearestFeature> running = search;
         if (running == null || !running.isDone()) {
             return;
@@ -822,6 +919,10 @@ final class MapToolbar {
         measure.clear();
         goToX = "";
         goToZ = "";
+        areaTool.reset();
+        if (open == Tool.AREA) {
+            areaTool.opened();
+        }
     }
 
     /** Esc: clears the measurement, then leaves the measure tool, then closes the open panel; false if nothing to do. */
@@ -831,6 +932,9 @@ final class MapToolbar {
         }
         SearchablePicker<?> picker = openPicker();
         if (picker != null && picker.escape()) {
+            return true;
+        }
+        if (open == Tool.AREA && areaTool.escape()) {
             return true;
         }
         if (open != null) {
@@ -872,6 +976,7 @@ final class MapToolbar {
             case BIOME -> biomeLines();
             case MEASURE -> List.of(measure.measurement().map(MapToolbar::distanceText).orElseGet(() -> Component.translatable(
                 measure.start().isPresent() ? "chunkbasemod.tool.measure.end" : "chunkbasemod.tool.measure.start")));
+            case AREA -> areaTool.resultLines();
             case GO_TO, PINS -> List.of();
         };
     }
@@ -952,6 +1057,9 @@ final class MapToolbar {
         }
         if (biomeResult != null) {
             biomeResult.found().spot().ifPresent(spot -> drawBiomeSpot(graphics, camera, spot, width, height));
+        }
+        if (open == Tool.AREA) {
+            areaTool.extract(graphics, font, width, height);
         }
         SearchablePicker<?> picker = openPicker();
         if (picker != null) {

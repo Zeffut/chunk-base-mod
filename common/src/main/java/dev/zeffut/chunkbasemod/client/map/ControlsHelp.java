@@ -44,6 +44,7 @@ final class ControlsHelp {
         rows.add(row(Component.translatable("chunkbasemod.help.controls.right_click"), "right_click.action"));
         rows.add(row(Component.translatable("chunkbasemod.help.controls.shift_right_click"), "shift_right_click.action"));
         rows.add(row(Component.translatable("chunkbasemod.help.controls.shift_click"), "shift_click.action"));
+        rows.add(row(Component.translatable("chunkbasemod.help.controls.area"), "area.action"));
         rows.add(row(Component.translatable("chunkbasemod.help.controls.me"), "me.action"));
         rows.add(row(Component.translatable("chunkbasemod.help.controls.help"), "help.action"));
         rows.add(row(Component.translatable("chunkbasemod.help.controls.close", seedMapKey), "close.action"));
