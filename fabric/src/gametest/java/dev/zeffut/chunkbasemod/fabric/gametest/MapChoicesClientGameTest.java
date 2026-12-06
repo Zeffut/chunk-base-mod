@@ -171,17 +171,31 @@ public class MapChoicesClientGameTest implements FabricClientGameTest {
     /** Types the start of the biome's name in the open Biome tool's filter, then clicks its row. */
     private static void pickBiome(ClientGameTestContext context, ResourceKey<Biome> biome) {
         String name = I18n.get(biome.identifier().toLanguageKey("biome"));
-        context.getInput().typeChars(name.toLowerCase(Locale.ROOT).substring(0, Math.min(name.length(), 6)));
-        context.waitTicks(2);
+        String typed = name.toLowerCase(Locale.ROOT).substring(0, Math.min(name.length(), 6));
+        clickFilter(context);
+        context.getInput().typeChars(typed);
+        context.waitTicks(5);
+        java.util.List<String> rows = context.computeOnClient(mc -> screen(mc).pickerRows());
+        assertThat(rows.contains(biome.identifier().toString()), "the filter \"" + typed + "\" (focused: "
+            + context.computeOnClient(mc -> screen(mc).pickerFilterFocused()) + ") keeps " + biome.identifier() + ": " + rows);
+        LOGGER.info("[ChunkBaseModMapChoices] filter {} keeps {}", typed, rows);
+        context.takeScreenshot("map_choices_pick_" + biome.identifier().getPath());
         clickAt(context, mc -> screen(mc).biomeRow(biome));
         assertThat(context.computeOnClient(mc -> screen(mc).highlightedBiomes().contains(biome)), "checked " + biome.identifier());
     }
 
     /** Types {@code filter} in the open Nearest tool's filter, then clicks the row of {@code kind}. */
     private static void pickKind(ClientGameTestContext context, String filter, FeatureKind kind) {
+        clickFilter(context);
         context.getInput().typeChars(filter);
         context.waitTicks(2);
         clickAt(context, mc -> screen(mc).featureKindRow(kind));
+    }
+
+    /** Clicks the open tool's filter field: typing goes there (after Esc emptied it, the focus may be elsewhere). */
+    private static void clickFilter(ClientGameTestContext context) {
+        clickWidget(context, mc -> VersionedScreens.current(mc).children().stream().filter(net.minecraft.client.gui.components.EditBox.class::isInstance)
+            .map(AbstractWidget.class::cast).findFirst());
     }
 
     /** Shift + click in the middle of the map: highlights the biome drawn there, returned. */
