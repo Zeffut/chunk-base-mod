@@ -39,6 +39,7 @@
             "dev.zeffut.chunkbasemod.fabric.gametest.SeedEntryClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.LayerSidebarClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.StatusPanelSettingsClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.MapChoicesClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.PinsClientGameTest"
         ],
         "journeymap": [

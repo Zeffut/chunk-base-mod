@@ -49,6 +49,7 @@ public class MultiplayerSeedClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         clearSeedProfiles();
         context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false)));
         assertNoAmbiguousCommands();

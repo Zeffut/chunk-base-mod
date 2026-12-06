@@ -19,11 +19,11 @@ import net.minecraft.network.chat.Component;
 
 /**
  * The Layer sidebar of the Map tab, on the right under the tabs: one row per Layer of the dimension shown (the biomes,
- * then in the Overworld the slime chunks, the world spawn and each Feature Kind with its icon) that shows or hides it
- * for the session, with "All" and "None" for the Feature Kinds of the dimension ({@link Layer#featureKindsIn}: the
- * biomes, the slime chunks and the world spawn keep their state) and a button folding the sidebar away. The Settings
- * tab sets which Layers are on when the map opens; this changes only the open map. Rows are widgets (Tab and Enter
- * work, the narrator reads "Villages: ON").
+ * then in the Overworld the slime chunks, the world spawn and each Feature Kind with its icon) that shows or hides it,
+ * with "All" and "None" for the Feature Kinds of the dimension ({@link Layer#featureKindsIn}: the biomes, the slime
+ * chunks and the world spawn keep their state) and a button folding the sidebar away. Since ticket 36 a Layer shown or
+ * hidden here is shown or hidden whenever the map opens (its default in the Settings tab), and the sidebar stays folded
+ * or not: both are kept in the settings file. Rows are widgets (Tab and Enter work, the narrator reads "Villages: ON").
  *
  * <p>Ticket 31: the sidebar is as wide as its longest name allows ({@link SidebarLayout}); a name that still does not
  * fit ends with "..." and every row has a tooltip with the full name and what its state means. A row tells three
@@ -45,14 +45,19 @@ final class LayerSidebar {
     private static final int THUMB = 0xFFA0A8B0;
     private static final int THUMB_DRAGGED = 0xFFE0E0E0;
 
-    /** Folded away or not, kept for the session. */
-    private static boolean open = true;
-
     /** What the sidebar acts on: the Layers drawn now, owned by the screen. */
     interface Target {
         boolean shows(Layer layer);
 
         void setShown(Layer layer, boolean shown);
+
+        /** Shows or hides every Layer of {@code layers} at once ("All" and "None"). */
+        void setAllShown(List<Layer> layers, boolean shown);
+
+        /** True if the sidebar is folded away (kept in the settings). */
+        boolean folded();
+
+        void setFolded(boolean folded);
 
         /** True if {@code layer} is on but left out at this zoom (icons that would pile up, chunks too small to see). */
         boolean tooDenseAtThisZoom(Layer layer);
@@ -66,6 +71,8 @@ final class LayerSidebar {
     private int left;
     private int firstRow;
     private boolean draggingBar;
+    /** Whether the sidebar was laid out unfolded. */
+    private boolean open = true;
 
     /**
      * Builds the sidebar's widgets for a screen of this size and adds them with {@code add}: one row per Layer of
@@ -76,11 +83,12 @@ final class LayerSidebar {
         toggles.clear();
         draggingBar = false;
         this.featureKinds = featureKinds;
+        this.open = !target.folded();
         if (!open) {
             int width = 60;
             this.left = screenWidth;
             add.accept(Button.builder(Component.translatable("chunkbasemod.sidebar.show"), button -> {
-                    open = true;
+                    target.setFolded(false);
                     relayout.run();
                 })
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.sidebar.show.tooltip")))
@@ -101,7 +109,7 @@ final class LayerSidebar {
             .tooltip(Tooltip.create(Component.translatable("chunkbasemod.sidebar.none.tooltip")))
             .bounds(left + half + 1, TOP, half, HEADER_HEIGHT).build());
         add.accept(Button.builder(Component.literal("»"), button -> {
-                open = false;
+                target.setFolded(true);
                 relayout.run();
             })
             .tooltip(Tooltip.create(Component.translatable("chunkbasemod.sidebar.hide")))
@@ -124,9 +132,7 @@ final class LayerSidebar {
     }
 
     private void setAll(Target target, boolean shown) {
-        for (Layer layer : featureKinds) {
-            target.setShown(layer, shown);
-        }
+        target.setAllShown(featureKinds, shown);
     }
 
     /** Left edge of the sidebar, or the screen width when folded (tests and tooling). */

@@ -47,6 +47,7 @@ public class StrongholdsSpawnSlimeClientGameTest implements FabricClientGameTest
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         for (int i = 0; i < SEEDS.length; i++) {
             long seed = SEEDS[i];
             try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> {

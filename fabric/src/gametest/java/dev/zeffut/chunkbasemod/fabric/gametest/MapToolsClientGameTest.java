@@ -62,6 +62,7 @@ public class MapToolsClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> {
             ui.setWorldType(new WorldCreationUiState.WorldTypeEntry(
                 ui.getSettings().worldgenLoadContext().lookupOrThrow(Registries.WORLD_PRESET).getOrThrow(WorldPresets.NORMAL)));

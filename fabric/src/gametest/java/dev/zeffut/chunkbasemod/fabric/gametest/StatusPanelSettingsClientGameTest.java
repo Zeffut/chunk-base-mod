@@ -51,6 +51,7 @@ public class StatusPanelSettingsClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         int[] window = context.computeOnClient(mc -> new int[] {mc.getWindow().getWidth(), mc.getWindow().getHeight()});
         context.runOnClient(mc -> SeedSession.settings().update(s -> s.withStatusExpanded(false).withControlsHelpSeen(true)));
         try (TestSingleplayerContext world = context.worldBuilder().create()) {

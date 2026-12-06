@@ -111,7 +111,7 @@
   "chunkbasemod.settings.key.change": "Changer dans Commandes…",
   "chunkbasemod.settings.key.change.tooltip": "Ouvre les touches vanilla (catégorie Chunk Base Mod) ; Terminé vous ramène ici.",
   "chunkbasemod.settings.section.layers": "Calques affichés à l'ouverture",
-  "chunkbasemod.settings.layer.tooltip": "Affiche ou non les %s à l'ouverture de la Seed Map. La barre latérale de la carte les montre ou les cache pour la session.",
+  "chunkbasemod.settings.layer.tooltip": "Affiche ou non les %s à l'ouverture de la Seed Map. Les montrer ou les cacher dans la barre latérale de la carte change aussi ce réglage.",
   "chunkbasemod.layer.biomes": "Biomes",
   "chunkbasemod.layer.village": "Villages",
   "chunkbasemod.layer.pillager_outpost": "Avant-postes de pillards",

@@ -46,6 +46,7 @@ public class CompletedFeaturesClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         context.runOnClient(mc -> SeedSession.settings().update(s -> s.withHideCompleted(false)));
         TestWorldSave save;
         Feature village;
