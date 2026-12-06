@@ -26,7 +26,8 @@ import net.minecraft.network.chat.MutableComponent;
  * {@code /chunkbasemod seed set <seed>} (a number or a text; {@code seed <number>} still works but is no longer shown),
  * {@code /chunkbasemod seed forget}, {@code /chunkbasemod status}, and for the built-in
  * Crack (ticket 25, as the Seed Map's buttons) {@code /chunkbasemod crack start|stop|compute|cancel|status|reset};
- * {@code pause} and {@code resume}, from before ticket 25, are kept as other names of {@code stop} and {@code start}.
+ * {@code pause} and {@code resume}, from before ticket 25, are kept as other names of {@code stop} and {@code start};
+ * {@code /chunkbasemod pins area <kind> <x1> <z1> <x2> <z2>} pins the structures of an area ({@link PinCommands}, ticket 37).
  * {@code /cbm} is a short alias of {@code /chunkbasemod}, with the same tree. Each loader has its own client command
  * source {@code S}: it registers the tree with its dispatcher and says how to send feedback and errors to that source.
  * Every answer starts with the mod's "[Chunk Base Mod]" prefix, like its announcements (the first line of a longer one).
@@ -51,11 +52,13 @@ public final class SeedCommands<S> {
         new HelpEntry("seed set <seed>", "seed set ", "chunkbasemod.help.seed_set"),
         new HelpEntry("seed forget", "seed forget", "chunkbasemod.help.seed_forget"),
         new HelpEntry("crack <start|stop|compute|cancel|status|reset>", "crack ", "chunkbasemod.help.crack"),
+        new HelpEntry("pins area <kind> <x1> <z1> <x2> <z2>", "pins area ", "chunkbasemod.help.pins_area"),
         new HelpEntry("help", "help", "chunkbasemod.help.help"));
 
     private final BiConsumer<S, Component> feedback;
     private final BiConsumer<S, Component> error;
     private final Runnable openSeedMap;
+    private final PinCommands<S> pins;
 
     /** Commands answering through the loader's {@code feedback} and {@code error} of its command source. */
     public SeedCommands(BiConsumer<S, Component> feedback, BiConsumer<S, Component> error) {
@@ -64,9 +67,15 @@ public final class SeedCommands<S> {
 
     /** The same, {@code openSeedMap} asking for the Seed Map ({@code /chunkbasemod map}). */
     public SeedCommands(BiConsumer<S, Component> feedback, BiConsumer<S, Component> error, Runnable openSeedMap) {
+        this(feedback, error, openSeedMap, PinCommands.client());
+    }
+
+    /** The same, the {@code pins} commands acting through {@code pinContext} (the client's, or a test's). */
+    public SeedCommands(BiConsumer<S, Component> feedback, BiConsumer<S, Component> error, Runnable openSeedMap, PinCommands.Context pinContext) {
         this.feedback = feedback;
         this.error = error;
         this.openSeedMap = openSeedMap;
+        this.pins = new PinCommands<>(this::say, this::fail, pinContext);
     }
 
     /** "[Chunk Base Mod] {@code line}", as the mod starts every chat line of its own. */
@@ -138,6 +147,7 @@ public final class SeedCommands<S> {
                 .then(literal("set").then(argument("seed", StringArgumentType.greedyString()).executes(this::setSeed)))
                 .then(argument("number", LongArgumentType.longArg()).executes(this::setNumber)))
             .then(literal("status").executes(this::status))
+            .then(pins.tree())
             .then(literal("crack")
                 .then(literal("status").executes(this::crackStatus))
                 .then(literal("start").executes(this::start))

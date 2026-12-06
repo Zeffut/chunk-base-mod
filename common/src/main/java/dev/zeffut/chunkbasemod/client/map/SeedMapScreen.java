@@ -5,6 +5,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.SettingsStore;
 import dev.zeffut.chunkbasemod.client.ChunkBaseModClient;
+import dev.zeffut.chunkbasemod.client.seed.AreaPinText;
 import dev.zeffut.chunkbasemod.client.seed.CrackStatusText;
 import dev.zeffut.chunkbasemod.client.seed.ManualSeed;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
@@ -423,6 +424,15 @@ public final class SeedMapScreen extends Screen {
             return new SeedMapScreen(null, dimension);
         }
         return new SeedMapScreen(mapFor(status.worldSeed().getAsLong(), dimension), dimension);
+    }
+
+    /**
+     * The map of {@code dimension} for the World Seed resolved for the current world, the one the Seed Map shows (the
+     * {@code pins area} command, ticket 37); none without a usable World Seed or for a dimension without a map.
+     */
+    public static Optional<SeedMap> mapFor(ResourceKey<Level> dimension) {
+        SeedStatus status = SeedSession.status();
+        return usable(status) && DIMENSIONS.contains(dimension) ? Optional.of(mapFor(status.worldSeed().getAsLong(), dimension)) : Optional.empty();
     }
 
     /** The map of {@code dimension} for {@code worldSeed}, reused if already opened (and not failed). */
@@ -1571,11 +1581,7 @@ public final class SeedMapScreen extends Screen {
      * installed, export turned off, not ready yet).
      */
     public static Component exportText(WaypointExport.Report report) {
-        if (!report.sentTo().isEmpty()) {
-            return Wording.counted("chunkbasemod.export.sent", report.sentTo().size(), String.join(", ", report.sentTo()));
-        }
-        return Component.translatable("chunkbasemod.export.none." + report.notSent().orElse(WaypointExport.NotSent.NOT_READY).name()
-            .toLowerCase(java.util.Locale.ROOT));
+        return AreaPinText.export(report);
     }
 
     /**
