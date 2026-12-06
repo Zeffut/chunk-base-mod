@@ -32,6 +32,8 @@ class WaypointExportTest {
         final String id;
         final Map<String, String> waypoints = new LinkedHashMap<>();
         final List<String> calls = new ArrayList<>();
+        /** The handles of the Waypoints the player deleted in this Map Mod (ticket 38). */
+        final java.util.Set<String> deletedByPlayer = new java.util.HashSet<>();
         boolean available = true;
         Throwable failure;
         int next;
@@ -77,6 +79,12 @@ class WaypointExportTest {
             calls.add("delete " + handle);
             fail();
             waypoints.remove(handle);
+        }
+
+        @Override
+        public boolean deletedByPlayer(PlayedWorld world, Pin pin, String handle) {
+            fail();
+            return deletedByPlayer.contains(handle);
         }
 
         private void fail() {

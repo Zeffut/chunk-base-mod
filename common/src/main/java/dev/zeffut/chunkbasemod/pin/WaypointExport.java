@@ -3,6 +3,8 @@ package dev.zeffut.chunkbasemod.pin;
 import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.seed.PlayedWorld;
+import dev.zeffut.chunkbasemod.seed.SeedProfiles.StoredPin;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +25,8 @@ import java.util.function.Supplier;
  *   <li>A deleted Pin deletes the Waypoints it has, in the usable adapters, even those no longer receiving Pins.</li>
  *   <li>On request ({@link Pins#reexport}), every Pin is given again to one adapter, if usable and receiving Pins: for
  *   a Map Mod that keeps Waypoints only in memory (Xaero's third-party waypoints), or that became ready late.</li>
+ *   <li>On request ({@link Pins#followDeletions}), one adapter, if usable and receiving Pins, says which of its
+ *   Waypoints the player deleted inside the Map Mod (ticket 38): their Pins are deleted too.</li>
  * </ul>
  *
  * <p>Errors are isolated: an adapter that throws (an exception or a linkage error, typically after a Map Mod update) is
@@ -154,6 +158,36 @@ public final class WaypointExport {
                 });
             }
         }
+    }
+
+    /**
+     * The Pins, among {@code pins}, whose Waypoint in the adapter {@code id} the player deleted in that Map Mod
+     * ({@link WaypointExporter#deletedByPlayer}, ticket 38), in their order; none unless that adapter is registered,
+     * usable and receives Pins. An adapter failing here is disabled like anywhere else, and deletes nothing.
+     */
+    List<StoredPin> deletedByPlayer(PlayedWorld world, List<StoredPin> pins, String id) {
+        if (!settings.get().get(Settings.receivesPins(id))) {
+            return List.of();
+        }
+        Optional<WaypointExporter> exporter = exporters.stream().filter(candidate -> candidate.id().equals(id)).findFirst();
+        if (exporter.isEmpty() || !usable(exporter.get())) {
+            return List.of();
+        }
+        List<StoredPin> deleted = new ArrayList<>();
+        for (StoredPin stored : pins) {
+            String handle = stored.waypoints().get(id);
+            if (handle == null) {
+                continue;
+            }
+            Optional<Boolean> gone = call(exporter.get(), "check for the player's deletion of", () -> exporter.get().deletedByPlayer(world, stored.pin(), handle));
+            if (gone.isEmpty()) {
+                return List.of();
+            }
+            if (gone.get()) {
+                deleted.add(stored);
+            }
+        }
+        return deleted;
     }
 
     private interface Call<T> {
