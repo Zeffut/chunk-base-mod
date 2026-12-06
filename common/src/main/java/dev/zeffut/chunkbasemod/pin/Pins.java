@@ -5,12 +5,16 @@ import dev.zeffut.chunkbasemod.seed.SeedProfiles;
 import dev.zeffut.chunkbasemod.seed.SeedProfiles.StoredPin;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.function.IntFunction;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.Level;
 
@@ -20,6 +24,10 @@ import net.minecraft.world.level.Level;
  * change is saved to the Seed Profile at once (format 3, see {@link SeedProfiles}), propagated to the Map Mods by the
  * {@link WaypointExport} (whose Waypoint handles are saved with the Pin, so they outlive a restart), then told to the
  * listeners. A Map Mod failing never stops the change.
+ *
+ * <p>Pins made together ("Pin an area", ticket 37) form a {@link Pin.Group}: {@link #createGroup} makes them at once
+ * (never twice at the same place, nothing past a limit), {@link #deleteGroup} deletes them at once and
+ * {@link #restoreAll} puts them back.
  */
 public final class Pins {
 
@@ -77,6 +85,116 @@ public final class Pins {
         return pin;
     }
 
+    /** A Pin to make in a group: its name, place and Feature. */
+    public record Draft(String name, ResourceKey<Level> dimension, int x, int y, int z, Optional<Pin.FeatureRef> feature) {
+    }
+
+    /** What {@link #createGroup} did. */
+    public sealed interface GroupResult {
+        /**
+         * The group made, its Pins in the order of the drafts.
+         *
+         * @param alreadyPinned drafts left out because a Pin was already at their place
+         */
+        record Created(Pin.Group group, List<Pin> pins, int alreadyPinned) implements GroupResult {
+        }
+
+        /** Nothing made: {@code count} Pins to make, more than {@code limit}. */
+        record TooMany(int count, int limit) implements GroupResult {
+        }
+
+        /** Nothing made: of {@code found} drafts, {@code alreadyPinned} were at the place of a Pin (all of them, or none found). */
+        record NothingNew(int found, int alreadyPinned) implements GroupResult {
+        }
+    }
+
+    /** True if a Pin of {@code dimension} is at block ({@code x}, {@code z}), whatever its height. */
+    public synchronized boolean isPinned(ResourceKey<Level> dimension, int x, int z) {
+        return pins.stream().map(StoredPin::pin).anyMatch(pin -> pin.dimension().equals(dimension) && pin.x() == x && pin.z() == z);
+    }
+
+    /**
+     * Makes a Pin Group of the {@code drafts} whose place has no Pin yet (and only one per place), all of the colour
+     * {@link #suggestedColour}, named {@code groupName} of how many there are; nothing if there are none, or more than
+     * {@code limit}. Saved once, then each Pin is exported and told to the listeners as a creation.
+     */
+    public synchronized GroupResult createGroup(List<Draft> drafts, IntFunction<String> groupName, int limit) {
+        Set<String> places = new HashSet<>();
+        pins.forEach(stored -> places.add(place(stored.pin().dimension(), stored.pin().x(), stored.pin().z())));
+        List<Draft> fresh = new ArrayList<>();
+        for (Draft draft : drafts) {
+            if (places.add(place(draft.dimension(), draft.x(), draft.z()))) {
+                fresh.add(draft);
+            }
+        }
+        int alreadyPinned = drafts.size() - fresh.size();
+        if (fresh.isEmpty()) {
+            return new GroupResult.NothingNew(drafts.size(), alreadyPinned);
+        }
+        if (fresh.size() > limit) {
+            return new GroupResult.TooMany(fresh.size(), limit);
+        }
+        Pin.Group group = new Pin.Group(UUID.randomUUID().toString(), groupName.apply(fresh.size()));
+        int colour = suggestedColour();
+        List<Pin> made = new ArrayList<>();
+        for (Draft draft : fresh) {
+            Pin pin = new Pin(UUID.randomUUID().toString(), draft.name(), colour, draft.dimension(), draft.x(), draft.y(), draft.z(),
+                draft.feature(), Optional.of(group));
+            pins.add(new StoredPin(pin, export.created(world, pin)));
+            made.add(pin);
+        }
+        save();
+        made.forEach(pin -> tell(new PinChange.Created(pin)));
+        return new GroupResult.Created(group, List.copyOf(made), alreadyPinned);
+    }
+
+    private static String place(ResourceKey<Level> dimension, int x, int z) {
+        return dimension.identifier() + " " + x + " " + z;
+    }
+
+    /** The Pin Groups that still have Pins, in the order they were made. */
+    public synchronized List<Pin.Group> groups() {
+        Map<String, Pin.Group> groups = new LinkedHashMap<>();
+        pins.forEach(stored -> stored.pin().group().ifPresent(group -> groups.putIfAbsent(group.id(), group)));
+        return List.copyOf(groups.values());
+    }
+
+    /** The Pins of the group {@code groupId}, in the order they were made. */
+    public synchronized List<Pin> inGroup(String groupId) {
+        return pins.stream().map(StoredPin::pin).filter(pin -> pin.group().map(group -> group.id().equals(groupId)).orElse(false)).toList();
+    }
+
+    /**
+     * Deletes every Pin of the group {@code groupId} and their Waypoints, saved once; returns them (for
+     * {@link #restoreAll}), none if the group has no Pin.
+     */
+    public synchronized List<Pin> deleteGroup(String groupId) {
+        List<StoredPin> deleted = pins.stream().filter(stored -> stored.pin().group().map(group -> group.id().equals(groupId)).orElse(false)).toList();
+        if (deleted.isEmpty()) {
+            return List.of();
+        }
+        for (StoredPin stored : deleted) {
+            formerPlaces.put(stored.pin().id(), pins.indexOf(stored));
+        }
+        pins.removeAll(deleted);
+        save();
+        for (StoredPin stored : deleted) {
+            export.deleted(world, stored.pin(), stored.waypoints());
+            tell(new PinChange.Deleted(stored.pin()));
+        }
+        return deleted.stream().map(StoredPin::pin).toList();
+    }
+
+    /** Puts back {@code deleted} (a group deleted a moment ago), as {@link #restore} does each; returns how many came back. */
+    public synchronized int restoreAll(List<Pin> deleted) {
+        List<Pin> restored = deleted.stream().filter(this::putBack).toList();
+        if (!restored.isEmpty()) {
+            save();
+            restored.forEach(pin -> tell(new PinChange.Created(pin)));
+        }
+        return restored.size();
+    }
+
     /** Renames the Pin {@code id}, keeping its colour; none if it does not exist. */
     public synchronized Optional<Pin> rename(String id, String name) {
         return find(id).flatMap(stored -> edit(id, name, stored.pin().colour()));
@@ -118,14 +236,22 @@ public final class Pins {
      * and nothing done, if a Pin of its id exists.
      */
     public synchronized boolean restore(Pin pin) {
+        if (!putBack(pin)) {
+            return false;
+        }
+        save();
+        tell(new PinChange.Created(pin));
+        return true;
+    }
+
+    /** Puts {@code pin} back in the list and exports it, unsaved and untold; false if a Pin of its id exists. */
+    private boolean putBack(Pin pin) {
         if (find(pin.id()).isPresent()) {
             return false;
         }
         int place = Math.min(formerPlaces.getOrDefault(pin.id(), pins.size()), pins.size());
         formerPlaces.remove(pin.id());
         pins.add(place, new StoredPin(pin, export.created(world, pin)));
-        save();
-        tell(new PinChange.Created(pin));
         return true;
     }
 

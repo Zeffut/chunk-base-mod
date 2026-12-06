@@ -196,7 +196,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
 
         rightClick(context, spot);
         List<String> entries = context.computeOnClient(mc -> screen(mc).menuEntries());
-        assertThat(entries.equals(List.of("add_pin", "copy", "centre")), "the menu of an empty spot: " + entries);
+        assertThat(entries.equals(List.of("add_pin", "copy", "centre", "pin_area")), "the menu of an empty spot: " + entries);
         assertThat(context.computeOnClient(mc -> screen(mc).menuLabels()).getFirst().equals(I18n.get("chunkbasemod.menu.add_pin")),
             "its first entry is " + I18n.get("chunkbasemod.menu.add_pin"));
         screenshot(context, "pins_menu_empty_en_854x480", null);
@@ -291,7 +291,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
         double[] at = context.computeOnClient(mc -> screen(mc).screenPosition(feature.blockX() + 0.5, feature.blockZ() + 0.5));
         rightClick(context, at);
         List<String> entries = context.computeOnClient(mc -> screen(mc).menuEntries());
-        assertThat(entries.equals(List.of("pin_feature", "complete", "add_pin", "copy", "centre")), "the menu of a structure: " + entries);
+        assertThat(entries.equals(List.of("pin_feature", "complete", "add_pin", "copy", "centre", "pin_area")), "the menu of a structure: " + entries);
         String kind = I18n.get("chunkbasemod.feature." + feature.kind().id());
         assertThat(context.computeOnClient(mc -> screen(mc).menuLabels()).getFirst().equals(I18n.get("chunkbasemod.menu.pin_feature", kind)),
             "Pin " + kind);
@@ -340,7 +340,7 @@ public class PinsClientGameTest implements FabricClientGameTest {
         double[] head = pinHead(context, village);
         rightClick(context, head);
         List<String> entries = context.computeOnClient(mc -> screen(mc).menuEntries());
-        assertThat(entries.equals(List.of("edit_pin", "delete_pin", "add_pin", "copy", "centre")), "the menu of a Pin: " + entries);
+        assertThat(entries.equals(List.of("edit_pin", "delete_pin", "add_pin", "copy", "centre", "pin_area")), "the menu of a Pin: " + entries);
         screenshot(context, "pins_menu_pin_en_854x480", null);
 
         clickMenu(context, "edit_pin");
