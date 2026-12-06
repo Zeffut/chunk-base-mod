@@ -111,7 +111,7 @@
   "chunkbasemod.settings.key.change": "Change in Controls…",
   "chunkbasemod.settings.key.change.tooltip": "Opens the vanilla key binds (category Chunk Base Mod); Done brings you back here.",
   "chunkbasemod.settings.section.layers": "Layers shown when the map opens",
-  "chunkbasemod.settings.layer.tooltip": "Whether %s are drawn when the Seed Map opens. The sidebar of the map shows or hides them for the session.",
+  "chunkbasemod.settings.layer.tooltip": "Whether %s are drawn when the Seed Map opens. Showing or hiding them in the sidebar of the map changes this too.",
   "chunkbasemod.layer.biomes": "Biomes",
   "chunkbasemod.layer.village": "Villages",
   "chunkbasemod.layer.pillager_outpost": "Pillager outposts",

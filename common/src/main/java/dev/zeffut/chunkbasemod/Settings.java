@@ -4,6 +4,7 @@ import dev.zeffut.chunkbasemod.map.BiomePalette;
 import dev.zeffut.chunkbasemod.map.Layer;
 import dev.zeffut.chunkbasemod.map.MapCamera;
 import dev.zeffut.chunkbasemod.world.FeatureKind;
+import dev.zeffut.chunkbasemod.world.VanillaDimensions;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringWriter;
@@ -85,7 +86,7 @@ public final class Settings {
     public static final Setting<Boolean> SIDEBAR_FOLDED = Setting.bool("map.sidebar_folded", false,
         "Whether the Layer sidebar of the Seed Map is folded away (true or false)");
     /** The dimensions whose map choices are kept, with the last part of their key ({@code map.highlighted.<that>}). */
-    private static final List<ResourceKey<Level>> MAP_DIMENSIONS = List.of(Level.OVERWORLD, Level.NETHER, Level.END);
+    private static final List<ResourceKey<Level>> MAP_DIMENSIONS = List.of(VanillaDimensions.OVERWORLD, VanillaDimensions.NETHER, VanillaDimensions.END);
     private static final Map<ResourceKey<Level>, Setting<List<ResourceKey<Biome>>>> HIGHLIGHTED = highlighted();
     private static final Map<ResourceKey<Level>, Setting<List<FeatureKind>>> NEAREST = nearest();
     private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
