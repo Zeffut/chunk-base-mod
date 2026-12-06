@@ -2,6 +2,7 @@
 
 **What to build:**
 - Demande du joueur : « ajouter des pins en masse, par exemple un waypoint pour chaque ancienne cité entre 2500 2500 et -2500 -2500 ».
+- **Précision du joueur : « faut qu'on puisse faire ça depuis l'interface de façon intuitive ».** L'interface est le chemin principal, la commande est secondaire : bouton visible avec infobulle et clic droit sur la carte, rectangle tracé à la souris avec le nombre en direct, types cochés par défaut = ceux affichés, bouton de confirmation explicite (« Épingler 12 anciennes cités »), Échap pour annuler, toast avec Annuler.
 - Décisions (défauts retenus, à consigner dans le ticket) :
   - **Sur la carte** : une action « Épingler une zone » (barre d'outils ou panneau des Pins) : on choisit un ou plusieurs Feature Kinds de la dimension affichée (même liste cochable que « Plus proche »), une zone par deux coins X/Z (champs préremplis avec la vue visible ; on peut aussi tracer un rectangle à la souris), on voit le nombre trouvé avant de confirmer.
   - **En commande** : `/chunkbasemod pins area <kind> <x1> <z1> <x2> <z2>` (et `/cbm`), dans la dimension du joueur ; suggestions des kinds.

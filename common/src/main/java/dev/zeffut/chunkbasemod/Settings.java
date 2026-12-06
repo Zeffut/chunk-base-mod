@@ -2,6 +2,9 @@ package dev.zeffut.chunkbasemod;
 
 import dev.zeffut.chunkbasemod.map.BiomePalette;
 import dev.zeffut.chunkbasemod.map.Layer;
+import dev.zeffut.chunkbasemod.map.MapCamera;
+import dev.zeffut.chunkbasemod.world.FeatureKind;
+import dev.zeffut.chunkbasemod.world.VanillaDimensions;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringWriter;
@@ -12,13 +15,23 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.biome.Biome;
 
 /**
  * The player's settings, a value: {@link SettingsStore} reads and changes them, the Settings tab of the Seed Map
@@ -62,6 +75,20 @@ public final class Settings {
      */
     public static final Setting<Boolean> STATUS_EXPANDED = Setting.bool("map.status_expanded", false,
         "Whether the details of the Seed Map's status panel are unfolded (true or false); a click on the panel switches");
+    /**
+     * The zoom the Seed Map opens at, in blocks per GUI pixel, as the player left it (ticket 36); kept within the
+     * limits of the map. The map still opens centred on the player.
+     */
+    public static final Setting<Double> ZOOM = Setting.number("map.zoom", 2, MapCamera.MIN_BLOCKS_PER_PIXEL, MapCamera.MAX_BLOCKS_PER_PIXEL,
+        "Zoom of the Seed Map when it opens, in blocks per pixel (" + MapCamera.MIN_BLOCKS_PER_PIXEL + " to " + MapCamera.MAX_BLOCKS_PER_PIXEL
+            + "), as last left");
+    /** Whether the Layer sidebar of the Seed Map is folded away, as the player left it (ticket 36). Shown by default. */
+    public static final Setting<Boolean> SIDEBAR_FOLDED = Setting.bool("map.sidebar_folded", false,
+        "Whether the Layer sidebar of the Seed Map is folded away (true or false)");
+    /** The dimensions whose map choices are kept, with the last part of their key ({@code map.highlighted.<that>}). */
+    private static final List<ResourceKey<Level>> MAP_DIMENSIONS = List.of(VanillaDimensions.OVERWORLD, VanillaDimensions.NETHER, VanillaDimensions.END);
+    private static final Map<ResourceKey<Level>, Setting<List<ResourceKey<Biome>>>> HIGHLIGHTED = highlighted();
+    private static final Map<ResourceKey<Level>, Setting<List<FeatureKind>>> NEAREST = nearest();
     private static final Map<Layer, Setting<Boolean>> LAYER_DEFAULTS = layerDefaults();
     private static final String EXPORT_PREFIX = "export.";
     /**
@@ -222,6 +249,58 @@ public final class Settings {
         return with(STATUS_EXPANDED, expanded);
     }
 
+    /** The zoom the Seed Map opens at, in blocks per GUI pixel (as last left, 2 in a new file). */
+    public double zoom() {
+        return get(ZOOM);
+    }
+
+    /** These settings with the zoom changed, brought within the limits of the map. */
+    public Settings withZoom(double blocksPerPixel) {
+        return with(ZOOM, blocksPerPixel);
+    }
+
+    /** Whether the Layer sidebar of the Seed Map is folded away. */
+    public boolean sidebarFolded() {
+        return get(SIDEBAR_FOLDED);
+    }
+
+    public Settings withSidebarFolded(boolean folded) {
+        return with(SIDEBAR_FOLDED, folded);
+    }
+
+    /**
+     * The biomes highlighted with the Biome tool in {@code dimension}, in the order they were checked (none in a new
+     * file, nor for a dimension without a Seed Map). A biome id that cannot be read is left out; one the map does not
+     * know is left out by the map.
+     */
+    public Set<ResourceKey<Biome>> highlightedBiomes(ResourceKey<Level> dimension) {
+        Setting<List<ResourceKey<Biome>>> setting = HIGHLIGHTED.get(dimension);
+        return setting == null ? Set.of() : Collections.unmodifiableSet(new LinkedHashSet<>(get(setting)));
+    }
+
+    public Settings withHighlightedBiomes(ResourceKey<Level> dimension, Set<ResourceKey<Biome>> biomes) {
+        Setting<List<ResourceKey<Biome>>> setting = HIGHLIGHTED.get(dimension);
+        return setting == null ? this : with(setting, List.copyOf(biomes));
+    }
+
+    /**
+     * The Feature Kinds checked in the Nearest tool in {@code dimension} (the first kind of the dimension in a new file).
+     * A kind this version does not know, or of another dimension, is left out.
+     */
+    public Set<FeatureKind> nearestKinds(ResourceKey<Level> dimension) {
+        Setting<List<FeatureKind>> setting = NEAREST.get(dimension);
+        if (setting == null) {
+            return Set.of();
+        }
+        List<FeatureKind> kinds = get(setting);
+        return kinds.isEmpty() ? Set.of() : Collections.unmodifiableSet(EnumSet.copyOf(kinds));
+    }
+
+    public Settings withNearestKinds(ResourceKey<Level> dimension, Set<FeatureKind> kinds) {
+        Setting<List<FeatureKind>> setting = NEAREST.get(dimension);
+        return setting == null ? this : with(setting, kinds.isEmpty() ? List.of() : List.copyOf(EnumSet.copyOf(kinds)));
+    }
+
     /**
      * The setting {@code export.<exporterId>.enabled}: whether the Map Mod of that Waypoint exporter receives new Pins
      * (on by default). Made on demand, since exporters are registered at run time (only for the Map Mods installed);
@@ -255,6 +334,33 @@ public final class Settings {
         return Collections.unmodifiableMap(settings);
     }
 
+    private static String dimensionKey(ResourceKey<Level> dimension) {
+        return dimension.identifier().getPath();
+    }
+
+    private static Map<ResourceKey<Level>, Setting<List<ResourceKey<Biome>>>> highlighted() {
+        Map<ResourceKey<Level>, Setting<List<ResourceKey<Biome>>>> settings = new LinkedHashMap<>();
+        for (ResourceKey<Level> dimension : MAP_DIMENSIONS) {
+            settings.put(dimension, Setting.list("map.highlighted." + dimensionKey(dimension), List.of(),
+                "Biomes highlighted with the Biome tool of the Seed Map in the " + dimensionKey(dimension) + ", ids separated by commas",
+                id -> Optional.ofNullable(Identifier.tryParse(id)).map(identifier -> ResourceKey.create(Registries.BIOME, identifier)),
+                biome -> biome.identifier().toString()));
+        }
+        return Collections.unmodifiableMap(settings);
+    }
+
+    private static Map<ResourceKey<Level>, Setting<List<FeatureKind>>> nearest() {
+        Map<ResourceKey<Level>, Setting<List<FeatureKind>>> settings = new LinkedHashMap<>();
+        for (ResourceKey<Level> dimension : MAP_DIMENSIONS) {
+            List<FeatureKind> first = Arrays.stream(FeatureKind.values()).filter(kind -> kind.dimension().equals(dimension)).limit(1).toList();
+            settings.put(dimension, Setting.list("map.nearest." + dimensionKey(dimension), first,
+                "Feature Kinds checked in the Nearest tool of the Seed Map in the " + dimensionKey(dimension) + ", ids separated by commas",
+                id -> Arrays.stream(FeatureKind.values()).filter(kind -> kind.id().equals(id) && kind.dimension().equals(dimension)).findFirst(),
+                FeatureKind::id));
+        }
+        return Collections.unmodifiableMap(settings);
+    }
+
     private static List<Setting<?>> known() {
         List<Setting<?>> known = new ArrayList<>();
         known.add(CRACK_AUTO_COLLECT);
@@ -263,6 +369,10 @@ public final class Settings {
         known.add(JOIN_MESSAGE);
         known.add(CONTROLS_HELP_SEEN);
         known.add(STATUS_EXPANDED);
+        known.add(ZOOM);
+        known.add(SIDEBAR_FOLDED);
+        known.addAll(HIGHLIGHTED.values());
+        known.addAll(NEAREST.values());
         known.addAll(LAYER_DEFAULTS.values());
         return List.copyOf(known);
     }

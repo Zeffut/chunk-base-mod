@@ -34,6 +34,7 @@ public class CrackWordingClientGameTest implements FabricClientGameTest {
 
     @Override
     public void runTest(ClientGameTestContext context) {
+        MapChoices.reset(context);
         int[] window = context.computeOnClient(mc -> new int[] {mc.getWindow().getWidth(), mc.getWindow().getHeight()});
         MultiplayerSeedClientGameTest.clearSeedProfiles();
         context.runOnClient(mc -> SeedSession.settings().update(s -> s.withCrackAutoCollect(false)));

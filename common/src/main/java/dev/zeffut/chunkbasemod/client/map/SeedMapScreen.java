@@ -2,7 +2,6 @@ package dev.zeffut.chunkbasemod.client.map;
 
 import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
-import dev.zeffut.chunkbasemod.Settings;
 import dev.zeffut.chunkbasemod.SettingsStore;
 import dev.zeffut.chunkbasemod.client.ChunkBaseModClient;
 import dev.zeffut.chunkbasemod.client.seed.AreaPinText;
@@ -81,8 +80,9 @@ import org.jspecify.annotations.Nullable;
  * Feature icons of the shown Feature Kinds come the same way: estimated first (faded), then checked by the exact
  * generation; hover one for its kind and coordinates. The world spawn has its icon at any zoom, and the slime chunks
  * tint their chunks green once zoomed in close enough to tell chunks apart. Far out, the densest kinds and then all Features are left out
- * so icons never pile up. The {@link LayerSidebar} on the right shows or hides each Layer of the dimension for the
- * session. A click on the map marks a point; the status panel gives its coordinates and, in the Overworld and the
+ * so icons never pile up. The {@link LayerSidebar} on the right shows or hides each Layer of the dimension, which
+ * changes its default in the Settings tab. Ticket 36: the Layers shown, the folded sidebar, the zoom and the biomes and
+ * Feature Kinds checked in the tools are kept in the settings file; the map always opens centred on the player. A click on the map marks a point; the status panel gives its coordinates and, in the Overworld and the
  * Nether, the point a Nether portal links it to in the other dimension (the hover tooltip gives the same for the block
  * under the mouse). Switching between the Overworld and the Nether keeps the view on the linked place.
  * The {@link MapToolbar} next to the dimension buttons holds the map tools: go to coordinates, nearest Feature of the
@@ -213,10 +213,8 @@ public final class SeedMapScreen extends Screen {
     private Tab tab = Tab.MAP;
     /** The screen to go back to when closed (Mod Menu's list), or none to go back to the game. */
     private @Nullable Screen parent;
-    /** Layers drawn now: those shown by default in the settings when the map opens. */
-    private final EnumSet<Layer> shownLayers = EnumSet.noneOf(Layer.class);
-    /** The settings the Layers above follow: a default changed in the Settings tab applies to the open map too. */
-    private Settings layerDefaults;
+    /** Layers drawn now: their defaults in the settings, changed by the sidebar and the Settings tab alike (ticket 36). */
+    private final ShownLayers shownLayers = new ShownLayers(settings());
     private final LayerSidebar sidebar = new LayerSidebar();
     private final LayerSidebar.Target sidebarTarget = new LayerSidebar.Target() {
         @Override
@@ -227,6 +225,21 @@ public final class SeedMapScreen extends Screen {
         @Override
         public void setShown(Layer layer, boolean shown) {
             SeedMapScreen.this.setShown(layer, shown);
+        }
+
+        @Override
+        public void setAllShown(List<Layer> layers, boolean shown) {
+            shownLayers.setAll(layers, shown);
+        }
+
+        @Override
+        public boolean folded() {
+            return settings().get().sidebarFolded();
+        }
+
+        @Override
+        public void setFolded(boolean folded) {
+            settings().update(s -> s.withSidebarFolded(folded));
         }
 
         @Override
@@ -320,6 +333,11 @@ public final class SeedMapScreen extends Screen {
         }
 
         @Override
+        public SettingsStore settings() {
+            return SeedMapScreen.settings();
+        }
+
+        @Override
         public void newPin(Component name, int x, int z, Optional<Pin.FeatureRef> feature) {
             openNewPin(name, x, z, feature);
         }
@@ -350,7 +368,7 @@ public final class SeedMapScreen extends Screen {
         @Override
         public Set<FeatureKind> shownKinds() {
             Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
-            shownLayers.stream().filter(layer -> layer.isIn(dimension)).forEach(layer -> layer.featureKind().ifPresent(kinds::add));
+            shownLayers.all().stream().filter(layer -> layer.isIn(dimension)).forEach(layer -> layer.featureKind().ifPresent(kinds::add));
             return kinds;
         }
 
@@ -428,12 +446,6 @@ public final class SeedMapScreen extends Screen {
         super(Component.translatable("screen.chunkbasemod.seed_map"));
         this.map = map;
         this.dimension = dimension;
-        this.layerDefaults = settings().get();
-        for (Layer layer : Layer.values()) {
-            if (layerDefaults.shownByDefault(layer)) {
-                shownLayers.add(layer);
-            }
-        }
     }
 
     /**
@@ -504,13 +516,12 @@ public final class SeedMapScreen extends Screen {
         return shownLayers.contains(layer);
     }
 
-    /** Shows or hides {@code layer} on the open map, for this session only (the sidebar, tests and tooling). */
+    /**
+     * Shows or hides {@code layer} on the open map and whenever it opens: changes its default in the settings, saved at
+     * once (the sidebar, tests and tooling).
+     */
     public void setShown(Layer layer, boolean shown) {
-        if (shown) {
-            shownLayers.add(layer);
-        } else {
-            shownLayers.remove(layer);
-        }
+        shownLayers.set(layer, shown);
     }
 
     /** The map currently shown, if any (for tests and tooling). */
@@ -564,7 +575,7 @@ public final class SeedMapScreen extends Screen {
 
     /** Centres the view on a block, keeping the zoom (tests and tooling). */
     public void centreOn(double blockX, double blockZ) {
-        camera = new MapCamera(blockX, blockZ, camera != null ? camera.blocksPerPixel() : 2);
+        camera = new MapCamera(blockX, blockZ, camera != null ? camera.blocksPerPixel() : settings().get().zoom());
     }
 
     /** The point clicked on the map, {x, z} in the dimension shown, or null (tests and tooling). */
@@ -858,8 +869,6 @@ public final class SeedMapScreen extends Screen {
             next.camera = camera;
             next.tab = tab;
             next.parent = parent;
-            next.shownLayers.clear();
-            next.shownLayers.addAll(shownLayers);
             seedEntry.statusChanged();
             next.seedEntry = seedEntry;
             VersionedScreens.set(minecraft, next);
@@ -869,19 +878,6 @@ public final class SeedMapScreen extends Screen {
         if (!sameSeedStatus(status, builtStatus) && widgetsBuilt) {
             seedEntry.statusChanged();
             rebuildWidgets();
-        }
-        Settings current = settings().get();
-        if (!current.equals(layerDefaults)) {
-            for (Layer layer : Layer.values()) {
-                if (current.shownByDefault(layer) != layerDefaults.shownByDefault(layer)) {
-                    if (current.shownByDefault(layer)) {
-                        shownLayers.add(layer);
-                    } else {
-                        shownLayers.remove(layer);
-                    }
-                }
-            }
-            layerDefaults = current;
         }
     }
 
@@ -921,7 +917,9 @@ public final class SeedMapScreen extends Screen {
         crackPanelBuilt = false;
         if (camera == null) {
             LocalPlayer player = minecraft.player;
-            camera = player != null ? new MapCamera(player.getX(), player.getZ(), 2) : new MapCamera(0, 0, 2);
+            // Centred on the player, at the zoom the map was last left at (ticket 36).
+            double zoom = settings().get().zoom();
+            camera = player != null ? new MapCamera(player.getX(), player.getZ(), zoom) : new MapCamera(0, 0, zoom);
         }
         if (pinEditor != null && tab == Tab.MAP && map != null) {
             // Modal: only the dialog's widgets, over the dimmed map.
@@ -1062,6 +1060,11 @@ public final class SeedMapScreen extends Screen {
     @Override
     public void removed() {
         toolbar.commitPinNames();
+        if (camera != null && map != null) {
+            // The zoom is remembered when the screen goes, not at each wheel step (ticket 36).
+            double zoom = camera.blocksPerPixel();
+            settings().update(s -> s.withZoom(zoom));
+        }
         textures.close();
         if (map != null) {
             // Nothing is on screen any more: the map may evict the view's tiles and drops its queued work.
@@ -1269,7 +1272,7 @@ public final class SeedMapScreen extends Screen {
         tooDenseKinds.clear();
         double blocksPerPixel = camera.blocksPerPixel();
         Set<FeatureKind> shown = EnumSet.noneOf(FeatureKind.class);
-        for (Layer layer : shownLayers) {
+        for (Layer layer : shownLayers.all()) {
             if (layer.isIn(dimension)) {
                 layer.featureKind().ifPresent(shown::add);
             }

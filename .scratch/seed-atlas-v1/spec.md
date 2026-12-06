@@ -82,7 +82,7 @@ Chunk Base Mod est un mod client qui :
 ### Settings
 
 42. As a player, I want every setting (automatic collection of the Crack, default Layers, colors palette, Map Mods receiving Pins, hide Completed…) inside the Seed Map interface itself, so that one key gives me everything; Mod Menu, if installed, only opens that same interface (ticket 35: titled sections, Layers grouped by dimension, a Done button back to the map, the cracker's settings greyed in singleplayer; the current tab is highlighted, not greyed).
-43. As a player, I want settings stored in a plain config file, so that I can edit them without a GUI library.
+43. As a player, I want settings stored in a plain config file, so that I can edit them without a GUI library; the map's own choices (Layers shown from the sidebar, folded sidebar, zoom, highlighted biomes and Nearest kinds per dimension) are kept there too, so that closing the map or the game loses nothing (ticket 36).
 
 ## Implementation Decisions
 

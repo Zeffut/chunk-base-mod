@@ -64,6 +64,10 @@ written just above its buttons, never under a panel.
 Zoomed out, each kind of structure is drawn over the whole view or not at all: the rarest kinds stay longest, and the
 Layers sidebar marks the kinds left out as hidden at this zoom. The tab and the dimension shown are underlined in yellow.
 
+The map remembers your choices, after closing it and after restarting the game: the layers shown or hidden in the
+sidebar (the same as the **Settings** tab's layers shown when the map opens), the sidebar folded or not, the zoom, and,
+per dimension, the highlighted biomes and the kinds checked in **Nearest**. It always opens centred on you.
+
 The **Settings** tab groups its settings under titles (world seed and cracker, map, layers by dimension, map mods, keys and
 chat); **Done** at the bottom goes back to the map. In a singleplayer world the seed is known, so the cracker's
 settings are greyed out.

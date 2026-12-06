@@ -1,6 +1,7 @@
 package dev.zeffut.chunkbasemod.client.map;
 
 import dev.zeffut.chunkbasemod.Constants;
+import dev.zeffut.chunkbasemod.SettingsStore;
 import dev.zeffut.chunkbasemod.map.BiomePalette;
 import dev.zeffut.chunkbasemod.map.MapCamera;
 import dev.zeffut.chunkbasemod.map.MeasureTool;
@@ -70,8 +71,9 @@ import org.jspecify.annotations.Nullable;
  *   <li><b>Measure</b>: while open, a click on the map sets the start then the end of a measurement instead of marking
  *   a point; a line and its length in blocks are drawn. Esc clears it, a second Esc leaves the tool.</li>
  * </ul>
- * Dragging pans the map, except while "Pin an area" is open, where it draws the area. The checked biomes and Feature Kinds are kept per dimension for the game session
- * (closing the map or switching dimension keeps them); results, measurement and typed coordinates are forgotten when the
+ * Dragging pans the map, except while "Pin an area" is open, where it draws the area. The checked biomes and Feature
+ * Kinds are kept per dimension in the settings file (ticket 36: closing the map, switching dimension or restarting the
+ * game keeps them); results, measurement and typed coordinates are forgotten when the
  * dimension shown changes. Esc empties a picker's filter, then closes the tool.
  * <p>The open tool's result (searching, found, nothing found, the measurement) is written next to the tool, just above
  * its row of action buttons, where no panel covers it (ticket 35, review item F6); a closed tool's result and the
@@ -142,6 +144,9 @@ final class MapToolbar {
         /** The biome palette of the map (the pickers' swatches). */
         BiomePalette palette();
 
+        /** The player's settings, where the checked biomes and Feature Kinds are kept. */
+        SettingsStore settings();
+
         /**
          * Opens the dialog of a new Pin named {@code name} at block ({@code x}, {@code z}) of the dimension shown, on
          * {@code feature} if any.
@@ -188,10 +193,13 @@ final class MapToolbar {
     record BiomeResult(Set<ResourceKey<Biome>> biomes, @Nullable NearestBiome found, int index, boolean fromPlayer, double fromX, double fromZ) {
     }
 
-    /** Biomes highlighted, per dimension, for the game session (ticket 30). */
-    private static final Map<ResourceKey<Level>, Set<ResourceKey<Biome>>> HIGHLIGHTED = new HashMap<>();
-    /** Feature Kinds checked in the Nearest tool, per dimension, for the game session. */
-    private static final Map<ResourceKey<Level>, Set<FeatureKind>> NEAREST_KINDS = new HashMap<>();
+    /**
+     * Biomes highlighted (ticket 30) per dimension, as read from the settings (once the map knows its biomes, those it
+     * does not know left out); each change is written back to the settings (ticket 36).
+     */
+    private final Map<ResourceKey<Level>, Set<ResourceKey<Biome>>> highlighted = new HashMap<>();
+    /** Feature Kinds checked in the Nearest tool per dimension, as read from the settings; each change is written back. */
+    private final Map<ResourceKey<Level>, Set<FeatureKind>> nearestKinds = new HashMap<>();
 
     private final Host host;
     private @Nullable Tool open;
@@ -295,7 +303,7 @@ final class MapToolbar {
                 } else {
                     kinds.remove(kind);
                 }
-                refreshButtons();
+                kindsChanged();
             }
         }, Component.translatable("chunkbasemod.tool.nearest.list"));
         this.pinsPanel = new PinsPanel(new PinsPanel.Host() {
@@ -658,9 +666,30 @@ final class MapToolbar {
         return measure;
     }
 
-    /** The biomes highlighted in the dimension shown (a live, modifiable set). */
+    /**
+     * The biomes highlighted in the dimension shown (a live, modifiable set, written back with {@link #highlightChanged}).
+     * Read from the settings; kept once the map knows its biomes, the unknown ones left out.
+     */
     private Set<ResourceKey<Biome>> highlightedSet() {
-        return HIGHLIGHTED.computeIfAbsent(host.dimension(), dimension -> new LinkedHashSet<>());
+        ResourceKey<Level> dimension = host.dimension();
+        Set<ResourceKey<Biome>> kept = highlighted.get(dimension);
+        if (kept != null) {
+            return kept;
+        }
+        Set<ResourceKey<Biome>> read = new LinkedHashSet<>(host.settings().get().highlightedBiomes(dimension));
+        SeedMap map = host.map();
+        if (map != null && map.isReady()) {
+            read.retainAll(Set.copyOf(map.biomes()));
+            highlighted.put(dimension, read);
+        }
+        return read;
+    }
+
+    /** Writes the biomes highlighted in the dimension shown to the settings. */
+    private void highlightChanged(Set<ResourceKey<Biome>> biomes) {
+        ResourceKey<Level> dimension = host.dimension();
+        host.settings().update(settings -> settings.withHighlightedBiomes(dimension, biomes));
+        refreshButtons();
     }
 
     /** The biomes highlighted in the dimension shown. */
@@ -676,7 +705,7 @@ final class MapToolbar {
         } else {
             set.remove(biome);
         }
-        refreshButtons();
+        highlightChanged(set);
     }
 
     /** Shift + click on the map: adds {@code biome} to the highlighted biomes, or removes it. */
@@ -684,13 +713,24 @@ final class MapToolbar {
         setHighlighted(biome, !highlightedSet().contains(biome));
     }
 
-    /** The Feature Kinds checked in the Nearest tool for the dimension shown (a live set; the first kind by default). */
+    /**
+     * The Feature Kinds checked in the Nearest tool for the dimension shown (a live set, written back with
+     * {@link #kindsChanged}; read from the settings, where the first kind of the dimension is the default).
+     */
     private Set<FeatureKind> nearestKinds() {
-        return NEAREST_KINDS.computeIfAbsent(host.dimension(), dimension -> {
+        return nearestKinds.computeIfAbsent(host.dimension(), dimension -> {
             Set<FeatureKind> kinds = EnumSet.noneOf(FeatureKind.class);
-            Arrays.stream(FeatureKind.values()).filter(kind -> kind.dimension().equals(dimension)).findFirst().ifPresent(kinds::add);
+            kinds.addAll(host.settings().get().nearestKinds(dimension));
             return kinds;
         });
+    }
+
+    /** Writes the Feature Kinds checked for the dimension shown to the settings. */
+    private void kindsChanged() {
+        ResourceKey<Level> dimension = host.dimension();
+        Set<FeatureKind> kinds = nearestKinds();
+        host.settings().update(settings -> settings.withNearestKinds(dimension, kinds));
+        refreshButtons();
     }
 
     /** Checks exactly {@code kinds} in the Nearest tool for the dimension shown (tests and tooling). */
@@ -698,7 +738,7 @@ final class MapToolbar {
         Set<FeatureKind> checked = nearestKinds();
         checked.clear();
         checked.addAll(kinds);
-        refreshButtons();
+        kindsChanged();
     }
 
     /** The Feature Kinds checked in the Nearest tool for the dimension shown. */
