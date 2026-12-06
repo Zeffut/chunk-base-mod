@@ -77,7 +77,7 @@ _Avoid_: lot, sélection
 Un mod de cartes tiers (Xaero's, JourneyMap, VoxelMap, FTB Chunks…).
 
 **Waypoint**:
-Le point créé dans un Map Mod à partir d'un Pin.
+Le point créé dans un Map Mod à partir d'un Pin. Supprimer le Pin supprime ses Waypoints ; un Waypoint que le joueur supprime dans le Map Mod supprime son Pin (ticket 38, avenant de l'ADR-0004).
 _Avoid_: utiliser « waypoint » pour un Pin
 
 ## Textes du joueur

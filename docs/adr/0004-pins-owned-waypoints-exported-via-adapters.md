@@ -9,3 +9,12 @@ L'ordre de priorité des adaptateurs :
 3. **VoxelMap-Updated**, puis **FTB Chunks**.
 
 On ne redistribue aucune classe de ces mods.
+
+## Avenant (ticket 38) : un Waypoint supprimé par le joueur dans le Map Mod supprime sa Pin
+
+La liste des Pins fait toujours foi, mais le joueur qui supprime, dans le Map Mod, un Waypoint exporté par Chunk Base Mod veut que la Pin parte avec : sinon Xaero's la redonne au prochain monde ouvert. Chaque adaptateur peut donc dire qu'un de ses Waypoints a été supprimé par le joueur (`WaypointExporter.deletedByPlayer`, par défaut jamais) ; à chaque tick client où le Map Mod est posé sur le monde des Pins (jamais le tick d'un rattrapage), `Pins.followDeletions` supprime ces Pins, une à une (une Pin d'un groupe part seule), avec leurs Waypoints des autres Map Mods. Le joueur est prévenu par un toast du jeu (il est alors dans l'écran du Map Mod) et une ligne de chat dont **[Annuler]** tape `/cbm pins undo`, qui remet les Pins et leurs Waypoints.
+
+Jamais de faux positif : seul un signe clair compte, jamais l'absence d'un Waypoint. Rien n'est supprimé si l'adaptateur n'est pas prêt, est coupé après une erreur, ou si son export est désactivé dans les Réglages.
+
+- **Xaero's** : son interface (liste des waypoints, World Map) ne retire pas un waypoint tiers, elle le marque supprimé (`Waypoint#isThirdPartyDeleted`, gardé dans la config Xaero's du monde) et le cache. Ce marqueur est le seul signe retenu ; un changement de monde, de dimension ou de sous-monde ne le pose jamais. Pas de mixin : une lecture à chaque tick, dans `compat.xaero`. Supprimer la Pin retire le waypoint marqué (`ThirdPartyWaypoints.remove`), si bien qu'Annuler le redonne visible.
+- **JourneyMap** : l'événement `WaypointEvent` (`DELETED`) de son API, pour un Waypoint du mod `chunkbasemod`. JourneyMap le lance aussi quand il retire des Waypoints de lui-même (serveur qui n'autorise que ses Waypoints, rechargement des Waypoints du serveur) et quand l'adaptateur remplace un Waypoint : ne compte qu'une suppression faite pendant qu'un écran de JourneyMap est ouvert, hors des retraits de l'adaptateur, et confirmée au tick suivant (même monde cartographié, Waypoint absent). La phrase « ne recrée pas un Waypoint que le joueur a supprimé » devient : un Waypoint retiré autrement ne revient pas et laisse sa Pin.
