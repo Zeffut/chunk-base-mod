@@ -18,7 +18,8 @@
             "dev.zeffut.chunkbasemod.fabric.gametest.NearestFeatureTimingGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.CrackKnownAnswerGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.StructureFindersGameTest",
-            "dev.zeffut.chunkbasemod.fabric.gametest.EndPillarsFinderGameTest"
+            "dev.zeffut.chunkbasemod.fabric.gametest.EndPillarsFinderGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.PinsAreaCommandGameTest"
         ],
         "fabric-client-gametest": [
             "dev.zeffut.chunkbasemod.fabric.gametest.OnboardingClientGameTest",
