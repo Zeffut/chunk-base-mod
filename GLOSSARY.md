@@ -69,6 +69,10 @@ Marque posée par le joueur sur une Feature déjà visitée ou pillée.
 Un point choisi par le joueur sur la Seed Map, souvent posé sur une Feature, et propriété de Chunk Base Mod. Il a un nom et une couleur (une des huit de la palette), que le joueur choisit en le posant et peut changer.
 _Avoid_: marker, bookmark
 
+**Pin Group**:
+Des Pins faits ensemble par « Épingler une zone » (ticket 37), un par Feature d'une zone : nommé d'après leurs Feature Kinds et leur nombre (« Cité antique ×12 »), une seule ligne du panneau des Pins, supprimé d'un coup. Ses Pins restent des Pins comme les autres (exportés, modifiables un par un).
+_Avoid_: lot, sélection
+
 **Map Mod**:
 Un mod de cartes tiers (Xaero's, JourneyMap, VoxelMap, FTB Chunks…).
 

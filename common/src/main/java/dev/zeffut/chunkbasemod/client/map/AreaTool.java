@@ -213,7 +213,7 @@ final class AreaTool {
         x += font.width(cancel) + 12 + GAP;
         confirm = Button.builder(Component.translatable("chunkbasemod.tool.area.confirm.idle"), pressed -> confirm())
             .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool.area.confirm.tooltip")))
-            .bounds(x, actionsY, 40, ROW_HEIGHT).build();
+            .bounds(x, actionsY, font.width(Component.translatable("chunkbasemod.tool.area.confirm.idle")) + 12, ROW_HEIGHT).build();
         refreshConfirm(font);
         add.accept(confirm);
     }
@@ -366,6 +366,10 @@ final class AreaTool {
             int count = toPin(found.get());
             if (count > 0) {
                 label = Component.translatable("chunkbasemod.tool.area.confirm", AreaPinText.counted(named(found.get()), count));
+                if (mapRight > 0 && confirm.getX() + font.width(label) + 12 > mapRight - 4) {
+                    // Not enough room before the sidebar (a long name at 854 x 480): the number alone.
+                    label = Component.translatable("chunkbasemod.tool.area.confirm", count);
+                }
                 active = count <= AreaPins.LIMIT && host.pins().isPresent();
             }
         }
@@ -458,7 +462,15 @@ final class AreaTool {
                 }
             }
         }
-        Component label = label(shown, found);
+        // The size and the count, or the count alone when both do not fit on the map, cut short at worst.
+        int room = (mapRight > 0 ? mapRight : width) - 10;
+        Component count = count(shown, found);
+        Component full = Component.translatable("chunkbasemod.pins.info.distance",
+            Component.translatable("chunkbasemod.tool.area.label", shown.width(), shown.depth()), count);
+        String label = (font.width(full) <= room ? full : count).getString();
+        if (font.width(label) > room) {
+            label = font.plainSubstrByWidth(label, Math.max(0, room - font.width("..."))) + "...";
+        }
         int labelWidth = font.width(label) + 6;
         int lx = Math.clamp((x1 + x2) / 2 - labelWidth / 2, 2, Math.max(2, (mapRight > 0 ? mapRight : width) - labelWidth - 2));
         int ly = Math.clamp(y1 - 14, 28, Math.max(28, height - 40));
@@ -467,21 +479,16 @@ final class AreaTool {
         labelBounds = new int[] {lx, ly, labelWidth, 12};
     }
 
-    /** "2400 × 1600 blocks · 12 Ancient cities", "· Counting…", or that it is too large. */
-    private Component label(BlockArea shown, Optional<AreaPins.Survey> found) {
-        Component size = Component.translatable("chunkbasemod.tool.area.label", shown.width(), shown.depth());
-        Component count;
+    /** "12 Ancient cities", "0 Villages", "Counting…", or that it is too large: what the label says after the size. */
+    private Component count(BlockArea shown, Optional<AreaPins.Survey> found) {
         if (!shown.sideAtMost(AreaPins.MAX_SIDE)) {
-            count = AreaPinText.tooLarge();
+            return AreaPinText.tooLarge();
         } else if (kinds.isEmpty()) {
-            count = Component.translatable("chunkbasemod.tool.area.no_kind");
+            return Component.translatable("chunkbasemod.tool.area.no_kind");
         } else if (found.isPresent()) {
-            count = found.get().features().isEmpty() ? Component.translatable("chunkbasemod.tool.area.found.none")
-                : AreaPinText.counted(named(found.get()), found.get().features().size());
-        } else {
-            count = Component.translatable("chunkbasemod.tool.area.counting");
+            return AreaPinText.counted(named(found.get()), found.get().features().size());
         }
-        return Component.translatable("chunkbasemod.pins.info.distance", size, count);
+        return Component.translatable("chunkbasemod.tool.area.counting");
     }
 
     /** The area drawn or typed, if any (tests and tooling). */

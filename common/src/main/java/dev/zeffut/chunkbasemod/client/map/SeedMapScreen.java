@@ -1114,8 +1114,9 @@ public final class SeedMapScreen extends Screen {
                 drawScaleBar(graphics);
                 sidebar.extract(graphics);
                 // No map tooltip over the sidebar or over a widget (the tools' panels lie on the map), the help, the
-                // menu or the toast.
-                if (!sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY) && !helpShown && !menu.isOpen()
+                // menu or the toast; none while an area is drawn (it would hide the area and its count).
+                boolean drawingArea = panning && dragged && toolbar.drawsArea();
+                if (!drawingArea && !sidebar.contains(mouseX, mouseY) && !toolbar.overPanel(mouseX, mouseY) && !helpShown && !menu.isOpen()
                     && !overStatus(mouseX, mouseY)
                     && !toast.contains(mouseX, mouseY) && children().stream().noneMatch(widget -> widget.isMouseOver(mouseX, mouseY))) {
                     hoverTooltip(graphics, mouseX, mouseY, sampleStep);

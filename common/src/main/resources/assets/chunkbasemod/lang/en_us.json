@@ -449,7 +449,7 @@
   "chunkbasemod.tool.area": "Pin an area",
   "chunkbasemod.tool.area.tooltip": "Pin every structure of the checked kinds in a rectangle: drag on the map to draw it, then confirm.",
   "chunkbasemod.tool.area.list": "Structures",
-  "chunkbasemod.tool.area.draw": "Drag on the map to draw the area (or type its corners).",
+  "chunkbasemod.tool.area.draw": "Drag on the map to draw the area.",
   "chunkbasemod.tool.area.counting": "Counting the structures in the area…",
   "chunkbasemod.tool.area.found": "Found: %s",
   "chunkbasemod.tool.area.found.none": "No checked structure in the area.",

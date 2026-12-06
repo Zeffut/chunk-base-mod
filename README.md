@@ -42,12 +42,13 @@ On the seed map (the help also shows by itself the first time the map opens; **?
 | Drag, arrow keys, your movement keys (`W` `A` `S` `D` by default) | Move the map |
 | Mouse wheel, `+` and `-` | Zoom in and out |
 | Click | Mark a point: its coordinates, and where a Nether portal there leads; on a structure, select it (its name, place and distance in the status panel). A click on the marked point, or on its **×** in the status panel, clears it |
-| Right-click | A menu: add a pin here, copy the coordinates, centre the map here; on a structure, pin it or mark it completed; on a pin, edit (name, colour) or delete it |
+| Right-click | A menu: add a pin here, copy the coordinates, centre the map here, pin the structures of an area; on a structure, pin it or mark it completed; on a pin, edit (name, colour) or delete it |
+| Drag, with **Pin an area** open | Draw the area whose structures are pinned (the map then moves with the keys and the wheel) |
 | Shift + right-click on a structure | Mark it completed (or not) |
 | Shift + click | Highlight the biome under the mouse (or stop) |
 | **Me** button (bottom right), `C` | Centre the map on you, in your dimension |
 | **?** button, `H` | Show or hide the controls help |
-| Ctrl + Z | Undo the pin just added or deleted (while its message shows at the bottom of the map) |
+| Ctrl + Z | Undo the pin (or group of pins) just added or deleted (while its message shows at the bottom of the map) |
 | Click on the seed line (top left) | Show or hide the status details (remembered) |
 | Esc | Close the open menu or tool, clear the marked point, then close the map |
 | The seed map key | Close the open menu or tool, then the map |
@@ -76,6 +77,7 @@ Every answer starts with `[Chunk Base Mod]`.
 - `/chunkbasemod map` opens the seed map.
 - `/chunkbasemod seed set <seed>` sets the world seed: a number or a text (as when creating a world). On a server the seed is checked before it is trusted. `/chunkbasemod seed forget` forgets it.
 - `/chunkbasemod status` tells where the world seed stands.
+- `/chunkbasemod pins area <kind> <x1> <z1> <x2> <z2>` pins every structure of a kind (`ancient_city`, `village`…; Tab suggests the kinds of your dimension) between two corners, in your dimension, as one group of pins: for example `/cbm pins area ancient_city -2500 -2500 2500 2500`. It works like the map's **Pin an area** (below), in the background; the answer comes in the chat.
 - `/chunkbasemod crack ...` drives the built-in seed cracker (multiplayer). It is **off by default**: nothing is recorded or computed until you start it, from the seed map ("Start the seed cracker", then "Crack the seed") or with these commands:
   - `start` records the structures you meet (kept per server across reconnects); `stop` stops recording and any computation, keeping what was recorded. `resume` and `pause` are aliases of `start` and `stop`.
   - `compute` cracks the seed once one of its two methods is ready: the **structures method** (desert pyramids, jungle temples, swamp huts, igloos and shipwrecks: about five of them), or the **End pillars method** (the pillars of the End's central island, then a few structures of any kind); it never starts on its own. `cancel` stops a computation.
@@ -91,8 +93,9 @@ The buttons at the bottom left of the seed map:
 - **Go to**: type X and Z, then "Go" (or Enter) centres the map there.
 - **Nearest**: check the kinds of structure to look for in a searchable list (type part of a name to filter it, accents and case do not matter; "All" and "None" act on the rows shown), then "Find" centres the map on the nearest structure of any checked kind, from you (or from the map centre when you are in another dimension), up to 10,000 blocks away. "Mark completed" then marks it visited, "Pin it" makes a pin on it.
 - **Biome**: check any number of biomes in the same kind of list (with each biome's map colour): they keep their colour while the others are dimmed. "Find nearest" looks for the nearest place in one of them (up to 10,000 blocks, sampled every 16 blocks at the map's height, y 64) and centres the map on it; "Next" finds another patch further away (a patch is the area joined to the place found, followed up to 1,024 blocks around it); "Pin it" makes a pin there (named after the biome). **Shift + click** on the map adds or removes the biome under the mouse, panel open or not.
-- **Pins**: the pins of the world, newest first, each with its colour, its coordinates and its distance from you; type in a name to rename it, click its colour to change it, "Show" centres the map on it, "×" deletes it ("Undo" in the message at the bottom, or Ctrl + Z, puts it back).
+- **Pins**: the pins of the world (a group made by **Pin an area** is one row), newest first, each with its colour, its coordinates and its distance from you; type in a name to rename it, click its colour to change it, "Show" centres the map on it, "×" deletes it ("Undo" in the message at the bottom, or Ctrl + Z, puts it back).
 - **Measure**: click two points for the distance between them.
+- **Pin an area** (also in the right-click menu: "Pin structures in an area…"): pins every structure of the checked kinds in a rectangle, as one group of pins. The kinds shown on the map are checked when it opens (a searchable list with icons, "All" and "None"). **Drag on the map** to draw the area: its outline, its size and the count of what it holds follow the mouse, and the structures found are ringed; or type its corners (X1 Z1 X2 Z2, filled with the view), or take the **Whole view**. The button then says what it does, "Pin 12 Ancient cities"; a structure that already has a pin at its place is left out. At most 256 pins at once (past that, nothing is made: draw a smaller area) and 10,000 blocks per side. The pins are exported like any other; the message at the bottom offers **Undo** (Ctrl + Z). In **Pins**, the group is one row ("Ancient city ×12", its pin count, "Show"), whose "×" deletes all its pins, with Undo. Esc forgets the area, then closes the tool; "Cancel" closes it.
 
 Esc empties a list's filter, then closes the open tool, then clears the marked point, then closes the map. The checked biomes and structures are kept per dimension until the game closes.
 

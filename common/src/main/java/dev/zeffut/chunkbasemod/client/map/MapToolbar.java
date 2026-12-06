@@ -361,19 +361,37 @@ final class MapToolbar {
             buttonsWidth += font.width(tool.label()) + 12 + GAP;
         }
         int rowEnd = x;
-        if (x + buttonsWidth > rowRight) {
+        boolean wrapped = x + buttonsWidth > rowRight;
+        if (wrapped) {
             x = GAP;
             rowY -= ROW_HEIGHT + GAP;
+            // The tools that do not fit before the sidebar go on rows above (a long translation at 854 x 480).
+            int rows = 1;
+            for (int at = GAP, i = 0; i < Tool.values().length; i++) {
+                int width = font.width(Tool.values()[i].label()) + 12;
+                if (at > GAP && at + width > maxRight) {
+                    rows++;
+                    at = GAP;
+                }
+                at += width + GAP;
+            }
+            rowY -= (rows - 1) * (ROW_HEIGHT + GAP);
         } else {
             rowEnd = x + buttonsWidth - GAP;
         }
         top = rowY;
         findButton = nextButton = pinButton = null;
+        int buttonY = rowY;
         for (Tool tool : Tool.values()) {
             Component label = tool == open ? SeedMapScreen.selectedLabel(tool.label()) : tool.label();
+            int width = font.width(tool.label()) + 12;
+            if (wrapped && x > GAP && x + width > maxRight) {
+                x = GAP;
+                buttonY += ROW_HEIGHT + GAP;
+            }
             Button button = Button.builder(label, pressed -> toggle(tool))
                 .tooltip(Tooltip.create(Component.translatable("chunkbasemod.tool." + tool.id + ".tooltip")))
-                .bounds(x, rowY, font.width(tool.label()) + 12, ROW_HEIGHT)
+                .bounds(x, buttonY, width, ROW_HEIGHT)
                 .build();
             add.accept(button);
             x += button.getWidth() + GAP;
@@ -712,9 +730,9 @@ final class MapToolbar {
         return open == Tool.BIOME ? biomePicker.rowBounds(biome) : null;
     }
 
-    /** The screen rectangle of a Feature Kind's row in the open Nearest picker, if in view (tests). */
+    /** The screen rectangle of a Feature Kind's row in the open Nearest or "Pin an area" picker, if in view (tests). */
     int @Nullable [] kindRow(FeatureKind kind) {
-        return open == Tool.NEAREST ? kindPicker.rowBounds(kind) : null;
+        return open == Tool.NEAREST ? kindPicker.rowBounds(kind) : open == Tool.AREA ? areaTool.picker().rowBounds(kind) : null;
     }
 
     /** The ids of the rows the open picker's filter shows (tests). */
