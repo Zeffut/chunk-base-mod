@@ -153,6 +153,8 @@ public class XaeroClientGameTest implements FabricClientGameTest {
         assertThat(notice.contains("Ruin"), "the player is told: " + notice);
         assertThat(ChatLog.lines().stream().anyMatch(line -> has(line, "chunkbasemod.toast.pin_deleted_with_waypoint")),
             "and told in the chat, with an Undo: " + ChatLog.lines());
+        assertThat(context.computeOnClient(mc -> MapModDeletions.toastShown()), "a toast of the game says so");
+        context.waitTicks(20);
         Path shot = context.takeScreenshot("xaero_waypoint_deleted");
         LOGGER.info("[ChunkBaseModXaero] Pin deleted with its waypoint: {}; screenshot {}", notice, shot.toAbsolutePath());
 

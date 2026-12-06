@@ -73,6 +73,11 @@ public final class MapModDeletions {
         return Optional.ofNullable(notice).map(Component::getString);
     }
 
+    /** True while the game shows the toast of a deletion (tests and tooling). */
+    public static boolean toastShown() {
+        return VersionedScreens.toasts(Minecraft.getInstance()).getToast(SystemToast.class, TOAST) != null;
+    }
+
     /** "[Undo]" in yellow: a click types the command, hovering says so. */
     private static Component undoLink() {
         return Component.literal("[").append(Component.translatable("chunkbasemod.toast.undo")).append("]").withStyle(style -> style

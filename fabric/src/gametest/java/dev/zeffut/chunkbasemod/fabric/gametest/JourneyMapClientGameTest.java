@@ -190,6 +190,8 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
         context.waitFor(mc -> SeedSession.pins().orElseThrow().get(cave.id()).isEmpty(), 40);
         String notice = context.computeOnClient(mc -> MapModDeletions.notice().orElse(""));
         assertThat(notice.contains("Cave"), "the player is told: " + notice);
+        assertThat(context.computeOnClient(mc -> MapModDeletions.toastShown()), "a toast of the game says so, over JourneyMap's screen");
+        context.waitTicks(20);
         Path shot = context.takeScreenshot("journeymap_waypoint_deleted");
         context.runOnClient(mc -> VersionedScreens.set(mc, null));
         LOGGER.info("[ChunkBaseModJourneyMap] Pin deleted with its Waypoint: {}; screenshot {}", notice, shot.toAbsolutePath());
