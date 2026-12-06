@@ -1,6 +1,7 @@
 package dev.zeffut.chunkbasemod.map;
 
 import dev.zeffut.chunkbasemod.Constants;
+import dev.zeffut.chunkbasemod.world.BlockArea;
 import dev.zeffut.chunkbasemod.world.Feature;
 import dev.zeffut.chunkbasemod.world.FeatureKind;
 import dev.zeffut.chunkbasemod.world.FeatureRegion;
@@ -11,11 +12,14 @@ import dev.zeffut.chunkbasemod.world.WorldModel;
 import dev.zeffut.chunkbasemod.world.WorldSpawn;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Predicate;
 import net.minecraft.resources.ResourceKey;
@@ -109,6 +113,8 @@ public final class SeedMap {
     private final TileCache<FeatureKey, List<Feature>> checks;
     private final TileCache<FeatureRegion, SlimeChunks.Region> slimeChunks;
     private final FeatureSource featureSource;
+    /** Exact checks made for areas ({@link #featuresIn}), kept apart from the view's (whose queue they must not touch). */
+    private final Map<FeatureKey, List<Feature>> areaChecks = new ConcurrentHashMap<>();
     /** The nearest Feature search running or last run, cancelled when a new one starts. */
     private @Nullable CompletableFuture<NearestFeature> search;
     /** The nearest biome search running or last run, cancelled when a new one starts. */
@@ -295,6 +301,52 @@ public final class SeedMap {
             }
         });
         return result;
+    }
+
+    /**
+     * The checked Features of {@code kinds} whose block is in {@code area} (ticket 37: "Pin an area"), sorted by Feature
+     * Kind, then Z, then X; the same Features as the map's icons there. Computed in the background, the area's regions
+     * in parallel: returns at once. Regions already checked (by the view or an area before) are not computed again.
+     * Cancelling the future drops the regions not yet started.
+     */
+    public CompletableFuture<List<Feature>> featuresIn(Set<FeatureKind> kinds, BlockArea area) {
+        List<FeatureKind> wanted = kinds.stream().filter(kind -> kind.dimension().equals(dimension)).sorted().toList();
+        CompletableFuture<List<Feature>> result = new CompletableFuture<>();
+        List<CompletableFuture<List<Feature>>> parts = new ArrayList<>();
+        for (FeatureRegion region : area.regions()) {
+            for (FeatureKind kind : wanted) {
+                FeatureKey key = new FeatureKey(kind, region);
+                parts.add(CompletableFuture.supplyAsync(() -> result.isDone() ? List.<Feature>of() : areaCheck(key), SEARCH_WORKERS));
+            }
+        }
+        CompletableFuture.allOf(parts.toArray(CompletableFuture[]::new)).whenComplete((done, error) -> {
+            if (error != null) {
+                result.completeExceptionally(error);
+                return;
+            }
+            List<Feature> features = new ArrayList<>();
+            parts.forEach(part -> part.join().stream().filter(f -> area.contains(f.blockX(), f.blockZ())).forEach(features::add));
+            features.sort(Comparator.comparing(Feature::kind).thenComparingInt(Feature::blockZ).thenComparingInt(Feature::blockX));
+            result.complete(List.copyOf(features));
+        });
+        return result;
+    }
+
+    private List<Feature> areaCheck(FeatureKey key) {
+        Optional<List<Feature>> viewed = checks.peek(key);
+        if (viewed.isPresent()) {
+            return viewed.get();
+        }
+        List<Feature> cached = areaChecks.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        List<Feature> features = featureSource.check(key.kind(), key.region());
+        if (areaChecks.size() >= FEATURE_CAPACITY) {
+            areaChecks.clear();
+        }
+        areaChecks.put(key, features);
+        return features;
     }
 
     /**

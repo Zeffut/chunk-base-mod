@@ -48,7 +48,8 @@ import net.minecraft.world.level.Level;
  * none. {@code "pillars"} (the End's pillar heights, spike by spike) is optional too, and skipped if this version cannot
  * read it. Format 3 added the optional {@code "pins"} list: {@code {"id": "<uuid>", "name": "Village", "colour": "#40a0f0",
  * "dimension": "minecraft:overworld", "x": -268, "y": 64, "z": 349, "feature": {"kind": "village", "x": -268, "z": 349},
- * "waypoints": {"journeymap": "<handle>"}}} ({@code "feature"} optional; {@code "waypoints"} maps a Waypoint exporter's
+ * "waypoints": {"journeymap": "<handle>"}, "group": {"id": "<uuid>", "name": "Ancient city ×12"}}} ({@code "feature"} and
+ * {@code "group"}, the Pin Group of Pins made together by "Pin an area" since ticket 37, optional; {@code "waypoints"} maps a Waypoint exporter's
  * id to the handle of the Waypoint it made from the Pin). A Pin's fields this version does not know stay on it, and
  * entries it cannot read stay in the list, when the Pins are rewritten. Format 4 added the optional
  * {@code "completed"} list, the Features the player marked Completed: {@code {"dimension": "minecraft:overworld",
@@ -211,6 +212,12 @@ public final class SeedProfiles {
                 ref.addProperty("z", feature.blockZ());
                 json.add("feature", ref);
             }, () -> json.remove("feature"));
+            pin.group().ifPresentOrElse(group -> {
+                JsonObject ref = new JsonObject();
+                ref.addProperty("id", group.id());
+                ref.addProperty("name", group.name());
+                json.add("group", ref);
+            }, () -> json.remove("group"));
             JsonObject waypoints = new JsonObject();
             stored.waypoints().forEach(waypoints::addProperty);
             json.add("waypoints", waypoints);
@@ -309,13 +316,17 @@ public final class SeedProfiles {
             if (json.get("feature") instanceof JsonObject ref) {
                 feature = Optional.of(new Pin.FeatureRef(ref.get("kind").getAsString(), ref.get("x").getAsInt(), ref.get("z").getAsInt()));
             }
+            Optional<Pin.Group> group = Optional.empty();
+            if (json.get("group") instanceof JsonObject ref) {
+                group = Optional.of(new Pin.Group(ref.get("id").getAsString(), ref.get("name").getAsString()));
+            }
             String colour = json.get("colour").getAsString();
             if (!colour.matches("#[0-9a-fA-F]{6}")) {
                 return Optional.empty();
             }
             Pin pin = new Pin(json.get("id").getAsString(), json.get("name").getAsString(), Integer.parseInt(colour.substring(1), 16),
                 ResourceKey.create(Registries.DIMENSION, Identifier.parse(json.get("dimension").getAsString())),
-                json.get("x").getAsInt(), json.get("y").getAsInt(), json.get("z").getAsInt(), feature);
+                json.get("x").getAsInt(), json.get("y").getAsInt(), json.get("z").getAsInt(), feature, group);
             Map<String, String> waypoints = new LinkedHashMap<>();
             if (json.get("waypoints") instanceof JsonObject exported) {
                 exported.entrySet().forEach(entry -> {

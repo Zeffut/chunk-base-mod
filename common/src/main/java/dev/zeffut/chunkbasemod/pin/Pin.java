@@ -17,8 +17,10 @@ import net.minecraft.world.level.Level;
  * @param y         the height given to Map Mods; the Seed Map does not know the ground height, so it is
  *                  {@link #DEFAULT_Y} unless known
  * @param feature   the Feature the Pin was put on, if any
+ * @param group     the Pin Group it was made in, when made with others ("Pin an area", ticket 37)
  */
-public record Pin(String id, String name, int colour, ResourceKey<Level> dimension, int x, int y, int z, Optional<FeatureRef> feature) {
+public record Pin(String id, String name, int colour, ResourceKey<Level> dimension, int x, int y, int z, Optional<FeatureRef> feature,
+                  Optional<Group> group) {
 
     /** Height of a Pin whose ground height is unknown: sea level, a sensible target for a Map Mod's waypoint. */
     public static final int DEFAULT_Y = 64;
@@ -35,17 +37,23 @@ public record Pin(String id, String name, int colour, ResourceKey<Level> dimensi
         Objects.requireNonNull(name);
         Objects.requireNonNull(dimension);
         Objects.requireNonNull(feature);
+        Objects.requireNonNull(group);
         colour &= 0xFFFFFF;
+    }
+
+    /** A Pin made on its own, in no group. */
+    public Pin(String id, String name, int colour, ResourceKey<Level> dimension, int x, int y, int z, Optional<FeatureRef> feature) {
+        this(id, name, colour, dimension, x, y, z, feature, Optional.empty());
     }
 
     /** This Pin under another name. */
     public Pin withName(String newName) {
-        return new Pin(id, newName, colour, dimension, x, y, z, feature);
+        return new Pin(id, newName, colour, dimension, x, y, z, feature, group);
     }
 
     /** This Pin under another name and colour. */
     public Pin edited(String newName, int newColour) {
-        return new Pin(id, newName, newColour, dimension, x, y, z, feature);
+        return new Pin(id, newName, newColour, dimension, x, y, z, feature, group);
     }
 
     /**
@@ -55,6 +63,19 @@ public record Pin(String id, String name, int colour, ResourceKey<Level> dimensi
     public record FeatureRef(String kind, int blockX, int blockZ) {
         public FeatureRef {
             Objects.requireNonNull(kind);
+        }
+    }
+
+    /**
+     * A Pin Group: Pins made together by one "Pin an area" (ticket 37), deleted at once from the Pins panel.
+     *
+     * @param id   unique within its Seed Profile
+     * @param name what the Pins panel shows, e.g. "Ancient city ×12"
+     */
+    public record Group(String id, String name) {
+        public Group {
+            Objects.requireNonNull(id);
+            Objects.requireNonNull(name);
         }
     }
 }
