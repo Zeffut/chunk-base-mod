@@ -3,12 +3,15 @@ package dev.zeffut.chunkbasemod.fabric.gametest;
 import com.mojang.logging.LogUtils;
 import dev.zeffut.chunkbasemod.Constants;
 import dev.zeffut.chunkbasemod.Settings;
+import dev.zeffut.chunkbasemod.client.VersionedScreens;
+import dev.zeffut.chunkbasemod.client.compat.MapModDeletions;
 import dev.zeffut.chunkbasemod.fabric.gametest.journeymap.JourneyMapProbe;
 import dev.zeffut.chunkbasemod.fabric.gametest.journeymap.JourneyMapProbe.JmWaypoint;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
 import dev.zeffut.chunkbasemod.pin.Pin;
 import dev.zeffut.chunkbasemod.pin.WaypointExporter;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -16,6 +19,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.world.TestWorldSave;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
 import net.minecraft.world.level.Level;
 import org.slf4j.Logger;
 
@@ -24,7 +28,9 @@ import org.slf4j.Logger;
  * renamed or deleted through the Pins of the world being played gives, renames or deletes a JourneyMap Waypoint, in a
  * "Chunk Base Mod" group, with the Pin's name, colour, position and dimension, as JourneyMap's own client API reports it
  * (through the GameTest mod's JourneyMap plugin). A Pin made while the export to JourneyMap is off gets its Waypoint
- * once the export is back on; a Waypoint deleted inside JourneyMap is not made again. The Waypoints survive a world
+ * once the export is back on; a Waypoint removed from JourneyMap outside its screens (by another mod...) is not made
+ * again, and its Pin stays; one the player deletes in a JourneyMap screen deletes its Pin, with a notice and an Undo
+ * (ticket 38). The Waypoints survive a world
  * reload without being duplicated by the catch-up, and are still deleted with their Pins; another world of JourneyMap
  * does not see them.
  *
@@ -127,15 +133,21 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
             outpostGuid = outpostWaypoint.guid();
             assertThat(waypoints(context).size() == 2, "Home base and Outpost, nothing given twice: " + waypoints(context));
 
-            // A Waypoint the player deletes inside JourneyMap is not made again (ticket 11): its Pin stays without one.
-            context.computeOnClient(mc -> SeedSession.pins().orElseThrow().create("Ruin", Level.OVERWORLD, -100, 64, -100, Optional.empty()));
+            // A Waypoint removed from JourneyMap outside its screens (another mod, a server's rule...) is not made again
+            // (ticket 11), and its Pin stays without one (ticket 38: only the player's deletions in JourneyMap count).
+            Pin ruin = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().create("Ruin", Level.OVERWORLD, -100, 64, -100, Optional.empty()));
             String ruinGuid = only(waypoints(context), "Ruin").guid();
-            assertThat(context.computeOnClient(mc -> JourneyMapProbe.delete(Constants.MOD_ID, ruinGuid)), "the Ruin Waypoint deleted in JourneyMap");
+            assertThat(context.computeOnClient(mc -> JourneyMapProbe.delete(Constants.MOD_ID, ruinGuid)), "the Ruin Waypoint removed from JourneyMap");
+            context.waitTicks(5);
+            assertThat(context.computeOnClient(mc -> SeedSession.pins().orElseThrow().get(ruin.id()).isPresent()),
+                "removed outside JourneyMap's screens, the Waypoint leaves its Pin");
             setExport(context, false);
             setExport(context, true);
             context.waitTicks(5);
-            assertThat(named(waypoints(context), "Ruin").isEmpty(), "a Waypoint deleted in JourneyMap is not made again: " + waypoints(context));
+            assertThat(named(waypoints(context), "Ruin").isEmpty(), "a Waypoint removed from JourneyMap is not made again: " + waypoints(context));
             assertThat(waypoints(context).size() == 2, "catching up again changes nothing: " + waypoints(context));
+
+            followsDeletionsInJourneyMap(context);
             // In singleplayer JourneyMap's integrated server keeps the Waypoints (in the save): its client sends each
             // change as a packet, so the world stays open a moment for the last ones to arrive, as for a player.
             context.waitTicks(40);
@@ -163,6 +175,47 @@ public class JourneyMapClientGameTest implements FabricClientGameTest {
             assertThat(waypoints.size() == 1 && waypoints.getFirst().guid().equals(outpostGuid),
                 "Home base deleted with its Pin after the reload, Outpost left: " + waypoints);
         }
+    }
+
+    /**
+     * Ticket 38: a Waypoint the player deletes in one of JourneyMap's screens deletes its Pin, with a notice; the Undo
+     * puts the Pin back with a new Waypoint. The Pin is then deleted, leaving the Waypoints as they were.
+     */
+    private static void followsDeletionsInJourneyMap(ClientGameTestContext context) {
+        Pin cave = context.computeOnClient(mc -> SeedSession.pins().orElseThrow().create("Cave", Level.OVERWORLD, 50, 40, -50, Optional.empty()));
+        String caveGuid = only(waypoints(context), "Cave").guid();
+        openJourneyMapScreen(context);
+        // Deleted while JourneyMap's full-screen map is open, as the player deletes it there or in its Waypoint list.
+        assertThat(context.computeOnClient(mc -> JourneyMapProbe.delete(Constants.MOD_ID, caveGuid)), "the Cave Waypoint deleted in JourneyMap");
+        context.waitFor(mc -> SeedSession.pins().orElseThrow().get(cave.id()).isEmpty(), 40);
+        String notice = context.computeOnClient(mc -> MapModDeletions.notice().orElse(""));
+        assertThat(notice.contains("Cave"), "the player is told: " + notice);
+        Path shot = context.takeScreenshot("journeymap_waypoint_deleted");
+        context.runOnClient(mc -> VersionedScreens.set(mc, null));
+        LOGGER.info("[ChunkBaseModJourneyMap] Pin deleted with its Waypoint: {}; screenshot {}", notice, shot.toAbsolutePath());
+        assertThat(waypoints(context).size() == 2, "Home base and Outpost left: " + waypoints(context));
+
+        MultiplayerSeedClientGameTest.command(context, "cbm pins undo");
+        context.waitFor(mc -> SeedSession.pins().orElseThrow().get(cave.id()).isPresent(), 40);
+        context.waitTicks(5);
+        JmWaypoint again = only(waypoints(context), "Cave");
+        assertThat(!again.guid().equals(caveGuid) && again.x() == 50 && GROUP.equals(again.group()), "put back with a new Waypoint: " + again);
+        assertThat(context.computeOnClient(mc -> SeedSession.pins().orElseThrow().get(cave.id()).isPresent()), "and the Pin stays");
+
+        context.runOnClient(mc -> SeedSession.pins().orElseThrow().delete(cave.id()));
+        assertThat(waypoints(context).size() == 2, "deleting the Pin in Chunk Base Mod deletes its Waypoint, no loop: " + waypoints(context));
+    }
+
+    /** Opens JourneyMap's full-screen map by its key, as the player does. */
+    private static void openJourneyMapScreen(ClientGameTestContext context) {
+        KeyMapping key = context.computeOnClient(mc -> Arrays.stream(mc.options.keyMappings)
+            .filter(mapping -> mapping.getName().equals("key.journeymap.map_toggle_alt")).findFirst()
+            .orElseGet(() -> Arrays.stream(mc.options.keyMappings).filter(mapping -> mapping.getName().equals("key.journeymap.map_toggle"))
+                .findFirst().orElse(null)));
+        assertThat(key != null, "JourneyMap's full-screen map has its key");
+        context.getInput().pressKey(key);
+        context.waitFor(mc -> VersionedScreens.current(mc) != null && VersionedScreens.current(mc).getClass().getName().startsWith("journeymap."), 100);
+        context.waitTicks(10);
     }
 
     /** Waits until JourneyMap maps the world just joined (it stores Waypoints only then) and Chunk Base Mod has its Pins. */
