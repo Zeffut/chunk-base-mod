@@ -28,6 +28,7 @@ import net.minecraft.network.chat.MutableComponent;
  * Crack (ticket 25, as the Seed Map's buttons) {@code /chunkbasemod crack start|stop|compute|cancel|status|reset};
  * {@code pause} and {@code resume}, from before ticket 25, are kept as other names of {@code stop} and {@code start};
  * {@code /chunkbasemod pins area <kind> <x1> <z1> <x2> <z2>} pins the structures of an area ({@link PinCommands}, ticket 37).
+ * {@code /chunkbasemod pins undo} puts back the Pins last deleted with their Waypoint in a Map Mod (ticket 38).
  * {@code /cbm} is a short alias of {@code /chunkbasemod}, with the same tree. Each loader has its own client command
  * source {@code S}: it registers the tree with its dispatcher and says how to send feedback and errors to that source.
  * Every answer starts with the mod's "[Chunk Base Mod]" prefix, like its announcements (the first line of a longer one).
@@ -53,6 +54,7 @@ public final class SeedCommands<S> {
         new HelpEntry("seed forget", "seed forget", "chunkbasemod.help.seed_forget"),
         new HelpEntry("crack <start|stop|compute|cancel|status|reset>", "crack ", "chunkbasemod.help.crack"),
         new HelpEntry("pins area <kind> <x1> <z1> <x2> <z2>", "pins area ", "chunkbasemod.help.pins_area"),
+        new HelpEntry("pins undo", "pins undo", "chunkbasemod.help.pins_undo"),
         new HelpEntry("help", "help", "chunkbasemod.help.help"));
 
     private final BiConsumer<S, Component> feedback;

@@ -13,8 +13,9 @@ import java.util.function.Predicate;
  *
  * <p>JourneyMap keeps its Waypoints itself (unlike Xaero's), so catching up is mostly a no-op: a Pin whose Waypoint
  * JourneyMap still has is left as it is ({@link JourneyMapExporter#update} changes nothing when nothing differs), and a
- * Pin whose Waypoint the player deleted in JourneyMap keeps its handle and gets no new Waypoint. Only a Pin without a
- * handle gets a new one. Nothing is ever duplicated.
+ * Pin whose Waypoint JourneyMap no longer has keeps its handle and gets no new Waypoint. Only a Pin without a handle
+ * gets a new one. Nothing is ever duplicated. A Waypoint the player deletes in JourneyMap's screens deletes its Pin
+ * (ticket 38, {@link JourneyMapExporter#deletedByPlayer}).
  */
 public final class JourneyMapCompat {
 

@@ -8,6 +8,7 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import dev.zeffut.chunkbasemod.Constants;
+import dev.zeffut.chunkbasemod.client.compat.MapModDeletions;
 import dev.zeffut.chunkbasemod.client.map.SeedMapScreen;
 import dev.zeffut.chunkbasemod.map.SeedMap;
 import dev.zeffut.chunkbasemod.pin.AreaPins;
@@ -31,6 +32,7 @@ import net.minecraft.world.level.Level;
  * checked Feature of {@code kind} between the two corners (in any order) of the player's dimension, as one Pin Group,
  * like the Seed Map's "Pin an area". The kinds of the player's dimension are suggested. The area is surveyed in the
  * background (the game goes on); the Pins are made on the game's thread, and the answer comes in the chat.
+ * {@code pins undo} puts back the Pins last deleted with their Waypoint inside a Map Mod (ticket 38).
  *
  * @param <S> the loader's command source
  */
@@ -52,6 +54,14 @@ public final class PinCommands<S> {
         Executor gameThread();
 
         AreaPins.Naming naming();
+
+        /**
+         * Puts back the Pins last deleted with their Waypoint inside a Map Mod (ticket 38), once; how many came back, 0
+         * if none.
+         */
+        default int undoMapModDeletion() {
+            return 0;
+        }
     }
 
     /** The client's: the Pins of the world played, the Seed Map's map of the player's dimension, the client thread. */
@@ -75,6 +85,11 @@ public final class PinCommands<S> {
             public AreaPins.Naming naming() {
                 return AreaPinText.NAMING;
             }
+
+            @Override
+            public int undoMapModDeletion() {
+                return MapModDeletions.undo();
+            }
         };
     }
 
@@ -89,7 +104,7 @@ public final class PinCommands<S> {
         this.context = context;
     }
 
-    /** {@code pins area <kind> <x1> <z1> <x2> <z2>}. */
+    /** {@code pins area <kind> <x1> <z1> <x2> <z2>} and {@code pins undo}. */
     LiteralArgumentBuilder<S> tree() {
         RequiredArgumentBuilder<S, Integer> z2 = RequiredArgumentBuilder.<S, Integer>argument("z2", IntegerArgumentType.integer()).executes(this::area);
         return LiteralArgumentBuilder.<S>literal("pins")
@@ -98,7 +113,19 @@ public final class PinCommands<S> {
                     .then(RequiredArgumentBuilder.<S, Integer>argument("x1", IntegerArgumentType.integer())
                         .then(RequiredArgumentBuilder.<S, Integer>argument("z1", IntegerArgumentType.integer())
                             .then(RequiredArgumentBuilder.<S, Integer>argument("x2", IntegerArgumentType.integer())
-                                .then(z2))))));
+                                .then(z2))))))
+            .then(LiteralArgumentBuilder.<S>literal("undo").executes(this::undo));
+    }
+
+    /** Puts back the Pins last deleted with their Waypoint in a Map Mod; returns how many. */
+    private int undo(CommandContext<S> command) {
+        int back = context.undoMapModDeletion();
+        if (back == 0) {
+            fail.accept(command.getSource(), Component.translatable("chunkbasemod.command.pins.nothing_to_undo"));
+        } else {
+            say.accept(command.getSource(), Wording.counted("chunkbasemod.command.pins.undone", back));
+        }
+        return back;
     }
 
     /** The ids of the Feature Kinds of the player's dimension (every kind without a Place). */

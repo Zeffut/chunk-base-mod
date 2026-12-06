@@ -55,6 +55,8 @@ class PinCommandsTest {
     }
 
     private final LinkedBlockingQueue<Answer> answers = new LinkedBlockingQueue<>();
+    /** How many Pins deleted with their Waypoint in a Map Mod the Undo would put back (ticket 38). */
+    private int toPutBack;
 
     private CommandDispatcher<Object> dispatcher(Optional<PinCommands.Place> place) {
         CommandDispatcher<Object> dispatcher = new CommandDispatcher<>();
@@ -73,6 +75,13 @@ class PinCommandsTest {
                 @Override
                 public AreaPins.Naming naming() {
                     return AreaPinText.NAMING;
+                }
+
+                @Override
+                public int undoMapModDeletion() {
+                    int back = toPutBack;
+                    toPutBack = 0;
+                    return back;
                 }
             }).register(dispatcher);
         return dispatcher;
@@ -154,5 +163,20 @@ class PinCommandsTest {
         assertTrue(suggested.contains("village") && suggested.contains("ancient_city"), suggested.toString());
         assertTrue(!suggested.contains("fortress"), "no Nether kind in the Overworld: " + suggested);
         assertNotNull(parse);
+    }
+
+    @Test
+    void undoPutsBackThePinsLastDeletedWithTheirWaypointInAMapModOnce() throws Exception {
+        CommandDispatcher<Object> dispatcher = dispatcher(Optional.empty());
+        toPutBack = 2;
+
+        assertEquals(2, dispatcher.execute("cbm pins undo", new Object()));
+        Answer done = answers.take();
+        assertEquals(false, done.error());
+        assertEquals("chunkbasemod.command.pins.undone.other", key(done));
+        assertEquals(0, dispatcher.execute("cbm pins undo", new Object()));
+        Answer nothing = answers.take();
+        assertTrue(nothing.error());
+        assertEquals("chunkbasemod.command.pins.nothing_to_undo", key(nothing));
     }
 }
