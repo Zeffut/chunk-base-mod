@@ -19,6 +19,7 @@ import dev.zeffut.chunkbasemod.seed.SeedResolution;
 import dev.zeffut.chunkbasemod.seed.SeedSource;
 import dev.zeffut.chunkbasemod.seed.SeedState;
 import dev.zeffut.chunkbasemod.seed.SeedStatus;
+import dev.zeffut.chunkbasemod.seed.WorldChange;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -28,7 +29,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.ChatFormatting;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.HoverEvent;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -39,7 +43,9 @@ import org.jspecify.annotations.Nullable;
  * received chunks become Observations of a {@link CrackSession}, which computes only when the player asks, and whose
  * Seed Candidates are proposed to Seed Resolution as {@link SeedSource#CRACK}. The Crack only gets structures, and only
  * computes, while the World Seed is not Confirmed. In every world, singleplayer or multiplayer, seed known or not, the structures recognised also mark
- * their Features Observed on the Seed Map ({@link ObservedFeatures}, ticket 21).
+ * their Features Observed on the Seed Map ({@link ObservedFeatures}, ticket 21). In multiplayer, a {@link WorldChange}
+ * (ticket 39) sets aside what the profile holds of a former world once the server's world changed, and says so in chat
+ * with an [Undo] that types {@value #UNDO_COMMAND}.
  */
 public final class SeedSession {
 
@@ -62,6 +68,10 @@ public final class SeedSession {
     private static final StructureObserver STRUCTURES = new StructureObserver();
     private static volatile @Nullable SeedResolution current;
     private static volatile @Nullable CrackSession crack;
+    /** The World Fingerprint and Set-Aside Worlds of the server being played (ticket 39). */
+    private static volatile @Nullable WorldChange worldChange;
+    /** The command that puts back the latest Set-Aside World. */
+    public static final String UNDO_COMMAND = "/cbm crack undo";
     private static volatile OptionalLong lastHashedSeed = OptionalLong.empty();
     /** Whether structures were wanted at the last tick: chunks received while they were not get scanned on the change. */
     private static boolean scanning;
@@ -156,7 +166,7 @@ public final class SeedSession {
 
     private static void structureFound(StructureObservation observation) {
         ObservedFeatures features = observed;
-        if (features != null && features.observe(observation)) {
+        if (features != null && features.observe(observation, lastHashedSeed)) {
             Constants.LOG.info("Chunk Base Mod: {} observed (start chunk {}, {})", observation.kind(), observation.chunkX(), observation.chunkZ());
         }
         CrackSession session = crack;
@@ -190,11 +200,13 @@ public final class SeedSession {
         STRUCTURES.clear();
         scanning = false;
         crack = session;
+        worldChange = WorldChange.open(profiles, resolution, session, observed, pins);
     }
 
     private static void closeCrack() {
         CrackSession session = crack;
         crack = null;
+        worldChange = null;
         STRUCTURES.clear();
         if (session != null) {
             session.close();
@@ -204,6 +216,11 @@ public final class SeedSession {
     /** The Crack of the world being played, in multiplayer (it may not collect nor compute). */
     public static Optional<CrackSession> crack() {
         return Optional.ofNullable(crack);
+    }
+
+    /** The World Fingerprint and Set-Aside Worlds of the server being played (on the client thread). */
+    public static Optional<WorldChange> worldChange() {
+        return Optional.ofNullable(worldChange);
     }
 
     /** The structure scans of this session. */
@@ -295,6 +312,11 @@ public final class SeedSession {
             JOIN_MESSAGES.tick(settings.get().joinMessage(), isSingleplayer(), resolution.status().state(), resolution.settled())
                 .ifPresent(kind -> minecraft.player.sendSystemMessage(JoinMessageText.of(kind)));
         }
+        WorldChange change = worldChange;
+        if (change != null && minecraft.player != null) {
+            change.check().ifPresent(outcome -> minecraft.player.sendSystemMessage(SeedCommands.prefixed(
+                Component.empty().append(CrackStatusText.setAside(outcome)).append(" ").append(undoLink()))));
+        }
         if (session != null && resolution != null) {
             // Off as soon as Confirmed; on again only once verified otherwise (a proposal alone makes it pending).
             if (resolution.status().state() == SeedState.CONFIRMED) {
@@ -326,6 +348,14 @@ public final class SeedSession {
             minecraft.player.sendSystemMessage(Component.translatable("chunkbasemod.announce", SeedStatusText.summary(status))
                 .append(status.reason().isPresent() ? Component.literal(" ").append(SeedStatusText.reason(status)) : Component.empty()));
         }
+    }
+
+    /** "[Undo]" in yellow: a click types {@value #UNDO_COMMAND}, hovering says so. */
+    public static Component undoLink() {
+        return Component.literal("[").append(Component.translatable("chunkbasemod.toast.undo")).append("]").withStyle(style -> style
+            .withColor(ChatFormatting.YELLOW)
+            .withClickEvent(new ClickEvent.SuggestCommand(UNDO_COMMAND))
+            .withHoverEvent(new HoverEvent.ShowText(Component.translatable("chunkbasemod.help.click", UNDO_COMMAND))));
     }
 
     /** The resolution of the world being played, if any. */

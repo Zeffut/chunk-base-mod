@@ -186,6 +186,14 @@ public final class Pins {
         return deleteAll(export.deletedByPlayer(world, List.copyOf(pins), exporterId));
     }
 
+    /**
+     * Sets aside every Pin, with the world they belong to (ticket 39: the server's world changed): their Waypoints are
+     * deleted from the Map Mods, the Pins removed, saved once; returns them (for {@link #restoreAll}, the Undo).
+     */
+    public synchronized List<Pin> setAsideAll() {
+        return deleteAll(List.copyOf(pins));
+    }
+
     /** Deletes {@code deleted} (Pins of the list) and their Waypoints, saved once, told one by one; returns them. */
     private List<Pin> deleteAll(List<StoredPin> deleted) {
         if (deleted.isEmpty()) {

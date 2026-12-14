@@ -901,6 +901,21 @@ public final class SeedMapScreen extends Screen {
         return crackPanelBuilt ? crackPanel.computeCancelButton() : Optional.empty();
     }
 
+    /** The seed cracker's "Undo" under what was set aside, if shown (ticket 39, tests and tooling). */
+    public Optional<Button> crackUndoButton() {
+        return crackPanelBuilt ? crackPanel.undoButton() : Optional.empty();
+    }
+
+    /** The seed cracker's "Keep only this world's structures", if shown (ticket 39, tests and tooling). */
+    public Optional<Button> crackKeepThisWorldButton() {
+        return crackPanelBuilt ? crackPanel.keepThisWorldButton() : Optional.empty();
+    }
+
+    /** The seed cracker's "Clear all", if shown (ticket 39, tests and tooling). */
+    public Optional<Button> crackClearAllButton() {
+        return crackPanelBuilt ? crackPanel.clearAllButton() : Optional.empty();
+    }
+
     /** The message of the last seed typed or forgotten in the screen, until the seed status changes (tests and tooling). */
     public Optional<String> seedEntryMessage() {
         return seedEntry.feedback().map(outcome -> outcome.message().getString());

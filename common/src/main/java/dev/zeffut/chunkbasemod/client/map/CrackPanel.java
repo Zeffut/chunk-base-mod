@@ -2,6 +2,8 @@ package dev.zeffut.chunkbasemod.client.map;
 
 import dev.zeffut.chunkbasemod.crack.CrackProgress;
 import dev.zeffut.chunkbasemod.crack.CrackSession;
+import dev.zeffut.chunkbasemod.crack.CrackState;
+import dev.zeffut.chunkbasemod.seed.WorldChange;
 import dev.zeffut.chunkbasemod.crack.CrackStatus;
 import dev.zeffut.chunkbasemod.client.seed.CrackStatusText;
 import dev.zeffut.chunkbasemod.client.seed.SeedSession;
@@ -10,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -26,6 +29,10 @@ import org.jspecify.annotations.Nullable;
  * technical numbers in a tooltip on the method), what to do next, "Stop", and "Crack the seed", greyed out with the
  * reason until a method is ready. While it computes, a progress bar (part of the search done, time elapsed and left)
  * and "Cancel". Both buttons do what {@code /chunkbasemod crack start|stop|compute|cancel} do.
+ *
+ * <p>Ticket 39: once the former world of a server was set aside, a line says so with "Undo" ({@code crack undo}); after
+ * a failed Crack, "Keep only this world's structures" ({@code crack keep-this-world}, when the structures come from more
+ * than one world) and "Clear all" ({@code crack reset}).
  *
  * <p>Drawn by {@link #render}, which also places the buttons under the text; the same call with {@code draw} false only
  * measures, so that the page can centre its whole block.
@@ -48,6 +55,12 @@ final class CrackPanel {
 
     private @Nullable Button startStop;
     private @Nullable Button computeCancel;
+    /** Puts back what was set aside (ticket 39). */
+    private @Nullable Button undo;
+    /** After a failure: sets aside the structures of other worlds. */
+    private @Nullable Button keepThisWorld;
+    /** After a failure: forgets every structure. */
+    private @Nullable Button clearAll;
     /** The answer to the last button pressed, until another one is pressed. */
     private @Nullable Component feedback;
     private String tooltipShown = "";
@@ -73,6 +86,56 @@ final class CrackPanel {
             .bounds(0, 0, width, BUTTON_HEIGHT).build();
         add.accept(startStop);
         add.accept(computeCancel);
+        undo = hidden(Button.builder(Component.translatable("chunkbasemod.toast.undo"), pressed -> undo())
+            .bounds(0, 0, font.width(Component.translatable("chunkbasemod.toast.undo")) + 16, BUTTON_HEIGHT)
+            .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.crack.undo.tooltip"))).build());
+        keepThisWorld = hidden(Button.builder(Component.translatable("screen.chunkbasemod.crack.keep_this_world"), pressed -> keepThisWorld())
+            .bounds(0, 0, font.width(Component.translatable("screen.chunkbasemod.crack.keep_this_world")) + 16, BUTTON_HEIGHT)
+            .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.crack.keep_this_world.tooltip"))).build());
+        clearAll = hidden(Button.builder(Component.translatable("screen.chunkbasemod.crack.clear_all"), pressed -> clearAll())
+            .bounds(0, 0, font.width(Component.translatable("screen.chunkbasemod.crack.clear_all")) + 16, BUTTON_HEIGHT)
+            .tooltip(Tooltip.create(Component.translatable("screen.chunkbasemod.crack.clear_all.tooltip"))).build());
+        add.accept(undo);
+        add.accept(keepThisWorld);
+        add.accept(clearAll);
+    }
+
+    private static Button hidden(Button button) {
+        button.visible = false;
+        return button;
+    }
+
+    /** "Undo" next to what was set aside, if shown (tests and tooling). */
+    Optional<Button> undoButton() {
+        return Optional.ofNullable(undo).filter(button -> button.visible);
+    }
+
+    /** "Keep only this world's structures", if shown (tests and tooling). */
+    Optional<Button> keepThisWorldButton() {
+        return Optional.ofNullable(keepThisWorld).filter(button -> button.visible);
+    }
+
+    /** "Clear all", if shown (tests and tooling). */
+    Optional<Button> clearAllButton() {
+        return Optional.ofNullable(clearAll).filter(button -> button.visible);
+    }
+
+    private void undo() {
+        SeedSession.worldChange().ifPresent(change -> feedback = change.undo().map(CrackStatusText::putBack)
+            .orElse(Component.translatable("chunkbasemod.world_change.nothing_to_undo")));
+    }
+
+    private void keepThisWorld() {
+        SeedSession.worldChange().ifPresent(change -> feedback = change.keepOnlyThisWorld().isPresent() ? null
+            : Component.translatable("chunkbasemod.world_change.no_other_world"));
+    }
+
+    private void clearAll() {
+        SeedSession.crack().ifPresent(crack -> {
+            crack.reset();
+            SeedSession.rescanLoadedChunks(Minecraft.getInstance());
+            feedback = Component.translatable("chunkbasemod.command.crack.reset");
+        });
     }
 
     /** "Start the seed cracker" or "Stop" (tests and tooling). */
@@ -127,6 +190,7 @@ final class CrackPanel {
             routeAreas.clear();
         }
         y = centred(graphics, font, List.of(CrackStatusText.title(status)), y, width, draw);
+        y = setAside(graphics, font, y, width, draw);
         if (!started && !anything) {
             y = centred(graphics, font, List.of(new CrackStatusText.Line(Component.translatable("screen.chunkbasemod.crack.off"),
                 TEXT_DIM)), y, width, draw);
@@ -139,6 +203,7 @@ final class CrackPanel {
             }
         }
         y = buttons(status, y + GAP, width, draw);
+        y = failureButtons(session.get(), status, y, width, draw);
         if (status.computing()) {
             y = progress(graphics, font, status.progress(), y, width, bottom, draw);
         } else if (!status.requirements().met() && started && y + LINE + 1 <= bottom) {
@@ -152,12 +217,58 @@ final class CrackPanel {
     }
 
     private void hide() {
-        if (startStop != null) {
-            startStop.visible = false;
+        for (Button button : new Button[] {startStop, computeCancel, undo, keepThisWorld, clearAll}) {
+            if (button != null) {
+                button.visible = false;
+            }
         }
-        if (computeCancel != null) {
-            computeCancel.visible = false;
+    }
+
+    /** What was set aside in this session, with "Undo" under it; nothing if nothing was. */
+    private int setAside(GuiGraphicsExtractor graphics, Font font, int y, int width, boolean draw) {
+        Optional<WorldChange.Outcome> notice = SeedSession.worldChange().flatMap(WorldChange::notice);
+        if (notice.isEmpty() || undo == null) {
+            if (draw && undo != null) {
+                undo.visible = false;
+            }
+            return y;
         }
+        y = centred(graphics, font, List.of(new CrackStatusText.Line(CrackStatusText.setAside(notice.get()), SeedStatusText.WARNING_COLOUR)),
+            y + 1, width, draw);
+        if (draw) {
+            undo.setPosition((width - undo.getWidth()) / 2, y);
+            undo.visible = true;
+        }
+        return y + BUTTON_HEIGHT + GAP;
+    }
+
+    /**
+     * After a failed Crack: "Keep only this world's structures" (when they come from more than one world) and "Clear
+     * all", side by side; nothing otherwise.
+     */
+    private int failureButtons(CrackSession session, CrackStatus status, int y, int width, boolean draw) {
+        if (keepThisWorld == null || clearAll == null) {
+            return y;
+        }
+        boolean failed = status.progress().state() == CrackState.FAILED;
+        boolean keep = failed && session.spansWorlds() && session.currentFingerprint().isPresent();
+        if (draw) {
+            keepThisWorld.visible = keep;
+            clearAll.visible = failed;
+        }
+        if (!failed) {
+            return y;
+        }
+        if (draw) {
+            int total = clearAll.getWidth() + (keep ? keepThisWorld.getWidth() + GAP : 0);
+            int left = (width - total) / 2;
+            if (keep) {
+                keepThisWorld.setPosition(left, y);
+                left += keepThisWorld.getWidth() + GAP;
+            }
+            clearAll.setPosition(left, y);
+        }
+        return y + BUTTON_HEIGHT + GAP;
     }
 
     /** The two buttons side by side, labelled and enabled for {@code status}. */

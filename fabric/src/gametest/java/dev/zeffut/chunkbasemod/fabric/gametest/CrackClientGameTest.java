@@ -263,7 +263,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
     }
 
     /**
-     * The lifting structures the server starts in the regions around the origin, {@link #PER_KIND} of each, the
+     * The lifting structures the server (of any World Seed) starts in the regions around the origin, {@link #PER_KIND} of each, the
      * kinds interleaved so that every visit adds bits; on the server thread.
      */
     static List<Target> liftingStarts(MinecraftServer server) {
@@ -283,7 +283,7 @@ public class CrackClientGameTest implements FabricClientGameTest {
                         if (Math.max(Math.abs(rx), Math.abs(rz)) != ring) {
                             continue;
                         }
-                        ChunkPos chunk = placement.getPotentialStructureChunk(SEED, rx * placement.spacing(), rz * placement.spacing());
+                        ChunkPos chunk = placement.getPotentialStructureChunk(level.getSeed(), rx * placement.spacing(), rz * placement.spacing());
                         starts(level, chunk).stream().filter(t -> t.observation().kind() == set.getKey()).findFirst().ifPresent(found::add);
                     }
                 }
