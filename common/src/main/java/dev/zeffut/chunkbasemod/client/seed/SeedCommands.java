@@ -9,6 +9,7 @@ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import dev.zeffut.chunkbasemod.client.ChunkBaseModClient;
 import dev.zeffut.chunkbasemod.crack.CrackSession;
+import dev.zeffut.chunkbasemod.seed.WorldChange;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BiConsumer;
@@ -29,6 +30,8 @@ import net.minecraft.network.chat.MutableComponent;
  * {@code pause} and {@code resume}, from before ticket 25, are kept as other names of {@code stop} and {@code start};
  * {@code /chunkbasemod pins area <kind> <x1> <z1> <x2> <z2>} pins the structures of an area ({@link PinCommands}, ticket 37).
  * {@code /chunkbasemod pins undo} puts back the Pins last deleted with their Waypoint in a Map Mod (ticket 38).
+ * {@code /chunkbasemod crack keep-this-world} sets aside the structures of other worlds, {@code /chunkbasemod crack undo}
+ * puts back the latest Set-Aside World (ticket 39, as the Crack panel's buttons).
  * {@code /cbm} is a short alias of {@code /chunkbasemod}, with the same tree. Each loader has its own client command
  * source {@code S}: it registers the tree with its dispatcher and says how to send feedback and errors to that source.
  * Every answer starts with the mod's "[Chunk Base Mod]" prefix, like its announcements (the first line of a longer one).
@@ -53,6 +56,8 @@ public final class SeedCommands<S> {
         new HelpEntry("seed set <seed>", "seed set ", "chunkbasemod.help.seed_set"),
         new HelpEntry("seed forget", "seed forget", "chunkbasemod.help.seed_forget"),
         new HelpEntry("crack <start|stop|compute|cancel|status|reset>", "crack ", "chunkbasemod.help.crack"),
+        new HelpEntry("crack keep-this-world", "crack keep-this-world", "chunkbasemod.help.crack_keep"),
+        new HelpEntry("crack undo", "crack undo", "chunkbasemod.help.crack_undo"),
         new HelpEntry("pins area <kind> <x1> <z1> <x2> <z2>", "pins area ", "chunkbasemod.help.pins_area"),
         new HelpEntry("pins undo", "pins undo", "chunkbasemod.help.pins_undo"),
         new HelpEntry("help", "help", "chunkbasemod.help.help"));
@@ -158,6 +163,8 @@ public final class SeedCommands<S> {
                 .then(literal("pause").executes(context -> crack(context, CrackSession::stop, "chunkbasemod.command.crack.stopped")))
                 .then(literal("compute").executes(this::compute))
                 .then(literal("cancel").executes(context -> crack(context, CrackSession::cancel, "chunkbasemod.command.crack.cancelled")))
+                .then(literal("keep-this-world").executes(this::keepThisWorld))
+                .then(literal("undo").executes(this::undo))
                 .then(literal("reset").executes(context -> {
                     int result = crack(context, CrackSession::reset, "chunkbasemod.command.crack.reset");
                     if (result == 1) {
@@ -165,6 +172,36 @@ public final class SeedCommands<S> {
                     }
                     return result;
                 })));
+    }
+
+    private int keepThisWorld(CommandContext<S> context) {
+        Optional<WorldChange> change = SeedSession.worldChange();
+        if (change.isEmpty()) {
+            fail(context.getSource(), Component.translatable("chunkbasemod.command.crack.not_running"));
+            return 0;
+        }
+        Optional<WorldChange.Outcome> kept = change.get().keepOnlyThisWorld();
+        if (kept.isEmpty()) {
+            fail(context.getSource(), Component.translatable("chunkbasemod.world_change.no_other_world"));
+            return 0;
+        }
+        say(context.getSource(), Component.empty().append(CrackStatusText.setAside(kept.get())).append(" ").append(SeedSession.undoLink()));
+        return 1;
+    }
+
+    private int undo(CommandContext<S> context) {
+        Optional<WorldChange> change = SeedSession.worldChange();
+        if (change.isEmpty()) {
+            fail(context.getSource(), Component.translatable("chunkbasemod.command.crack.not_running"));
+            return 0;
+        }
+        Optional<WorldChange.Outcome> back = change.get().undo();
+        if (back.isEmpty()) {
+            fail(context.getSource(), Component.translatable("chunkbasemod.world_change.nothing_to_undo"));
+            return 0;
+        }
+        say(context.getSource(), CrackStatusText.putBack(back.get()));
+        return 1;
     }
 
     private int crackStatus(CommandContext<S> context) {

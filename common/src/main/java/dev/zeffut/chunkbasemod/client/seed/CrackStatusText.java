@@ -7,6 +7,8 @@ import dev.zeffut.chunkbasemod.crack.CrackState;
 import dev.zeffut.chunkbasemod.crack.CrackStatus;
 import dev.zeffut.chunkbasemod.crack.StructureObservation;
 import dev.zeffut.chunkbasemod.map.ObservedFeatures;
+import dev.zeffut.chunkbasemod.seed.SeedProfiles;
+import dev.zeffut.chunkbasemod.seed.WorldChange;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -263,5 +265,23 @@ public final class CrackStatusText {
         CrackState state = status.progress().state();
         return state == CrackState.FOUND ? SeedStatusText.CONFIRMED_COLOUR
             : state == CrackState.FAILED ? SeedStatusText.REJECTED_COLOUR : SeedStatusText.WARNING_COLOUR;
+    }
+
+    /**
+     * What was set aside (ticket 39), for the chat and the Crack panel: "This server's world changed (reset?): the
+     * structures recorded before were set aside." or, after "Keep only this world's structures", how many structures
+     * of other worlds were.
+     */
+    public static Component setAside(WorldChange.Outcome outcome) {
+        return outcome.reason() == SeedProfiles.SetAsideWorld.Reason.WORLD_CHANGED
+            ? Component.translatable("chunkbasemod.world_change.changed")
+            : Wording.counted("chunkbasemod.world_change.other_worlds", outcome.structures());
+    }
+
+    /** What Undo put back: the structures, and the pins if any. */
+    public static Component putBack(WorldChange.Outcome outcome) {
+        Component structures = Wording.counted("chunkbasemod.world_change.undone", outcome.structures());
+        return outcome.pins() == 0 ? structures : Component.empty().append(structures).append(" ")
+            .append(Wording.counted("chunkbasemod.world_change.undone_pins", outcome.pins()));
     }
 }
