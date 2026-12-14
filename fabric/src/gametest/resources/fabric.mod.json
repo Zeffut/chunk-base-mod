@@ -34,6 +34,7 @@
             "dev.zeffut.chunkbasemod.fabric.gametest.CrackPillarsClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.CrackSpoofedHashedSeedClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.CrackWordingClientGameTest",
+            "dev.zeffut.chunkbasemod.fabric.gametest.CrackServerResetClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.CompletedFeaturesClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.JourneyMapClientGameTest",
             "dev.zeffut.chunkbasemod.fabric.gametest.ObservedFeaturesClientGameTest",

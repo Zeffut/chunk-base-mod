@@ -33,6 +33,14 @@ Un fait relevé dans le monde joué (position d'une structure, biome à une posi
 **Seed Source**:
 L'origine d'une World Seed connue : monde solo, saisie manuelle, Crack intégré, ou mod tiers de crack.
 
+**World Fingerprint**:
+La Hashed Seed qu'un serveur envoie, retenue avec chaque Observation du Crack et chaque Feature observée pour dire de quel monde elle vient (ticket 39). Elle ne vaut empreinte que si elle est fiable : jamais trouvée falsifiée, et pas une nouvelle à chaque connexion.
+_Avoid_: identifiant du monde
+
+**Set-Aside World**:
+Ce qu'un Seed Profile gardait d'un monde que le serveur ne joue plus (après un reset) : Observations, Features observées, Pins, World Seed, mis de côté ensemble dans le profil, jamais effacés, remis par Annuler (ticket 39).
+_Avoid_: archive, monde supprimé
+
 **Seed Profile**:
 L'association mémorisée entre un monde joué (serveur ou sauvegarde solo) et sa World Seed confirmée, avec sa Seed Source.
 _Avoid_: saved seed, world config
