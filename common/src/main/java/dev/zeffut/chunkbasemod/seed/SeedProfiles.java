@@ -30,6 +30,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
@@ -56,14 +57,21 @@ import net.minecraft.world.level.Level;
  * "kind": "village", "chunkX": -17, "chunkZ": 21}} (the start chunk, shared by the estimated and the checked
  * Feature), kept the same way as the Pins; a profile of format 1 to 3 simply has none. Format 5 added the optional
  * {@code "observed"} list, the Features the player saw in game (ticket 21), entries of the same form as
- * {@code "completed"} and kept the same way; a profile of format 1 to 4 simply has none.
+ * {@code "completed"} and kept the same way; a profile of format 1 to 4 simply has none. Format 6 (ticket 39) added the
+ * World Fingerprint: an optional {@code "fingerprint"} (the Hashed Seed, as a string) on each Crack Observation, on each
+ * Observed Feature and next to the pillars ({@code "pillarsFingerprint"}), the world they were seen in; the top-level
+ * {@code "fingerprint"} object, {@code {"hashedSeeds": ["-123", "456"], "unreliable": false}}, the Hashed Seeds this
+ * server sent since its world last changed; and the {@code "setAside"} list, the Set-Aside Worlds, latest last:
+ * {@code {"reason": "world_changed", "fingerprint": "-123", "seed": {...}, "observations": [...], "pillars": [...],
+ * "pillarsFingerprint": "-123", "observed": [...], "pins": [...]}} (each part optional, entries of the same forms as
+ * above). A profile of format 1 to 5 has none of these: its Observations are of an unknown world.
  * Fields this version does not know (Feature Kinds of later Cracks...) are
  * kept or skipped, never an error: they are kept as they are when the file is rewritten. Writes go to a temporary
  * file then replace the profile atomically.
  */
 public final class SeedProfiles {
 
-    public static final int FORMAT = 5;
+    public static final int FORMAT = 6;
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
 
     private final Path directory;
@@ -93,11 +101,7 @@ public final class SeedProfiles {
     /** Remembers {@code seed} for {@code world}, keeping the rest of its profile. */
     public synchronized void saveSeed(PlayedWorld world, StoredSeed seed) {
         JsonObject profile = read(world).orElseGet(JsonObject::new);
-        JsonObject json = new JsonObject();
-        json.addProperty("worldSeed", Long.toString(seed.worldSeed()));
-        json.addProperty("source", seed.source().name().toLowerCase(Locale.ROOT));
-        json.addProperty("state", seed.state().name().toLowerCase(Locale.ROOT));
-        profile.add("seed", json);
+        profile.add("seed", seedJson(seed));
         write(world, profile);
     }
 
@@ -121,28 +125,38 @@ public final class SeedProfiles {
             }
             JsonObject json = crack.getAsJsonObject();
             boolean collecting = json.has("collecting") && json.get("collecting").isJsonPrimitive() && json.get("collecting").getAsBoolean();
-            List<StructureObservation> observations = new ArrayList<>();
-            if (json.get("observations") instanceof JsonArray array) {
-                for (JsonElement element : array) {
-                    observation(element).ifPresent(observations::add);
-                }
-            }
-            return new StoredCrack(List.copyOf(observations), collecting, pillars(json.get("pillars")));
+            return readCrack(json, collecting);
         }).orElse(StoredCrack.NONE);
     }
 
-    /** Remembers the Crack of {@code world}, keeping the rest of its profile (unknown crack fields included). */
-    public synchronized void saveCrack(PlayedWorld world, StoredCrack crack) {
-        JsonObject profile = read(world).orElseGet(JsonObject::new);
-        JsonObject json = profile.get("crack") instanceof JsonObject existing ? existing : new JsonObject();
-        json.remove("paused");
-        json.addProperty("collecting", crack.collecting());
+    /** The Observations, their fingerprints and the pillars of a {@code "crack"} object or a Set-Aside World. */
+    private static StoredCrack readCrack(JsonObject json, boolean collecting) {
+        List<StructureObservation> observations = new ArrayList<>();
+        Map<StructureObservation, Long> fingerprints = new HashMap<>();
+        if (json.get("observations") instanceof JsonArray array) {
+            for (JsonElement element : array) {
+                observation(element).ifPresent(observation -> {
+                    observations.add(observation);
+                    fingerprint(element.getAsJsonObject().get("fingerprint")).ifPresent(f -> fingerprints.put(observation, f));
+                });
+            }
+        }
+        return new StoredCrack(observations, collecting, pillars(json.get("pillars")), fingerprints,
+            fingerprint(json.get("pillarsFingerprint")));
+    }
+
+    /** Writes the Observations, their fingerprints and the pillars of {@code crack} into {@code json}. */
+    private static void writeCrack(JsonObject json, StoredCrack crack) {
         JsonArray observations = new JsonArray();
         for (StructureObservation observation : crack.observations()) {
             JsonObject entry = new JsonObject();
             entry.addProperty("kind", observation.kind().name().toLowerCase(Locale.ROOT));
             entry.addProperty("chunkX", observation.chunkX());
             entry.addProperty("chunkZ", observation.chunkZ());
+            Long fingerprint = crack.fingerprints().get(observation);
+            if (fingerprint != null) {
+                entry.addProperty("fingerprint", Long.toString(fingerprint));
+            }
             observations.add(entry);
         }
         json.add("observations", observations);
@@ -156,6 +170,29 @@ public final class SeedProfiles {
                 json.remove("pillars");
             }
         });
+        if (crack.pillars().isPresent() && crack.pillarsFingerprint().isPresent()) {
+            json.addProperty("pillarsFingerprint", Long.toString(crack.pillarsFingerprint().getAsLong()));
+        } else {
+            json.remove("pillarsFingerprint");
+        }
+    }
+
+    /** A fingerprint (a Hashed Seed written as a string), or none (absent, or unreadable). */
+    private static OptionalLong fingerprint(JsonElement element) {
+        try {
+            return element != null && element.isJsonPrimitive() ? OptionalLong.of(Long.parseLong(element.getAsString())) : OptionalLong.empty();
+        } catch (NumberFormatException e) {
+            return OptionalLong.empty();
+        }
+    }
+
+    /** Remembers the Crack of {@code world}, keeping the rest of its profile (unknown crack fields included). */
+    public synchronized void saveCrack(PlayedWorld world, StoredCrack crack) {
+        JsonObject profile = read(world).orElseGet(JsonObject::new);
+        JsonObject json = profile.get("crack") instanceof JsonObject existing ? existing : new JsonObject();
+        json.remove("paused");
+        json.addProperty("collecting", crack.collecting());
+        writeCrack(json, crack);
         profile.add("crack", json);
         write(world, profile);
     }
@@ -196,36 +233,40 @@ public final class SeedProfiles {
         }
         JsonArray array = new JsonArray();
         for (StoredPin stored : pins) {
-            Pin pin = stored.pin();
-            JsonObject json = previous.containsKey(pin.id()) ? previous.get(pin.id()).deepCopy() : new JsonObject();
-            json.addProperty("id", pin.id());
-            json.addProperty("name", pin.name());
-            json.addProperty("colour", String.format(Locale.ROOT, "#%06x", pin.colour()));
-            json.addProperty("dimension", pin.dimension().identifier().toString());
-            json.addProperty("x", pin.x());
-            json.addProperty("y", pin.y());
-            json.addProperty("z", pin.z());
-            pin.feature().ifPresentOrElse(feature -> {
-                JsonObject ref = new JsonObject();
-                ref.addProperty("kind", feature.kind());
-                ref.addProperty("x", feature.blockX());
-                ref.addProperty("z", feature.blockZ());
-                json.add("feature", ref);
-            }, () -> json.remove("feature"));
-            pin.group().ifPresentOrElse(group -> {
-                JsonObject ref = new JsonObject();
-                ref.addProperty("id", group.id());
-                ref.addProperty("name", group.name());
-                json.add("group", ref);
-            }, () -> json.remove("group"));
-            JsonObject waypoints = new JsonObject();
-            stored.waypoints().forEach(waypoints::addProperty);
-            json.add("waypoints", waypoints);
-            array.add(json);
+            array.add(pinJson(stored, previous.containsKey(stored.pin().id()) ? previous.get(stored.pin().id()).deepCopy() : new JsonObject()));
         }
         unreadable.forEach(array::add);
         profile.add("pins", array);
         write(world, profile);
+    }
+
+    /** {@code stored} written into {@code json} (a new object, or the Pin's previous entry, whose other fields stay). */
+    private static JsonObject pinJson(StoredPin stored, JsonObject json) {
+        Pin pin = stored.pin();
+        json.addProperty("id", pin.id());
+        json.addProperty("name", pin.name());
+        json.addProperty("colour", String.format(Locale.ROOT, "#%06x", pin.colour()));
+        json.addProperty("dimension", pin.dimension().identifier().toString());
+        json.addProperty("x", pin.x());
+        json.addProperty("y", pin.y());
+        json.addProperty("z", pin.z());
+        pin.feature().ifPresentOrElse(feature -> {
+            JsonObject ref = new JsonObject();
+            ref.addProperty("kind", feature.kind());
+            ref.addProperty("x", feature.blockX());
+            ref.addProperty("z", feature.blockZ());
+            json.add("feature", ref);
+        }, () -> json.remove("feature"));
+        pin.group().ifPresentOrElse(group -> {
+            JsonObject ref = new JsonObject();
+            ref.addProperty("id", group.id());
+            ref.addProperty("name", group.name());
+            json.add("group", ref);
+        }, () -> json.remove("group"));
+        JsonObject waypoints = new JsonObject();
+        stored.waypoints().forEach(waypoints::addProperty);
+        json.add("waypoints", waypoints);
+        return json;
     }
 
     /**
@@ -254,22 +295,61 @@ public final class SeedProfiles {
 
     /** Remembers the Observed Features of {@code world}, keeping the rest of its profile, as {@link #saveCompleted}. */
     public synchronized void saveObserved(PlayedWorld world, List<FeatureMark> marks) {
-        saveMarks(world, "observed", marks);
+        saveObserved(world, marks, Map.of());
+    }
+
+    /**
+     * Remembers the Observed Features of {@code world} as {@link #saveObserved(PlayedWorld, List)}, each of
+     * {@code fingerprints} with the World Fingerprint it was seen in (the others keep the one they had, if any).
+     */
+    public synchronized void saveObserved(PlayedWorld world, List<FeatureMark> marks, Map<FeatureMark, Long> fingerprints) {
+        saveMarks(world, "observed", marks, fingerprints);
+    }
+
+    /** The World Fingerprint each Observed Feature of {@code world} was seen in, for those that have one. */
+    public synchronized Map<FeatureMark, Long> observedFingerprints(PlayedWorld world) {
+        return read(world).map(profile -> markFingerprints(profile.get("observed"))).orElse(Map.of());
+    }
+
+    private static Map<FeatureMark, Long> markFingerprints(JsonElement marks) {
+        Map<FeatureMark, Long> fingerprints = new HashMap<>();
+        if (marks instanceof JsonArray array) {
+            for (JsonElement element : array) {
+                featureMark(element).ifPresent(mark ->
+                    fingerprint(element.getAsJsonObject().get("fingerprint")).ifPresent(f -> fingerprints.put(mark, f)));
+            }
+        }
+        return Map.copyOf(fingerprints);
+    }
+
+    private static List<FeatureMark> readMarks(JsonElement marks) {
+        List<FeatureMark> read = new ArrayList<>();
+        if (marks instanceof JsonArray array) {
+            for (JsonElement element : array) {
+                featureMark(element).ifPresent(read::add);
+            }
+        }
+        return List.copyOf(read);
+    }
+
+    private static JsonObject markJson(FeatureMark mark) {
+        JsonObject json = new JsonObject();
+        json.addProperty("dimension", mark.dimension().identifier().toString());
+        json.addProperty("kind", mark.kind());
+        json.addProperty("chunkX", mark.chunkX());
+        json.addProperty("chunkZ", mark.chunkZ());
+        return json;
     }
 
     private List<FeatureMark> marks(PlayedWorld world, String field) {
-        return read(world).map(profile -> {
-            List<FeatureMark> marks = new ArrayList<>();
-            if (profile.get(field) instanceof JsonArray array) {
-                for (JsonElement element : array) {
-                    featureMark(element).ifPresent(marks::add);
-                }
-            }
-            return List.copyOf(marks);
-        }).orElse(List.of());
+        return read(world).map(profile -> readMarks(profile.get(field))).orElse(List.of());
     }
 
     private void saveMarks(PlayedWorld world, String field, List<FeatureMark> marks) {
+        saveMarks(world, field, marks, Map.of());
+    }
+
+    private void saveMarks(PlayedWorld world, String field, List<FeatureMark> marks, Map<FeatureMark, Long> fingerprints) {
         JsonObject profile = read(world).orElseGet(JsonObject::new);
         Map<FeatureMark, JsonObject> previous = new HashMap<>();
         List<JsonElement> unreadable = new ArrayList<>();
@@ -290,6 +370,10 @@ public final class SeedProfiles {
             json.addProperty("kind", mark.kind());
             json.addProperty("chunkX", mark.chunkX());
             json.addProperty("chunkZ", mark.chunkZ());
+            Long fingerprint = fingerprints.get(mark);
+            if (fingerprint != null) {
+                json.addProperty("fingerprint", Long.toString(fingerprint));
+            }
             array.add(json);
         }
         unreadable.forEach(array::add);
@@ -366,6 +450,122 @@ public final class SeedProfiles {
         }
     }
 
+    /** What {@code world}'s server told of its world: {@link WorldFingerprint#NONE} in a profile before ticket 39. */
+    public synchronized WorldFingerprint fingerprint(PlayedWorld world) {
+        return read(world).map(profile -> {
+            if (!(profile.get("fingerprint") instanceof JsonObject json)) {
+                return WorldFingerprint.NONE;
+            }
+            List<Long> hashedSeeds = new ArrayList<>();
+            if (json.get("hashedSeeds") instanceof JsonArray array) {
+                array.forEach(element -> fingerprint(element).ifPresent(hashedSeeds::add));
+            }
+            boolean unreliable = json.get("unreliable") instanceof JsonElement flag && flag.isJsonPrimitive() && flag.getAsBoolean();
+            return new WorldFingerprint(hashedSeeds, unreliable);
+        }).orElse(WorldFingerprint.NONE);
+    }
+
+    /** Remembers what {@code world}'s server told of its world, keeping the rest of its profile. */
+    public synchronized void saveFingerprint(PlayedWorld world, WorldFingerprint fingerprint) {
+        JsonObject profile = read(world).orElseGet(JsonObject::new);
+        JsonObject json = profile.get("fingerprint") instanceof JsonObject existing ? existing : new JsonObject();
+        JsonArray hashedSeeds = new JsonArray();
+        fingerprint.hashedSeeds().forEach(hashedSeed -> hashedSeeds.add(Long.toString(hashedSeed)));
+        json.add("hashedSeeds", hashedSeeds);
+        json.addProperty("unreliable", fingerprint.unreliable());
+        profile.add("fingerprint", json);
+        write(world, profile);
+    }
+
+    /** The Set-Aside Worlds of {@code world}, the latest last (entries this version cannot read are skipped). */
+    public synchronized List<SetAsideWorld> setAside(PlayedWorld world) {
+        return read(world).map(profile -> {
+            List<SetAsideWorld> worlds = new ArrayList<>();
+            if (profile.get("setAside") instanceof JsonArray array) {
+                array.forEach(element -> setAsideWorld(element).ifPresent(worlds::add));
+            }
+            return List.copyOf(worlds);
+        }).orElse(List.of());
+    }
+
+    /** Keeps {@code setAside} as the latest Set-Aside World of {@code world}, keeping the rest of its profile. */
+    public synchronized void addSetAside(PlayedWorld world, SetAsideWorld setAside) {
+        JsonObject profile = read(world).orElseGet(JsonObject::new);
+        JsonArray array = profile.get("setAside") instanceof JsonArray existing ? existing : new JsonArray();
+        JsonObject json = new JsonObject();
+        json.addProperty("reason", setAside.reason().name().toLowerCase(Locale.ROOT));
+        setAside.fingerprint().ifPresent(fingerprint -> json.addProperty("fingerprint", Long.toString(fingerprint)));
+        setAside.seed().ifPresent(seed -> json.add("seed", seedJson(seed)));
+        writeCrack(json, setAside.crack());
+        JsonArray observed = new JsonArray();
+        for (FeatureMark mark : setAside.observed()) {
+            JsonObject entry = markJson(mark);
+            Long fingerprint = setAside.observedFingerprints().get(mark);
+            if (fingerprint != null) {
+                entry.addProperty("fingerprint", Long.toString(fingerprint));
+            }
+            observed.add(entry);
+        }
+        json.add("observed", observed);
+        JsonArray pins = new JsonArray();
+        setAside.pins().forEach(pin -> pins.add(pinJson(new StoredPin(pin, Map.of()), new JsonObject())));
+        json.add("pins", pins);
+        array.add(json);
+        profile.add("setAside", array);
+        write(world, profile);
+    }
+
+    /**
+     * Takes the latest Set-Aside World of {@code world} out of its profile (to put it back) and returns it; none if
+     * there is none this version can read (an unreadable latest entry stays).
+     */
+    public synchronized Optional<SetAsideWorld> takeLastSetAside(PlayedWorld world) {
+        Optional<JsonObject> profile = read(world);
+        if (profile.isEmpty() || !(profile.get().get("setAside") instanceof JsonArray array) || array.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<SetAsideWorld> last = setAsideWorld(array.get(array.size() - 1));
+        if (last.isPresent()) {
+            array.remove(array.size() - 1);
+            write(world, profile.get());
+        }
+        return last;
+    }
+
+    private static Optional<SetAsideWorld> setAsideWorld(JsonElement element) {
+        try {
+            JsonObject json = element.getAsJsonObject();
+            SetAsideWorld.Reason reason = enumValue(SetAsideWorld.Reason.class, json.get("reason").getAsString());
+            Optional<StoredSeed> seed = json.get("seed") instanceof JsonObject stored ? storedSeed(stored) : Optional.empty();
+            List<Pin> pins = new ArrayList<>();
+            if (json.get("pins") instanceof JsonArray array) {
+                array.forEach(entry -> pin(entry).ifPresent(stored -> pins.add(stored.pin())));
+            }
+            return Optional.of(new SetAsideWorld(reason, fingerprint(json.get("fingerprint")), seed, readCrack(json, false),
+                readMarks(json.get("observed")), markFingerprints(json.get("observed")), pins));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static Optional<StoredSeed> storedSeed(JsonObject seed) {
+        try {
+            return Optional.of(new StoredSeed(Long.parseLong(seed.get("worldSeed").getAsString()),
+                enumValue(SeedSource.class, seed.get("source").getAsString()),
+                enumValue(SeedState.class, seed.get("state").getAsString())));
+        } catch (RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static JsonObject seedJson(StoredSeed seed) {
+        JsonObject json = new JsonObject();
+        json.addProperty("worldSeed", Long.toString(seed.worldSeed()));
+        json.addProperty("source", seed.source().name().toLowerCase(Locale.ROOT));
+        json.addProperty("state", seed.state().name().toLowerCase(Locale.ROOT));
+        return json;
+    }
+
     private Optional<JsonObject> read(PlayedWorld world) {
         Path file = file(world);
         if (!Files.isRegularFile(file)) {
@@ -439,16 +639,95 @@ public final class SeedProfiles {
      * A Crack as remembered in a Seed Profile: its structure Observations, in the order they were made, and the End's
      * pillars if they were seen, and whether the player has it collecting (ticket 25: off until started).
      */
-    public record StoredCrack(List<StructureObservation> observations, boolean collecting, Optional<PillarObservation> pillars) {
+    public record StoredCrack(List<StructureObservation> observations, boolean collecting, Optional<PillarObservation> pillars,
+                              Map<StructureObservation, Long> fingerprints, OptionalLong pillarsFingerprint) {
         public static final StoredCrack NONE = new StoredCrack(List.of(), false);
 
+        /**
+         * @param fingerprints       the World Fingerprint each Observation was seen in, for those that have one (ticket
+         *                           39); the others are of an unknown world
+         * @param pillarsFingerprint the World Fingerprint the pillars were seen in, if known
+         */
         public StoredCrack {
             observations = List.copyOf(observations);
+            Map<StructureObservation, Long> kept = new HashMap<>(fingerprints);
+            kept.keySet().retainAll(observations);
+            fingerprints = Map.copyOf(kept);
+            if (pillars.isEmpty()) {
+                pillarsFingerprint = OptionalLong.empty();
+            }
         }
 
-        /** Without the End's pillars. */
+        /** Without fingerprints. */
+        public StoredCrack(List<StructureObservation> observations, boolean collecting, Optional<PillarObservation> pillars) {
+            this(observations, collecting, pillars, Map.of(), OptionalLong.empty());
+        }
+
+        /** Without the End's pillars nor fingerprints. */
         public StoredCrack(List<StructureObservation> observations, boolean collecting) {
             this(observations, collecting, Optional.empty());
+        }
+
+        /** True if it holds neither Observations nor pillars. */
+        public boolean isEmpty() {
+            return observations.isEmpty() && pillars.isEmpty();
+        }
+    }
+
+    /**
+     * What a server told of its world (ticket 39): the Hashed Seeds it sent since its world last changed, in the order
+     * they first came, the current one last, and whether the player or Seed Resolution found it unreliable (spoofed).
+     * The Hashed Seed is the World Fingerprint while it is {@link #reliable()}: never marked unreliable, and fewer than
+     * {@value #UNSTABLE_AFTER} different ones (a server that sends a new one at every connection is not telling worlds
+     * apart).
+     */
+    public record WorldFingerprint(List<Long> hashedSeeds, boolean unreliable) {
+        /** Different Hashed Seeds since the world last changed past which the Hashed Seed tells nothing. */
+        public static final int UNSTABLE_AFTER = 3;
+        public static final WorldFingerprint NONE = new WorldFingerprint(List.of(), false);
+
+        public WorldFingerprint {
+            hashedSeeds = List.copyOf(hashedSeeds);
+        }
+
+        /** Whether the Hashed Seed tells this server's worlds apart. */
+        public boolean reliable() {
+            return !unreliable && hashedSeeds.size() < UNSTABLE_AFTER;
+        }
+    }
+
+    /**
+     * A Set-Aside World (ticket 39): what a Seed Profile held of a world the server no longer plays, kept apart (never
+     * deleted) so that it can be put back.
+     *
+     * @param reason      why it was set aside
+     * @param fingerprint the World Fingerprint of the world set aside, if known
+     * @param seed        its World Seed, if it was remembered
+     * @param crack       its Crack Observations and pillars (not collecting)
+     * @param observed    its Observed Features, and the fingerprint of those that have one
+     * @param pins        its Pins (their Waypoints were deleted from the Map Mods)
+     */
+    public record SetAsideWorld(Reason reason, OptionalLong fingerprint, Optional<StoredSeed> seed, StoredCrack crack,
+                                List<FeatureMark> observed, Map<FeatureMark, Long> observedFingerprints, List<Pin> pins) {
+
+        public enum Reason {
+            /** The server's world changed (a reset): everything of the former one. */
+            WORLD_CHANGED,
+            /** The player kept only the current world's structures: those of the others. */
+            OTHER_WORLDS
+        }
+
+        public SetAsideWorld {
+            observed = List.copyOf(observed);
+            Map<FeatureMark, Long> kept = new HashMap<>(observedFingerprints);
+            kept.keySet().retainAll(observed);
+            observedFingerprints = Map.copyOf(kept);
+            pins = List.copyOf(pins);
+        }
+
+        /** True if nothing was set aside. */
+        public boolean isEmpty() {
+            return seed.isEmpty() && crack.isEmpty() && observed.isEmpty() && pins.isEmpty();
         }
     }
 

@@ -352,7 +352,7 @@ class SeedProfilesTest {
         new SeedProfiles(dir).saveObserved(SERVER, List.of(PYRAMID_SEEN, END_CITY_SEEN));
 
         JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
-        assertEquals(5, json.get("format").getAsInt());
+        assertEquals(SeedProfiles.FORMAT, json.get("format").getAsInt());
         assertEquals(JsonParser.parseString("""
             [{"dimension": "minecraft:overworld", "kind": "desert_pyramid", "chunkX": 12, "chunkZ": -40},
              {"dimension": "minecraft:the_end", "kind": "end_city", "chunkX": 70, "chunkZ": 3}]"""),
@@ -397,7 +397,83 @@ class SeedProfilesTest {
         assertEquals(List.of(), new SeedProfiles(dir).observed(SERVER));
         new SeedProfiles(dir).saveObserved(SERVER, List.of(PYRAMID_SEEN));
         assertEquals(List.of(VILLAGE_DONE), new SeedProfiles(dir).completed(SERVER), "the Completed Features are kept");
-        assertEquals(5, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("format").getAsInt(), "now format 5");
+        assertEquals(SeedProfiles.FORMAT, JsonParser.parseString(Files.readString(file)).getAsJsonObject().get("format").getAsInt(), "now the current format");
+    }
+
+    private static final StructureObservation PYRAMID = new StructureObservation(StructureObservation.Kind.DESERT_PYRAMID, 12, -40);
+    private static final StructureObservation WRECK = new StructureObservation(StructureObservation.Kind.SHIPWRECK, -103, 7);
+    private static final PillarObservation PILLARS = new PillarObservation(List.of(85, 76, 103, 97, 79, 88, 100, 82, 91, 94));
+
+    @Test
+    void worldFingerprintsAreStoredInFormat6OnObservationsPillarsAndObservedFeatures() throws IOException {
+        SeedProfiles.StoredCrack crack = new SeedProfiles.StoredCrack(List.of(PYRAMID, WRECK), true, Optional.of(PILLARS),
+            Map.of(PYRAMID, -42L), java.util.OptionalLong.of(-42L));
+        new SeedProfiles(dir).saveCrack(SERVER, crack);
+        new SeedProfiles(dir).saveObserved(SERVER, List.of(PYRAMID_SEEN, END_CITY_SEEN), Map.of(END_CITY_SEEN, 7L));
+
+        JsonObject json = JsonParser.parseString(Files.readString(onlyFile())).getAsJsonObject();
+        assertEquals(6, json.get("format").getAsInt());
+        JsonArray observations = json.getAsJsonObject("crack").getAsJsonArray("observations");
+        assertEquals("-42", observations.get(0).getAsJsonObject().get("fingerprint").getAsString(), "a string, like the World Seed");
+        assertFalse(observations.get(1).getAsJsonObject().has("fingerprint"), "an unknown world");
+        assertEquals("-42", json.getAsJsonObject("crack").get("pillarsFingerprint").getAsString());
+        assertEquals("7", json.getAsJsonArray("observed").get(1).getAsJsonObject().get("fingerprint").getAsString());
+        assertEquals(crack, new SeedProfiles(dir).crack(SERVER));
+        assertEquals(Map.of(END_CITY_SEEN, 7L), new SeedProfiles(dir).observedFingerprints(SERVER));
+        assertEquals(List.of(PYRAMID_SEEN, END_CITY_SEEN), new SeedProfiles(dir).observed(SERVER));
+
+        new SeedProfiles(dir).saveObserved(SERVER, List.of(PYRAMID_SEEN, END_CITY_SEEN));
+        assertEquals(Map.of(END_CITY_SEEN, 7L), new SeedProfiles(dir).observedFingerprints(SERVER), "a fingerprint stays on its entry");
+    }
+
+    @Test
+    void aFormat5ProfileHasObservationsOfAnUnknownWorldNoFingerprintAndNothingSetAside() throws IOException {
+        new SeedProfiles(dir).saveCrack(SERVER, CRACK);
+        new SeedProfiles(dir).saveObserved(SERVER, List.of(PYRAMID_SEEN));
+        Path file = onlyFile();
+        JsonObject v5 = JsonParser.parseString(Files.readString(file)).getAsJsonObject();
+        v5.addProperty("format", 5);
+        Files.writeString(file, v5.toString());
+
+        SeedProfiles profiles = new SeedProfiles(dir);
+        assertEquals(CRACK.observations(), profiles.crack(SERVER).observations());
+        assertEquals(Map.of(), profiles.crack(SERVER).fingerprints());
+        assertEquals(Map.of(), profiles.observedFingerprints(SERVER));
+        assertEquals(SeedProfiles.WorldFingerprint.NONE, profiles.fingerprint(SERVER));
+        assertTrue(profiles.fingerprint(SERVER).reliable());
+        assertEquals(List.of(), profiles.setAside(SERVER));
+    }
+
+    @Test
+    void theHashedSeedsAServerSentAreStoredAndBecomeUnreliableFromThree() {
+        SeedProfiles profiles = new SeedProfiles(dir);
+        profiles.saveFingerprint(SERVER, new SeedProfiles.WorldFingerprint(List.of(-1L, 2L), false));
+
+        assertEquals(new SeedProfiles.WorldFingerprint(List.of(-1L, 2L), false), new SeedProfiles(dir).fingerprint(SERVER));
+        assertTrue(new SeedProfiles(dir).fingerprint(SERVER).reliable());
+        assertFalse(new SeedProfiles.WorldFingerprint(List.of(-1L, 2L, 3L), false).reliable());
+        assertFalse(new SeedProfiles.WorldFingerprint(List.of(-1L), true).reliable());
+    }
+
+    @Test
+    void setAsideWorldsAreKeptInTheProfileAndTakenBackLatestFirst() {
+        SeedProfiles profiles = new SeedProfiles(dir);
+        Pin pin = new Pin("p1", "Old village", 0x40A0F0, VanillaDimensions.OVERWORLD, 1, 64, 2, Optional.empty());
+        SeedProfiles.SetAsideWorld first = new SeedProfiles.SetAsideWorld(SeedProfiles.SetAsideWorld.Reason.WORLD_CHANGED,
+            java.util.OptionalLong.of(-5L), Optional.of(STORED), new SeedProfiles.StoredCrack(List.of(PYRAMID, WRECK), false,
+            Optional.of(PILLARS), Map.of(WRECK, -5L), java.util.OptionalLong.empty()), List.of(PYRAMID_SEEN), Map.of(PYRAMID_SEEN, -5L), List.of(pin));
+        SeedProfiles.SetAsideWorld second = new SeedProfiles.SetAsideWorld(SeedProfiles.SetAsideWorld.Reason.OTHER_WORLDS,
+            java.util.OptionalLong.empty(), Optional.empty(), new SeedProfiles.StoredCrack(List.of(PYRAMID), false), List.of(), Map.of(), List.of());
+        profiles.saveCrack(SERVER, CRACK);
+        profiles.addSetAside(SERVER, first);
+        profiles.addSetAside(SERVER, second);
+
+        assertEquals(List.of(first, second), new SeedProfiles(dir).setAside(SERVER));
+        assertEquals(CRACK, new SeedProfiles(dir).crack(SERVER), "the rest of the profile is kept");
+        assertEquals(Optional.of(second), profiles.takeLastSetAside(SERVER));
+        assertEquals(Optional.of(first), profiles.takeLastSetAside(SERVER));
+        assertEquals(Optional.empty(), profiles.takeLastSetAside(SERVER));
+        assertEquals(List.of(), new SeedProfiles(dir).setAside(SERVER));
     }
 
     private Path onlyFile() throws IOException {

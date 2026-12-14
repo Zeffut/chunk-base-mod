@@ -5,6 +5,8 @@ import dev.zeffut.chunkbasemod.seed.SeedProfiles;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +15,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The Crack of one played world, from join to disconnect (ticket 16), driven by the player (ticket 25). It is off by
@@ -25,6 +28,12 @@ import java.util.function.Consumer;
  * meant to be Seed Resolution's port:
  *
  * <pre>{@code CrackSession.open(world, profiles, seeds -> resolution.propose(SeedSource.CRACK, seeds), io)}</pre>
+ *
+ * <p>World Fingerprints (ticket 39): every Observation is kept with the Hashed Seed the server sent when it was made,
+ * the world it was seen in. While that Hashed Seed is reliable ({@link #fingerprintsReliable(boolean)}), the Crack
+ * never mixes worlds: it only counts the Observations of the current Hashed Seed and those of an unknown world (made
+ * before ticket 39, or before any Hashed Seed came). {@link #setAside(OptionalLong)} takes the others (or all) out,
+ * {@link #restore} puts them back.
  *
  * <p>Inputs are accepted from any thread and return at once; the Crack computes on its own threads and the Seed
  * Profile is written on {@code io}.
@@ -70,8 +79,13 @@ public final class CrackSession implements AutoCloseable {
 
     // Guarded by this.
     private final Set<StructureObservation> observations = new LinkedHashSet<>();
+    /** The World Fingerprint each Observation was made in, for those made with a Hashed Seed. */
+    private final Map<StructureObservation, Long> fingerprints = new HashMap<>();
     private OptionalLong hashedSeed = OptionalLong.empty();
+    /** Whether the Hashed Seed tells this server's worlds apart (kept in the Seed Profile). */
+    private boolean fingerprintsReliable = true;
     private PillarObservation pillars;
+    private OptionalLong pillarsFingerprint = OptionalLong.empty();
     /** The pillar seeds of {@code pillars} (2^16 tries: found once). */
     private List<Integer> pillarSeeds = List.of();
     private boolean active;
@@ -123,10 +137,14 @@ public final class CrackSession implements AutoCloseable {
                                     int workerThreads, BiomeCheck biomeCheck) {
         CrackSession session = new CrackSession(world, profiles, seedCandidates, io, workerThreads, biomeCheck);
         SeedProfiles.StoredCrack stored = profiles.crack(world);
+        boolean reliable = profiles.fingerprint(world).reliable();
         synchronized (session) {
             session.observations.addAll(stored.observations());
+            session.fingerprints.putAll(stored.fingerprints());
             session.collecting = stored.collecting();
             stored.pillars().ifPresent(session::setPillars);
+            session.pillarsFingerprint = stored.pillarsFingerprint();
+            session.fingerprintsReliable = reliable;
         }
         return session;
     }
@@ -135,9 +153,116 @@ public final class CrackSession implements AutoCloseable {
         return world;
     }
 
-    /** The structure Observations recorded, in the order they were made. */
+    /** The structure Observations recorded, in the order they were made (those of every world). */
     public synchronized List<StructureObservation> observations() {
         return List.copyOf(observations);
+    }
+
+    /**
+     * The structure Observations the Crack counts, in the order they were made: while the Hashed Seed is reliable,
+     * those of the current world and of an unknown world; else all of them.
+     */
+    public synchronized List<StructureObservation> usedObservations() {
+        return used().stream().toList();
+    }
+
+    /** The World Fingerprint {@code observation} was made in, if it was recorded with one. */
+    public synchronized OptionalLong fingerprint(StructureObservation observation) {
+        Long fingerprint = fingerprints.get(observation);
+        return fingerprint != null ? OptionalLong.of(fingerprint) : OptionalLong.empty();
+    }
+
+    /** The current World Fingerprint: the Hashed Seed the server sent, if any. */
+    public synchronized OptionalLong currentFingerprint() {
+        return hashedSeed;
+    }
+
+    /**
+     * Whether the recorded Observations (and pillars) come from more than one world: different fingerprints, or some
+     * with a fingerprint and some of an unknown world. "Keep only this world's structures" then has something to do.
+     */
+    public synchronized boolean spansWorlds() {
+        Set<OptionalLong> worlds = new HashSet<>();
+        observations.forEach(observation -> worlds.add(fingerprint(observation)));
+        if (pillars != null) {
+            worlds.add(pillarsFingerprint);
+        }
+        return worlds.size() > 1;
+    }
+
+    /**
+     * Whether the Hashed Seed tells this server's worlds apart (see {@link SeedProfiles.WorldFingerprint}): if not,
+     * the Crack counts every Observation, whatever its fingerprint.
+     */
+    public synchronized void fingerprintsReliable(boolean reliable) {
+        if (fingerprintsReliable == reliable || closed) {
+            return;
+        }
+        fingerprintsReliable = reliable;
+        restartCrack();
+    }
+
+    /**
+     * Takes out every Observation and the pillars not made in the world {@code keep} (all of them if empty), here and
+     * in the Seed Profile, and ends the computation; returns what was taken out, for a Set-Aside World. The collection
+     * goes on if it ran.
+     */
+    public synchronized SeedProfiles.StoredCrack setAside(OptionalLong keep) {
+        List<StructureObservation> taken = new ArrayList<>();
+        Map<StructureObservation, Long> takenFingerprints = new HashMap<>();
+        for (StructureObservation observation : observations) {
+            OptionalLong fingerprint = fingerprint(observation);
+            if (keep.isEmpty() || !fingerprint.equals(keep)) {
+                taken.add(observation);
+                fingerprint.ifPresent(f -> takenFingerprints.put(observation, f));
+            }
+        }
+        Optional<PillarObservation> takenPillars = Optional.empty();
+        OptionalLong takenPillarsFingerprint = OptionalLong.empty();
+        if (pillars != null && (keep.isEmpty() || !pillarsFingerprint.equals(keep))) {
+            takenPillars = Optional.of(pillars);
+            takenPillarsFingerprint = pillarsFingerprint;
+            pillars = null;
+            pillarSeeds = List.of();
+            pillarsFingerprint = OptionalLong.empty();
+        }
+        if (taken.isEmpty() && takenPillars.isEmpty()) {
+            return SeedProfiles.StoredCrack.NONE;
+        }
+        taken.forEach(observation -> {
+            observations.remove(observation);
+            fingerprints.remove(observation);
+        });
+        computeWanted = false;
+        stopCrack();
+        stopped = null;
+        update();
+        save();
+        return new SeedProfiles.StoredCrack(taken, false, takenPillars, takenFingerprints, takenPillarsFingerprint);
+    }
+
+    /**
+     * Puts back Observations and pillars set aside (the Undo): those not recorded already, with their fingerprints,
+     * the pillars only if none are recorded. Saved to the Seed Profile; a computation running starts over with them.
+     */
+    public synchronized void restore(SeedProfiles.StoredCrack setAside) {
+        if (closed) {
+            return;
+        }
+        for (StructureObservation observation : setAside.observations()) {
+            if (observations.add(observation)) {
+                Long fingerprint = setAside.fingerprints().get(observation);
+                if (fingerprint != null) {
+                    fingerprints.put(observation, fingerprint);
+                }
+            }
+        }
+        if (pillars == null && setAside.pillars().isPresent()) {
+            setPillars(setAside.pillars().get());
+            pillarsFingerprint = setAside.pillarsFingerprint();
+        }
+        restartCrack();
+        save();
     }
 
     /**
@@ -149,13 +274,14 @@ public final class CrackSession implements AutoCloseable {
         if (!collects() || !observations.add(observation)) {
             return false;
         }
+        hashedSeed.ifPresent(fingerprint -> fingerprints.put(observation, fingerprint));
         if (observations.size() == 1) {
             milestones.add(Milestone.FIRST_STRUCTURE);
         }
         if (!before && enoughBits()) {
             milestones.add(Milestone.ENOUGH_BITS);
         }
-        if (crack != null) {
+        if (crack != null && used(observation)) {
             crack.observe(observation);
         }
         save();
@@ -172,6 +298,7 @@ public final class CrackSession implements AutoCloseable {
             return false;
         }
         setPillars(pillars);
+        pillarsFingerprint = hashedSeed;
         milestones.add(Milestone.PILLARS);
         if (!before && enoughBits()) {
             milestones.add(Milestone.ENOUGH_BITS);
@@ -188,10 +315,13 @@ public final class CrackSession implements AutoCloseable {
         return pillars != null;
     }
 
-    /** The Hashed Seed sent by the server. */
+    /** The Hashed Seed sent by the server: also the World Fingerprint of the Observations made from now on. */
     public synchronized void hashedSeed(long hashedSeed) {
+        boolean worldChanged = this.hashedSeed.isPresent() && this.hashedSeed.getAsLong() != hashedSeed;
         this.hashedSeed = OptionalLong.of(hashedSeed);
-        if (crack != null) {
+        if (worldChanged) {
+            restartCrack();
+        } else if (crack != null) {
             crack.hashedSeed(hashedSeed);
         }
     }
@@ -295,19 +425,22 @@ public final class CrackSession implements AutoCloseable {
         stopCrack();
         stopped = null;
         observations.clear();
+        fingerprints.clear();
         pillars = null;
         pillarSeeds = List.of();
+        pillarsFingerprint = OptionalLong.empty();
         update();
         save();
     }
 
     /** Where the Crack stands (never blocks on the computation). */
     public synchronized CrackStatus status() {
+        Set<StructureObservation> used = used();
         CrackProgress progress = crack != null ? crack.progress()
-            : stopped != null && stopped.observations() == observations.size() && stopped.pillarsSeen() == (pillars != null) ? stopped
+            : stopped != null && stopped.observations() == used.size() && stopped.pillarsSeen() == (usedPillars() != null) ? stopped
             : idleProgress();
         Map<StructureObservation.Kind, Integer> perKind = new EnumMap<>(StructureObservation.Kind.class);
-        observations.forEach(o -> perKind.merge(o.kind(), 1, Integer::sum));
+        used.forEach(o -> perKind.merge(o.kind(), 1, Integer::sum));
         CrackRequirements requirements = requirements();
         boolean computing = crack != null;
         return new CrackStatus(progress, Collections.unmodifiableMap(perKind), collects(), computing, requirements,
@@ -315,7 +448,39 @@ public final class CrackSession implements AutoCloseable {
     }
 
     private CrackRequirements requirements() {
-        return CrackRequirements.of(observations, pillars != null, pillarSeeds, hashedSeed.isPresent());
+        boolean pillarsUsed = usedPillars() != null;
+        return CrackRequirements.of(used(), pillarsUsed, pillarsUsed ? pillarSeeds : List.of(), hashedSeed.isPresent());
+    }
+
+    /** Whether the Crack counts Observations of {@code fingerprint}: the current world's, an unknown world's, or any. */
+    private boolean usedFingerprint(OptionalLong fingerprint) {
+        return !fingerprintsReliable || hashedSeed.isEmpty() || fingerprint.isEmpty() || fingerprint.equals(hashedSeed);
+    }
+
+    private boolean used(StructureObservation observation) {
+        return usedFingerprint(fingerprint(observation));
+    }
+
+    /** The Observations the Crack counts, in the order they were made. */
+    private Set<StructureObservation> used() {
+        Set<StructureObservation> used = new LinkedHashSet<>();
+        observations.stream().filter(this::used).forEach(used::add);
+        return used;
+    }
+
+    /** The pillars, if the Crack counts them. */
+    private @Nullable PillarObservation usedPillars() {
+        return pillars != null && usedFingerprint(pillarsFingerprint) ? pillars : null;
+    }
+
+    /** A computation running starts over on the Observations counted now. */
+    private void restartCrack() {
+        if (crack != null) {
+            crack.close();
+            crack = null;
+            stopped = null;
+        }
+        update();
     }
 
     /** Whether structures and pillars met are recorded now. */
@@ -380,9 +545,10 @@ public final class CrackSession implements AutoCloseable {
 
     private void startCrack() {
         crack = biomeCheck != null ? Crack.start(seedCandidates, workerThreads, biomeCheck) : Crack.start(seedCandidates, workerThreads);
-        observations.forEach(crack::observe);
-        if (pillars != null) {
-            crack.observe(pillars);
+        used().forEach(crack::observe);
+        PillarObservation counted = usedPillars();
+        if (counted != null) {
+            crack.observe(counted);
         }
         hashedSeed.ifPresent(crack::hashedSeed);
     }
@@ -398,8 +564,10 @@ public final class CrackSession implements AutoCloseable {
 
     /** The progress while no Crack runs: what the Observations give, nothing computed. */
     private CrackProgress idleProgress() {
-        return new CrackProgress(CrackState.NEED_MORE_DATA, CrackProgress.liftingBits(observations),
-            CrackProgress.filterBits(observations), observations.size(), 0, 0, pillars != null, pillarSeeds);
+        Set<StructureObservation> used = used();
+        boolean pillarsUsed = usedPillars() != null;
+        return new CrackProgress(CrackState.NEED_MORE_DATA, CrackProgress.liftingBits(used),
+            CrackProgress.filterBits(used), used.size(), 0, 0, pillarsUsed, pillarsUsed ? pillarSeeds : List.of());
     }
 
     private void setPillars(PillarObservation pillars) {
@@ -413,7 +581,7 @@ public final class CrackSession implements AutoCloseable {
 
     private void save() {
         SeedProfiles.StoredCrack snapshot = new SeedProfiles.StoredCrack(List.copyOf(observations), collecting,
-            Optional.ofNullable(pillars));
+            Optional.ofNullable(pillars), Map.copyOf(fingerprints), pillarsFingerprint);
         io.execute(() -> profiles.saveCrack(world, snapshot));
     }
 }

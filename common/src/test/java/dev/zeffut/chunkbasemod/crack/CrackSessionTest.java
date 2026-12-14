@@ -526,4 +526,35 @@ class CrackSessionTest {
         assertEquals(CrackState.FOUND, state(session), "the result stays shown once the seed is confirmed");
         assertEquals(List.of(List.of(SEED)), proposed);
     }
+
+    @Test
+    void eachObservationKeepsTheWorldFingerprintItWasMadeInAndTheCrackOnlyCountsTheCurrentWorlds() {
+        CrackSession session = collecting();
+        StructureObservation unknown = new StructureObservation(StructureObservation.Kind.DESERT_PYRAMID, 12, -40);
+        StructureObservation first = new StructureObservation(StructureObservation.Kind.IGLOO, 3, 4);
+        StructureObservation second = new StructureObservation(StructureObservation.Kind.SHIPWRECK, 5, 6);
+        session.observe(unknown);
+        session.hashedSeed(111L);
+        session.observe(first);
+        session.hashedSeed(222L);
+        session.observe(second);
+
+        assertEquals(java.util.OptionalLong.empty(), session.fingerprint(unknown));
+        assertEquals(java.util.OptionalLong.of(111L), session.fingerprint(first));
+        assertEquals(Map.of(first, 111L, second, 222L), new SeedProfiles(dir).crack(SERVER).fingerprints());
+        assertEquals(List.of(unknown, second), session.usedObservations(), "the current world's and an unknown world's");
+        assertEquals(2, session.status().progress().observations());
+        assertTrue(session.spansWorlds());
+
+        session.fingerprintsReliable(false);
+        assertEquals(List.of(unknown, first, second), session.usedObservations(), "an unreliable Hashed Seed tells no world apart");
+
+        SeedProfiles.StoredCrack setAside = session.setAside(java.util.OptionalLong.of(222L));
+        assertEquals(List.of(unknown, first), setAside.observations());
+        assertEquals(List.of(second), session.observations());
+        assertFalse(session.spansWorlds());
+        session.restore(setAside);
+        assertEquals(java.util.Set.of(unknown, first, second), java.util.Set.copyOf(new SeedProfiles(dir).crack(SERVER).observations()));
+        assertEquals(java.util.OptionalLong.of(111L), session.fingerprint(first));
+    }
 }
