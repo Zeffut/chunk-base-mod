@@ -175,12 +175,8 @@ public final class SeedMapScreen extends Screen {
     /** Half the side of a Pin's hover box, in GUI pixels. */
     private static final int PIN_HALF = 7;
 
-    /**
-     * The maps opened for {@link #lastSeed}, one per dimension, reused while the World Seed does not change so their
-     * tiles stay cached between openings and dimension switches.
-     */
-    private static final Map<ResourceKey<Level>, SeedMap> lastMaps = new HashMap<>();
-    private static long lastSeed;
+    /** The maps of the World Seed shown, kept between openings and status changes of that seed. */
+    private static final OpenMaps OPEN_MAPS = new OpenMaps(SeedMap::open);
 
     private @Nullable SeedMap map;
     private ResourceKey<Level> dimension;
@@ -458,11 +454,7 @@ public final class SeedMapScreen extends Screen {
     public static SeedMapScreen open(Minecraft minecraft) {
         ResourceKey<Level> dimension = minecraft.player == null ? Level.OVERWORLD
             : PlayedDimension.of(minecraft.player.level()).filter(DIMENSIONS::contains).orElse(Level.OVERWORLD);
-        SeedStatus status = SeedSession.status();
-        if (!usable(status)) {
-            return new SeedMapScreen(null, dimension);
-        }
-        return new SeedMapScreen(mapFor(status.worldSeed().getAsLong(), dimension), dimension);
+        return new SeedMapScreen(OPEN_MAPS.mapFor(SeedSession.status(), dimension).orElse(null), dimension);
     }
 
     /**
@@ -470,28 +462,7 @@ public final class SeedMapScreen extends Screen {
      * {@code pins area} command, ticket 37); none without a usable World Seed or for a dimension without a map.
      */
     public static Optional<SeedMap> mapFor(ResourceKey<Level> dimension) {
-        SeedStatus status = SeedSession.status();
-        return usable(status) && DIMENSIONS.contains(dimension) ? Optional.of(mapFor(status.worldSeed().getAsLong(), dimension)) : Optional.empty();
-    }
-
-    /** The map of {@code dimension} for {@code worldSeed}, reused if already opened (and not failed). */
-    private static SeedMap mapFor(long worldSeed, ResourceKey<Level> dimension) {
-        if (worldSeed != lastSeed) {
-            lastMaps.clear();
-            lastSeed = worldSeed;
-        }
-        SeedMap map = lastMaps.get(dimension);
-        if (map == null || map.hasFailed()) {
-            map = SeedMap.open(worldSeed, dimension);
-            lastMaps.put(dimension, map);
-        }
-        return map;
-    }
-
-    /** A map is drawn for a Confirmed seed, and for a Candidate with a warning; never for a Rejected one. */
-    private static boolean usable(SeedStatus status) {
-        return status.worldSeed().isPresent()
-            && (status.state() == SeedState.CONFIRMED || status.state() == SeedState.CANDIDATE);
+        return DIMENSIONS.contains(dimension) ? OPEN_MAPS.mapFor(SeedSession.status(), dimension) : Optional.empty();
     }
 
     /**
@@ -551,7 +522,7 @@ public final class SeedMapScreen extends Screen {
             map.retainOnly(List.of());
             map.features(List.of(), Set.of());
             map.slimeChunks(List.of());
-            map = mapFor(map.worldSeed(), target);
+            map = OPEN_MAPS.mapFor(map.worldSeed(), target);
         }
         double scale = Level.OVERWORLD.equals(dimension) && Level.NETHER.equals(target) ? 1.0 / PortalLink.NETHER_SCALE
             : Level.NETHER.equals(dimension) && Level.OVERWORLD.equals(target) ? PortalLink.NETHER_SCALE : 1;
@@ -869,8 +840,8 @@ public final class SeedMapScreen extends Screen {
         }
         // The seed changed while the screen was open (typed, forgotten, rejected): show the right map or message.
         SeedStatus status = SeedSession.status();
-        boolean shown = map != null;
-        if (usable(status) != shown || shown && status.worldSeed().getAsLong() != map.worldSeed()) {
+        // Not for a status change of the same seed (Confirmed and Candidate alternating, ticket 41): the map stays.
+        if (OpenMaps.needsAnother(status, map)) {
             SeedMapScreen next = open(minecraft);
             next.showDimension(dimension);
             next.markedPoint = markedPoint;
