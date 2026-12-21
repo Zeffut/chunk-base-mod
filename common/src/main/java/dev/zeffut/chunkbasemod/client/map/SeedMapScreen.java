@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.client.map;
 
+import dev.zeffut.chunkbasemod.client.crack.PlayedDimension;
 import dev.zeffut.chunkbasemod.client.VersionedScreens;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.zeffut.chunkbasemod.SettingsStore;
@@ -292,7 +293,7 @@ public final class SeedMapScreen extends Screen {
         @Override
         public Optional<double[]> playerPosition() {
             LocalPlayer player = minecraft.player;
-            return player != null && dimension.equals(player.level().dimension())
+            return player != null && PlayedDimension.of(player.level()).filter(dimension::equals).isPresent()
                 ? Optional.of(new double[] {player.getX(), player.getZ()}) : Optional.empty();
         }
 
@@ -355,7 +356,7 @@ public final class SeedMapScreen extends Screen {
         @Override
         public Optional<double[]> player(ResourceKey<Level> dimension) {
             LocalPlayer player = minecraft.player;
-            return player != null && dimension.equals(player.level().dimension())
+            return player != null && PlayedDimension.of(player.level()).filter(dimension::equals).isPresent()
                 ? Optional.of(new double[] {player.getX(), player.getZ()}) : Optional.empty();
         }
 
@@ -453,8 +454,8 @@ public final class SeedMapScreen extends Screen {
      * when it has no map, e.g. a modded dimension), or explains why there is no seed.
      */
     public static SeedMapScreen open(Minecraft minecraft) {
-        ResourceKey<Level> dimension = minecraft.player != null && DIMENSIONS.contains(minecraft.player.level().dimension())
-            ? minecraft.player.level().dimension() : Level.OVERWORLD;
+        ResourceKey<Level> dimension = minecraft.player == null ? Level.OVERWORLD
+            : PlayedDimension.of(minecraft.player.level()).filter(DIMENSIONS::contains).orElse(Level.OVERWORLD);
         SeedStatus status = SeedSession.status();
         if (!usable(status)) {
             return new SeedMapScreen(null, dimension);
@@ -1244,7 +1245,7 @@ public final class SeedMapScreen extends Screen {
     /** The player's dimension, if the Seed Map has one for it. */
     private Optional<ResourceKey<Level>> playerDimension() {
         LocalPlayer player = minecraft.player;
-        return player == null ? Optional.empty() : Optional.of(player.level().dimension()).filter(DIMENSIONS::contains);
+        return player == null ? Optional.empty() : PlayedDimension.of(player.level()).filter(DIMENSIONS::contains);
     }
 
     /**
@@ -1844,7 +1845,7 @@ public final class SeedMapScreen extends Screen {
 
     private void drawPlayer(GuiGraphicsExtractor graphics) {
         LocalPlayer player = minecraft.player;
-        if (player == null || !dimension.equals(player.level().dimension())) {
+        if (player == null || !PlayedDimension.of(player.level()).filter(dimension::equals).isPresent()) {
             return;
         }
         float x = (float) camera.screenX(player.getX(), width);
@@ -2061,7 +2062,7 @@ public final class SeedMapScreen extends Screen {
             });
         }
         LocalPlayer player = minecraft.player;
-        if (player != null && !dimension.equals(player.level().dimension())) {
+        if (player != null && !PlayedDimension.of(player.level()).filter(dimension::equals).isPresent()) {
             lines.add(entry(StatusPanel.Kind.DETAIL, Component.translatable("screen.chunkbasemod.player_elsewhere"), TEXT_DIM));
         }
         if (featureView != null && featureView.waiting() > 0) {
@@ -2167,7 +2168,7 @@ public final class SeedMapScreen extends Screen {
     /** "Village (plains): X -268  Z 349, 391 blocks from you" (without the distance when the player is elsewhere). */
     private Component selectedText(Feature feature) {
         LocalPlayer player = minecraft.player;
-        if (player != null && dimension.equals(player.level().dimension())) {
+        if (player != null && PlayedDimension.of(player.level()).filter(dimension::equals).isPresent()) {
             long distance = Math.round(Math.hypot(feature.blockX() + 0.5 - player.getX(), feature.blockZ() + 0.5 - player.getZ()));
             return Component.translatable("screen.chunkbasemod.selected.player", featureTitle(feature), feature.blockX(), feature.blockZ(), distance);
         }

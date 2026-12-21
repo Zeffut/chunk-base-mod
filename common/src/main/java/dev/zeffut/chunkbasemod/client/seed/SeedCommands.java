@@ -210,7 +210,10 @@ public final class SeedCommands<S> {
             say(context.getSource(), Component.translatable("chunkbasemod.command.crack.not_running"));
             return 0;
         }
-        List<CrackStatusText.Line> lines = CrackStatusText.lines(crack.get().status());
+        List<CrackStatusText.Line> lines = new java.util.ArrayList<>(CrackStatusText.lines(crack.get().status()));
+        if (SeedSession.blocksHidden()) {
+            lines.add(CrackStatusText.hiddenBlocks());
+        }
         for (int i = 0; i < lines.size(); i++) {
             if (i == 0) {
                 say(context.getSource(), lines.get(i).text());

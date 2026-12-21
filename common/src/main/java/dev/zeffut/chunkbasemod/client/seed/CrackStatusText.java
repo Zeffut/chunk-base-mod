@@ -173,6 +173,14 @@ public final class CrackStatusText {
             : Component.translatable("chunkbasemod.crack.found", list(status.perKind())), SeedStatusText.NEUTRAL_COLOUR);
     }
 
+    /**
+     * Said when the server visibly hides blocks until the player sees them (AntiPie, ticket 40): the structures are
+     * still recognised, and which ones to visit.
+     */
+    public static Line hiddenBlocks() {
+        return new Line(Component.translatable("chunkbasemod.crack.hidden_blocks"), SeedStatusText.NEUTRAL_COLOUR);
+    }
+
     /** What to do next, in its colour. */
     public static Line hint(CrackStatus status) {
         return new Line(Component.translatable("chunkbasemod.crack.hint." + status.hint().name().toLowerCase(Locale.ROOT)),
