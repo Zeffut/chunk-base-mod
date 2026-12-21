@@ -21,6 +21,10 @@ Client only: put the jar in your `mods` folder, nothing on the server. Java 25.
 
 The seed map uses the worldgen of the Minecraft version it runs in, so each jar shows what that version generates.
 
+Works alongside performance mods such as ModernFix: the seed map computes the stronghold rings itself rather than
+through the game's lazy structure setup, which ModernFix's stronghold cache breaks outside a server (through it, the
+map showed no stronghold and used more and more memory, until the whole game lagged).
+
 ## Build
 
 Java 25. One build targets one Minecraft version, picked with `-Pmc=<minecraft>` (26.3 by default); the versions of each

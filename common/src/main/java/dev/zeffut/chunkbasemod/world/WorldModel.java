@@ -320,18 +320,50 @@ public final class WorldModel {
      * The chunks where the 128 strongholds start, in the game's ring order (the 3 of the first ring, then the 6 of
      * the second...): the stronghold set's concentric rings, each position moved to a nearby preferred biome, as the
      * game computes them once per world ({@code ChunkGeneratorStructureState#getRingPositionsFor}, which
-     * {@code /locate} and chunk generation use). The first call takes about 100 ms on the game's background
-     * executor, then the list is kept; call it off the render thread.
+     * {@code /locate} and chunk generation use). Computed by {@link StrongholdRings} on the first call (under a
+     * second on one thread), then kept; call it off the render thread.
+     *
+     * <p>Never through the game's structure state: its lazy generation breaks with some mods and then runs again at
+     * every call, growing without end (ticket 41). Nothing in the World Model triggers it.
      */
     public List<ChunkPos> strongholdChunks() {
         synchronized (this) {
             if (strongholdChunks == null) {
                 Holder<StructureSet> set = featureSets.get(FeatureKind.STRONGHOLD);
-                List<ChunkPos> positions = set != null && set.value().placement() instanceof ConcentricRingsStructurePlacement rings
-                    ? structureState.getRingPositionsFor(rings) : null;
-                strongholdChunks = positions != null ? List.copyOf(positions) : List.of();
+                strongholdChunks = set != null && set.value().placement() instanceof ConcentricRingsStructurePlacement rings
+                    ? StrongholdRings.positions(rings, worldSeed, biomeSource, randomState) : List.of();
             }
             return strongholdChunks;
+        }
+    }
+
+    /**
+     * The stronghold chunks as the game's own structure state computes them, through the lazy generation the World
+     * Model avoids (tests compare {@link #strongholdChunks()} with it). Builds a state of its own each call.
+     */
+    List<ChunkPos> vanillaStrongholdChunks() {
+        Holder<StructureSet> set = featureSets.get(FeatureKind.STRONGHOLD);
+        if (set == null || !(set.value().placement() instanceof ConcentricRingsStructurePlacement rings)) {
+            return List.of();
+        }
+        ChunkGeneratorStructureState fresh = generator.createState(registries.lookupOrThrow(Registries.STRUCTURE_SET), randomState, worldSeed);
+        List<ChunkPos> positions = fresh.getRingPositionsFor(rings);
+        return positions == null ? List.of() : List.copyOf(positions);
+    }
+
+    /**
+     * True if the lazy generation of the model's structure state ever ran (it must not: ticket 41); read from the
+     * game's private fields (tests).
+     */
+    boolean structureStateGenerated() {
+        try {
+            var generated = ChunkGeneratorStructureState.class.getDeclaredField("hasGeneratedPositions");
+            var placements = ChunkGeneratorStructureState.class.getDeclaredField("placementsForStructure");
+            generated.setAccessible(true);
+            placements.setAccessible(true);
+            return generated.getBoolean(structureState) || !((Map<?, ?>) placements.get(structureState)).isEmpty();
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("ChunkGeneratorStructureState changed", e);
         }
     }
 

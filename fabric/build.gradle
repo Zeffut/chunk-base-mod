@@ -142,8 +142,12 @@ tasks.matching { it.name == 'runClient' }.configureEach {
 // JourneyMap joins the client GameTests, unless `-PwithoutJourneyMap` (to check that Chunk Base Mod works without it).
 // Client GameTest windows are created hidden (HiddenTestWindowMixin): a run never shows on screen, takes the focus or
 // wakes sleeping monitors. `-PshowTestWindow` keeps the window visible, to watch a run.
+// `-PclientGameTestJfr=<file.jfr>` records the run with Java Flight Recorder (frame times, ticket 41).
 tasks.matching { it.name in ['runClientGameTest', 'runXaeroClientGameTest'] }.configureEach {
     systemProperty('chunkbasemod.gametest.hiddenWindow', String.valueOf(!project.hasProperty('showTestWindow')))
+    if (project.hasProperty('clientGameTestJfr')) {
+        jvmArgs("-XX:StartFlightRecording=filename=${project.property('clientGameTestJfr')},settings=profile")
+    }
 }
 tasks.matching { it.name == 'runClientGameTest' }.configureEach {
     if (!project.hasProperty('withoutJourneyMap')) {

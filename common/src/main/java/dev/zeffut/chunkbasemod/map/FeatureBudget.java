@@ -43,7 +43,27 @@ public final class FeatureBudget {
     public record Choice(List<FeatureKind> asked, Set<FeatureKind> tooDense) {
     }
 
+    /**
+     * What a view asks for: the {@link Choice} of kinds, and the regions of the view (nearest its centre first) when
+     * some kind is asked, none otherwise.
+     */
+    public record View(Choice choice, List<FeatureRegion> regions) {
+    }
+
     private FeatureBudget() {
+    }
+
+    /**
+     * The kinds of {@code shown} the view of the block rectangle [minX, maxX) x [minZ, maxZ) asks for at
+     * {@code blocksPerPixel}, with its regions. The regions are counted first and listed only when some kind is
+     * asked, so at most {@link #PAIRS} of them: far out, a view holds millions, and listing and sorting them every
+     * frame froze the game (ticket 41).
+     */
+    public static View view(Collection<FeatureKind> shown, double blocksPerPixel, double minX, double minZ, double maxX, double maxZ) {
+        long count = FeatureRegion.count(minX, minZ, maxX, maxZ);
+        Choice choice = choose(shown, blocksPerPixel, (int) Math.min(count, Integer.MAX_VALUE));
+        List<FeatureRegion> regions = choice.asked().isEmpty() ? List.of() : FeatureRegion.covering(minX, minZ, maxX, maxZ);
+        return new View(choice, regions);
     }
 
     /** True if the icons of {@code kind} are far enough apart at {@code blocksPerPixel} to be drawn at all. */

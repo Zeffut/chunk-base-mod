@@ -94,4 +94,38 @@ class FeatureBudgetTest {
         assertTrue(FeatureBudget.coverage(regions.subList(0, 1024), -15_000, -12_950, 15_000, 12_950) < 0.4,
             "the old cap covered a disc: " + FeatureBudget.coverage(regions.subList(0, 1024), -15_000, -12_950, 15_000, 12_950));
     }
+
+    @Test
+    void aViewAsksForTheRegionsOfTheKindsItDraws_nearestTheCentreFirst() {
+        FeatureBudget.View view = FeatureBudget.view(OVERWORLD_DEFAULTS, 29.1, -15_000, -12_950, 15_000, 12_950);
+
+        List<FeatureRegion> all = FeatureRegion.covering(-15_000, -12_950, 15_000, 12_950);
+        assertEquals(FeatureBudget.choose(OVERWORLD_DEFAULTS, 29.1, all.size()), view.choice());
+        assertEquals(all, view.regions());
+    }
+
+    @Test
+    void aViewDrawingNoKindAsksForNoRegion() {
+        // Ticket 41: the widest zoom of a 1920 x 1080 window at GUI scale 1, 983 040 x 552 960 blocks, about 2 million
+        // regions. No kind is drawn this far out; listing and sorting the regions anyway took 400 ms of every frame.
+        double halfX = 1920 * MapCamera.MAX_BLOCKS_PER_PIXEL / 2, halfZ = 1080 * MapCamera.MAX_BLOCKS_PER_PIXEL / 2;
+        long start = System.nanoTime();
+        FeatureBudget.View view = FeatureBudget.view(OVERWORLD_DEFAULTS, MapCamera.MAX_BLOCKS_PER_PIXEL, -halfX, -halfZ, halfX, halfZ);
+        long nanos = System.nanoTime() - start;
+
+        assertEquals(List.of(), view.choice().asked());
+        assertEquals(OVERWORLD_DEFAULTS, view.choice().tooDense());
+        assertEquals(List.of(), view.regions());
+        assertTrue(nanos < 5_000_000, "decided without listing the regions: " + nanos / 1e6 + " ms");
+    }
+
+    @Test
+    void aViewWithTooManyRegionsForAnyKindAsksForNoRegion() {
+        // Close enough for strongholds to be spaced out, but more regions than a frame's work for even one kind.
+        double half = Math.sqrt(FeatureBudget.PAIRS + 1.0) * FeatureRegion.BLOCK_SPAN / 2 + FeatureRegion.BLOCK_SPAN;
+        FeatureBudget.View view = FeatureBudget.view(Set.of(FeatureKind.STRONGHOLD), 30, -half, -half, half, half);
+
+        assertEquals(List.of(), view.choice().asked());
+        assertEquals(List.of(), view.regions());
+    }
 }

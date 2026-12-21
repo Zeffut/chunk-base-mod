@@ -11,7 +11,9 @@
         "HiddenTestWindowShowMixin",
         "IntegratedServerHaltMixin",
         "SpoofedHashedSeedMixin",
-        "ChatLogMixin"
+        "ChatLogMixin",
+        "FrameTimesMixin",
+        "SeedMapFrameTimesMixin"
     ],
     "injectors": {
         "defaultRequire": 1
