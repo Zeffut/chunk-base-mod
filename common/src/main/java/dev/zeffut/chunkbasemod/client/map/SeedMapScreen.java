@@ -265,6 +265,8 @@ public final class SeedMapScreen extends Screen {
     /** Nanoseconds spent asking for and drawing the Features, over the last {@link #TIMED_FRAMES} frames. */
     private final long[] featureNanos = new long[TIMED_FRAMES];
     private int timedFrames;
+    /** Tiles of the last frame drawn as pending (not computed or not uploaded yet), and drawn at all. */
+    private int pendingTiles, drawnTiles;
     private SeedMap.@Nullable SlimeChunkView slimeChunkView;
     /** True while a left-button drag that started on the map (not on a widget) pans it. */
     private boolean panning;
@@ -600,6 +602,11 @@ public final class SeedMapScreen extends Screen {
     /** The Features of the last frame and how far their computation is, if any were asked for (tests and tooling). */
     public SeedMap.@Nullable FeatureView featureView() {
         return featureView;
+    }
+
+    /** Biome tiles of the last frame still drawn as pending, {pending, all}; zeros without biome Layer (tests and tooling). */
+    public int[] pendingTiles() {
+        return new int[] {pendingTiles, drawnTiles};
     }
 
     /** The slime chunks of the last frame, if the Layer is shown and the zoom close enough (tests and tooling). */
@@ -1295,9 +1302,11 @@ public final class SeedMapScreen extends Screen {
         }
         // A margin of half an icon, so icons of Features just off screen still show their visible half.
         double margin = FEATURE_ICON / 2.0 * blocksPerPixel;
-        List<FeatureRegion> regions = shown.isEmpty() ? List.of() : FeatureRegion.covering(camera.blockX(0, width) - margin,
+        // Regions are listed only for the kinds drawn: far out there are millions of them (ticket 41).
+        FeatureBudget.View view = FeatureBudget.view(shown, blocksPerPixel, camera.blockX(0, width) - margin,
             camera.blockZ(0, height) - margin, camera.blockX(width, width) + margin, camera.blockZ(height, height) + margin);
-        FeatureBudget.Choice choice = FeatureBudget.choose(shown, blocksPerPixel, regions.size());
+        List<FeatureRegion> regions = view.regions();
+        FeatureBudget.Choice choice = view.choice();
         tooDenseKinds.addAll(choice.tooDense());
         askedKinds = choice.asked();
         if (askedKinds.isEmpty()) {
@@ -1506,6 +1515,8 @@ public final class SeedMapScreen extends Screen {
             camera.blockX(width, width), camera.blockZ(height, height), sampleStep);
         map.retainOnly(visible);
         textures.beginFrame();
+        drawnTiles = visible.size();
+        pendingTiles = 0;
         BiomePalette palette = settings().get().palette();
         Set<ResourceKey<Biome>> highlighted = toolbar.highlighted();
         for (TileKey key : visible) {
@@ -1520,6 +1531,7 @@ public final class SeedMapScreen extends Screen {
                 graphics.blit(texture.getTextureView(), texture.getSampler(), x0, y0, x1, y1, 0, 1, 0, 1);
             } else {
                 graphics.fill(x0, y0, x1, y1, PENDING_TILE);
+                pendingTiles++;
             }
         }
         textures.endFrame();
