@@ -1,9 +1,11 @@
 package dev.zeffut.chunkbasemod.world;
 
 import java.util.HashMap;
+import com.mojang.datafixers.util.Pair;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderGetter;
 import net.minecraft.core.HolderLookup;
@@ -18,6 +20,7 @@ import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.repository.ServerPacksSource;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.tags.TagLoader;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
@@ -177,5 +180,14 @@ final class VersionedWorldgen {
     /** The chunk of the world spawn: the climate's spawn search, as MinecraftServer#setInitialSpawn starts from. */
     static ChunkPos worldSpawnChunk(ChunkGeneratorStructureState structureState, RandomState randomState) {
         return ChunkPos.containing(randomState.sampler().findSpawnPosition());
+    }
+
+    /**
+     * The game's horizontal biome search from ({@code x}, {@code y}, {@code z}) within {@code radius} blocks, as the
+     * stronghold rings use it ({@code ChunkGeneratorStructureState#generateRingPositions}).
+     */
+    static Pair<BlockPos, Holder<Biome>> findBiomeHorizontal(BiomeSource biomeSource, int x, int y, int z, int radius,
+                                                            Predicate<Holder<Biome>> allowed, RandomSource random, RandomState randomState) {
+        return biomeSource.findBiomeHorizontal(x, y, z, radius, allowed, random, randomState.sampler());
     }
 }
