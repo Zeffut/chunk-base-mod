@@ -59,7 +59,11 @@ public final class SeedMap {
     /** Slime chunk regions kept in memory (a 128-byte bit set each). */
     static final int SLIME_CAPACITY = 4096;
 
-    private static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 2, 1, 4);
+    /**
+     * Threads of each worker pool of the view (tiles and estimates; exact checks): a quarter of the processors, so both
+     * busy together leave at least half of them to the game (ticket 41; 4 each from 16 processors up).
+     */
+    private static final int THREADS = Math.clamp(Runtime.getRuntime().availableProcessors() / 4, 1, 4);
     /** Biome tiles, then Feature estimates: both fast, so the view fills quickly. */
     private static final ExecutorService WORKERS = TileCache.newWorkerPool(THREADS);
     /** Exact Feature checks: slower, kept apart so they never hold up tiles and estimates. */
