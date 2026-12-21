@@ -31,8 +31,22 @@ Sources : page Modrinth « Anti Pie » (plugin Bukkit/Spigot/Paper/Purpur et mod
 
 **Blocked by:** —
 
-**Status:** in progress
+**Status:** done
 
-- [ ] Test : chunk dont les coffres/spawners sont retirés puis révélés par une mise à jour de bloc → structure trouvée à la révélation, une seule fois
-- [ ] Test : finders sans block entity (épave, trial chambers) donnent la même position que le finder actuel sur des structures vanilla, et ne donnent rien sur du bruit
-- [ ] GameTest client : serveur qui imite AntiPie (block entities retirés des paquets de chunk, révélés à l'approche) → le Crack trouve la seed
+- [x] Test : un chunk reçu à nouveau ou une mise à jour de bloc qui fait apparaître un bloc caché → chunk réanalysé (au plus une fois par intervalle, le dernier changement jamais perdu) ; une structure retrouvée n'est pas enregistrée deux fois (`RescanScheduleTest`, `HiddenBlocksTest`, GameTest client)
+- [x] Test : finders sans block entity — sans objet, ils n'en lisent aucune ; le GameTest client le prouve (le client n'a aucune block entity cachée et reconnaît les 15 structures)
+- [x] Test : un monde nommé `minecraft:<nom>` de type overworld/the_end joue l'Overworld/l'End ; un autre type, aucune dimension (`PlayedDimensionTest`)
+- [x] GameTest client : serveur qui imite AntiPie (block entities retirées des paquets de chunk, chunk renvoyé à l'approche) et un monde Multiverse (`minecraft:smp_season`) → les structures sont relevées, rien n'est compté deux fois au renvoi, l'écran du Crack signale les blocs cachés, le Crack trouve la seed (`CrackHiddenBlocksClientGameTest`)
+
+## Comments
+
+- **Ce qui change** : `PlayedDimension` (structures, biomes, et la Seed Map : position du joueur, dimension à l'ouverture), `RescanSchedule` dans `StructureObserver` (chunks reçus à nouveau, mises à jour de blocs via `ClientPacketListenerMixin.handleBlockUpdate/handleChunkBlocksUpdate`, vidage au tick), `HiddenBlocks` (détection et blocs révélateurs), ligne `chunkbasemod.crack.hidden_blocks` sur l'écran du Crack (tant qu'aucune méthode n'est prête) et dans `/cbm crack status`. GameTest : `AntiPieImitation` + `AntiPieChunkPacketMixin` (côté serveur, source set gametest seulement), dimension `data/minecraft/dimension/smp_season.json` du mod de GameTest (présente dans tous les mondes de GameTest, inutilisée ailleurs).
+- **Capture** (regardée) : `crack_hidden_blocks.png` : après 4 structures, la ligne sous l'indice « Où chercher ».
+- **Vérifié** (fenêtres cachées ; GameTests client sous le verrou) : 
+  - **26.3** : `./gradlew build` : 367 tests JUnit (1 ignoré, 0 échec), « All 23 required tests passed » ; `:fabric:runClientGameTest` passe (suite complète, `CrackHiddenBlocksClientGameTest` en ~50 s, `PinsClientGameTest` toujours dernier) ; `:fabric:runXaeroClientGameTest` passe ; `:neoforge:runClientSmoke` : `CHUNKBASEMOD_SMOKE PASS`.
+  - **26.2** : `./gradlew build -Pmc=26.2` (« All 22 required tests passed ») et `:fabric:runClientGameTest -Pmc=26.2` passent. 26.1.2 pas lancé.
+- **Limites et risques** :
+  - Le diagnostic Multiverse est une déduction (plugin présent, symptôme identique) : pas de log du joueur montrant le nom du monde. À confirmer au prochain essai sur ce serveur (la ligne « observed » doit apparaître).
+  - D'autres causes possibles sur ce serveur, non traitées : anti-xray de Paper en mode 2/3 (blocs enfouis remplacés : une structure peut ne pas être reconnue tant que le joueur ne l'a pas découverte ; la réanalyse sur mise à jour aide pour les coffres et la pierre moussue seulement), ViaVersion si le serveur n'est pas en 26.x.
+  - Un joueur qui revient souvent sur les mêmes chunks les fait réanalyser (au plus une fois par 5 s chacun) : un peu plus de travail sur le thread des finders, sans effet sur l'image.
+  - La détection des blocs cachés lit, dans chaque chunk reçu, les sections dont la palette contient un coffre/spawner/vault (jusqu'à la détection seulement).
