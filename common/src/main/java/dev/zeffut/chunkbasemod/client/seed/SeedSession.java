@@ -206,15 +206,25 @@ public final class SeedSession {
             @Override
             public Iterable<BlockPos> candidates(java.util.function.Predicate<BlockState> wanted) {
                 LevelChunkSection[] sections = chunk.getSections();
+                java.util.List<BlockPos> positions = new java.util.ArrayList<>();
                 int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
-                return () -> java.util.stream.IntStream.range(0, sections.length)
-                    .filter(i -> !sections[i].hasOnlyAir() && sections[i].maybeHas(wanted))
-                    .boxed()
-                    .flatMap(i -> {
-                        int minY = chunk.getSectionYFromSectionIndex(i) << 4;
-                        return BlockPos.betweenClosedStream(minX, minY, minZ, minX + 15, minY + 15, minZ + 15);
-                    })
-                    .iterator();
+                for (int i = 0; i < sections.length; i++) {
+                    if (sections[i].hasOnlyAir() || !sections[i].maybeHas(wanted)) {
+                        continue;
+                    }
+                    int minY = chunk.getSectionYFromSectionIndex(i) << 4;
+                    // Only the blocks matching, so few positions are kept (immutable: the loop's position is reused).
+                    for (int y = 0; y < 16; y++) {
+                        for (int z = 0; z < 16; z++) {
+                            for (int x = 0; x < 16; x++) {
+                                if (wanted.test(sections[i].getBlockState(x, y, z))) {
+                                    positions.add(new BlockPos(minX + x, minY + y, minZ + z));
+                                }
+                            }
+                        }
+                    }
+                }
+                return positions;
             }
 
             @Override

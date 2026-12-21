@@ -30,6 +30,13 @@ _Avoid_: brute force (ce n'en est qu'une étape), seed finding
 **Observation**:
 Un fait relevé dans le monde joué (position d'une structure, biome à une position, hashed seed…) qui contraint les Seed Candidates.
 
+**Played Dimension**:
+La dimension vanilla (Overworld, Nether, End) que joue un niveau, d'après son type de dimension et non son nom : un monde Multiverse nommé `minecraft:<nom>` de type `overworld` joue l'Overworld ; les Observations y sont relevées (ticket 40).
+_Avoid_: dimension (seul, ambigu entre nom du niveau et type)
+
+**Hidden Blocks**:
+Ce qu'un serveur garde du client tant que le joueur ne les voit pas : block entities des coffres, spawners, vaults (AntiPie), ou blocs remplacés (anti-xray). Leur révélation relance la recherche de structures du chunk ; l'écran du Crack le signale (ticket 40).
+
 **Seed Source**:
 L'origine d'une World Seed connue : monde solo, saisie manuelle, Crack intégré, ou mod tiers de crack.
 

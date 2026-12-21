@@ -267,8 +267,12 @@ public class CrackClientGameTest implements FabricClientGameTest {
      * kinds interleaved so that every visit adds bits; on the server thread.
      */
     static List<Target> liftingStarts(MinecraftServer server) {
-        ServerLevel level = server.overworld();
-        Registry<StructureSet> sets = server.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET);
+        return liftingStarts(server.overworld());
+    }
+
+    /** {@link #liftingStarts(MinecraftServer)} in {@code level}, a level generated like the Overworld. */
+    static List<Target> liftingStarts(ServerLevel level) {
+        Registry<StructureSet> sets = level.registryAccess().lookupOrThrow(Registries.STRUCTURE_SET);
         Map<StructureObservation.Kind, List<Target>> perKind = new EnumMap<>(StructureObservation.Kind.class);
         for (Map.Entry<StructureObservation.Kind, net.minecraft.resources.ResourceKey<StructureSet>> set
             : StructureFindersGameTest.SETS.entrySet()) {
@@ -317,8 +321,13 @@ public class CrackClientGameTest implements FabricClientGameTest {
 
     /** The Observations that name no structure the server started of that kind in that chunk. */
     static List<StructureObservation> notStarted(MinecraftServer server, List<StructureObservation> observations) {
+        return notStarted(server.overworld(), observations);
+    }
+
+    /** {@link #notStarted(MinecraftServer, List)} in {@code level}. */
+    static List<StructureObservation> notStarted(ServerLevel level, List<StructureObservation> observations) {
         Set<StructureObservation> real = observations.stream()
-            .flatMap(o -> starts(server.overworld(), new ChunkPos(o.chunkX(), o.chunkZ())).stream().map(Target::observation))
+            .flatMap(o -> starts(level, new ChunkPos(o.chunkX(), o.chunkZ())).stream().map(Target::observation))
             .collect(Collectors.toSet());
         return observations.stream().filter(o -> !real.contains(o)).sorted(Comparator.comparing(StructureObservation::toString)).toList();
     }
