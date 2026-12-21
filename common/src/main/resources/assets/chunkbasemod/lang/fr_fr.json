@@ -78,6 +78,7 @@
   "chunkbasemod.crack.hint.find_biomes": "L'empreinte de la seed du serveur manque ou est fausse, ce sont donc les biomes vus qui donnent la seed du monde : explorez l'Overworld pour voir des biomes plus variés.",
   "chunkbasemod.crack.hint.biome_check": "Vérification des seeds possibles avec les biomes vus (l'empreinte de la seed du serveur manque ou est fausse), continuez à jouer.",
   "chunkbasemod.crack.hint.computing": "Calcul en arrière-plan, continuez à jouer.",
+  "chunkbasemod.crack.hidden_blocks": "Ce serveur cache les coffres et les spawners tant que vous ne les voyez pas ; le cracker de seed reconnaît quand même les structures à leurs autres blocs. Visitez des temples du désert, des temples de la jungle, des cabanes de sorcière, des igloos, des épaves ou des monuments océaniques.",
   "chunkbasemod.crack.hint.reset": "Aucune seed du monde ne convient : une structure a sans doute été mal lue, ou vient d'un autre monde. Ne gardez que les structures de ce monde, ou effacez tout pour recommencer.",
   "chunkbasemod.crack.hint.done": "Trouvée : vérification auprès du serveur avant d'afficher la carte.",
   "chunkbasemod.crack.milestone.first_structure": "Cracker de seed : première structure relevée (%s). Continuez à explorer.",

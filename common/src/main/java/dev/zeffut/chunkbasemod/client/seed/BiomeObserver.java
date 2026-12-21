@@ -1,5 +1,6 @@
 package dev.zeffut.chunkbasemod.client.seed;
 
+import dev.zeffut.chunkbasemod.client.crack.PlayedDimension;
 import dev.zeffut.chunkbasemod.seed.SeedResolution;
 import dev.zeffut.chunkbasemod.seed.SeedState;
 import java.util.HashSet;
@@ -12,7 +13,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.QuartPos;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -51,7 +51,7 @@ public final class BiomeObserver {
         }
         ClientLevel level = minecraft.level;
         LocalPlayer player = minecraft.player;
-        if (level == null || player == null || !Level.OVERWORLD.equals(level.dimension())
+        if (level == null || player == null || !PlayedDimension.overworld(level)
             || sampled.size() >= SeedResolution.MAX_BIOMES && resolution.status().state() == SeedState.CONFIRMED
             || ++ticks % INTERVAL_TICKS != 0) {
             return;

@@ -35,11 +35,8 @@ public final class HiddenBlocks {
     /** What {@link #missingBlockEntity(ChunkView)} reads of a received chunk. */
     public interface ChunkView {
 
-        /** False only if no block of the chunk can match {@code wanted} (its palettes do not hold one). */
-        boolean mayHold(Predicate<BlockState> wanted);
-
-        /** The positions to look at. */
-        Iterable<BlockPos> positions();
+        /** The positions of the parts of the chunk that may hold a block matching {@code wanted} (by their palettes). */
+        Iterable<BlockPos> candidates(Predicate<BlockState> wanted);
 
         BlockState state(BlockPos pos);
 
@@ -54,10 +51,7 @@ public final class HiddenBlocks {
     /** Whether the chunk holds a chest, spawner or vault (...) without its block entity. */
     public static boolean missingBlockEntity(ChunkView chunk) {
         Predicate<BlockState> withBlockEntity = state -> WITH_BLOCK_ENTITY.contains(state.getBlock());
-        if (!chunk.mayHold(withBlockEntity)) {
-            return false;
-        }
-        for (BlockPos pos : chunk.positions()) {
+        for (BlockPos pos : chunk.candidates(withBlockEntity)) {
             if (withBlockEntity.test(chunk.state(pos)) && !chunk.hasBlockEntity(pos)) {
                 return true;
             }

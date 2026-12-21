@@ -7,6 +7,7 @@ import dev.zeffut.chunkbasemod.SettingsStore;
 import dev.zeffut.chunkbasemod.crack.CrackSession;
 import dev.zeffut.chunkbasemod.crack.PillarObservation;
 import dev.zeffut.chunkbasemod.crack.StructureObservation;
+import dev.zeffut.chunkbasemod.client.crack.HiddenBlocks;
 import dev.zeffut.chunkbasemod.client.crack.StructureObserver;
 import dev.zeffut.chunkbasemod.client.map.SingleplayerSeed;
 import dev.zeffut.chunkbasemod.map.CompletedFeatures;
@@ -29,6 +30,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.ServerData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -66,6 +71,8 @@ public final class SeedSession {
     /** The Features seen in game in the world being played, opened on join; saved on the verifier thread. */
     private static volatile @Nullable ObservedFeatures observed;
     private static final StructureObserver STRUCTURES = new StructureObserver();
+    /** Whether the server keeps blocks from the client until the player sees them (ticket 40); on the client thread. */
+    private static final HiddenBlocks HIDDEN_BLOCKS = new HiddenBlocks();
     private static volatile @Nullable SeedResolution current;
     private static volatile @Nullable CrackSession crack;
     /** The World Fingerprint and Set-Aside Worlds of the server being played (ticket 39). */
@@ -96,6 +103,7 @@ public final class SeedSession {
     /** Called when the player leaves a world (the loader's disconnect event). */
     public static void disconnect() {
         JOIN_MESSAGES.left();
+        HIDDEN_BLOCKS.clear();
         current = null;
         pins = null;
         completed = null;
@@ -158,10 +166,67 @@ public final class SeedSession {
      * the world being played and for the Crack while it wants structures.
      */
     public static void chunkReceived(ClientLevel level, int chunkX, int chunkZ) {
-        CrackSession session = crack;
-        if (observed != null || session != null && wantsStructures(session)) {
+        if (wantsScans()) {
             STRUCTURES.chunkReceived(level, chunkX, chunkZ, SeedSession::structureFound, SeedSession::pillarsFound);
         }
+        if (crack != null && HIDDEN_BLOCKS.wantsChecks()) {
+            LevelChunk chunk = level.getChunkSource().getChunk(chunkX, chunkZ, false);
+            if (chunk != null) {
+                HIDDEN_BLOCKS.chunkChecked(HiddenBlocks.missingBlockEntity(view(chunk)));
+                if (HIDDEN_BLOCKS.serverHides()) {
+                    Constants.LOG.info("Chunk Base Mod: the server hides block entities (chests, spawners...) until they are seen");
+                }
+            }
+        }
+    }
+
+    /**
+     * Called on the client thread for every block a block update (single or of a section) sets: a block the server may
+     * have hidden, now shown, gets its chunk's structures looked for again (ticket 40).
+     */
+    public static void blockChanged(ClientLevel level, BlockPos pos, BlockState state) {
+        if (HiddenBlocks.reveals(state) && wantsScans()) {
+            STRUCTURES.blockRevealed(level, pos.getX() >> 4, pos.getZ() >> 4, SeedSession::structureFound, SeedSession::pillarsFound);
+        }
+    }
+
+    /** Structures are looked for, for the Observed Features of the world being played or for the Crack. */
+    private static boolean wantsScans() {
+        CrackSession session = crack;
+        return observed != null || session != null && wantsStructures(session);
+    }
+
+    /** Whether the server visibly hides blocks (chests, spawners...) until the player sees them (ticket 40). */
+    public static boolean blocksHidden() {
+        return HIDDEN_BLOCKS.serverHides();
+    }
+
+    private static HiddenBlocks.ChunkView view(LevelChunk chunk) {
+        return new HiddenBlocks.ChunkView() {
+            @Override
+            public Iterable<BlockPos> candidates(java.util.function.Predicate<BlockState> wanted) {
+                LevelChunkSection[] sections = chunk.getSections();
+                int minX = chunk.getPos().getMinBlockX(), minZ = chunk.getPos().getMinBlockZ();
+                return () -> java.util.stream.IntStream.range(0, sections.length)
+                    .filter(i -> !sections[i].hasOnlyAir() && sections[i].maybeHas(wanted))
+                    .boxed()
+                    .flatMap(i -> {
+                        int minY = chunk.getSectionYFromSectionIndex(i) << 4;
+                        return BlockPos.betweenClosedStream(minX, minY, minZ, minX + 15, minY + 15, minZ + 15);
+                    })
+                    .iterator();
+            }
+
+            @Override
+            public BlockState state(BlockPos pos) {
+                return chunk.getBlockState(pos);
+            }
+
+            @Override
+            public boolean hasBlockEntity(BlockPos pos) {
+                return chunk.getBlockEntities().containsKey(pos);
+            }
+        };
     }
 
     private static void structureFound(StructureObservation observation) {
@@ -285,6 +350,7 @@ public final class SeedSession {
         completed = CompletedFeatures.open(world, profiles);
         observed = ObservedFeatures.open(world, profiles, VERIFIER);
         closeCrack();
+        HIDDEN_BLOCKS.clear();
         if (singleplayer.isEmpty()) {
             openCrack(resolution);
         }
@@ -311,6 +377,9 @@ public final class SeedSession {
         if (resolution != null && minecraft.player != null) {
             JOIN_MESSAGES.tick(settings.get().joinMessage(), isSingleplayer(), resolution.status().state(), resolution.settled())
                 .ifPresent(kind -> minecraft.player.sendSystemMessage(JoinMessageText.of(kind)));
+        }
+        if (minecraft.level != null && wantsScans()) {
+            STRUCTURES.tick(minecraft.level, SeedSession::structureFound, SeedSession::pillarsFound);
         }
         WorldChange change = worldChange;
         if (change != null && minecraft.player != null) {

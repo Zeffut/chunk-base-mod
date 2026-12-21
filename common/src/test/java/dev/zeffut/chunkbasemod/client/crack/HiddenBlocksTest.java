@@ -47,13 +47,8 @@ class HiddenBlocksTest {
         final Set<BlockPos> blockEntities = new HashSet<>();
 
         @Override
-        public boolean mayHold(java.util.function.Predicate<BlockState> wanted) {
-            return blocks.values().stream().anyMatch(wanted);
-        }
-
-        @Override
-        public Iterable<BlockPos> positions() {
-            return blocks.keySet();
+        public Iterable<BlockPos> candidates(java.util.function.Predicate<BlockState> wanted) {
+            return blocks.values().stream().anyMatch(wanted) ? blocks.keySet() : java.util.List.of();
         }
 
         @Override

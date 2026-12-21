@@ -78,6 +78,7 @@
   "chunkbasemod.crack.hint.find_biomes": "The server's seed hash is missing or wrong, so the biomes you see tell the world seed instead: explore the Overworld to see more varied biomes.",
   "chunkbasemod.crack.hint.biome_check": "Checking the possible world seeds against the biomes you saw (the server's seed hash is missing or wrong), keep playing.",
   "chunkbasemod.crack.hint.computing": "Computing in the background, keep playing.",
+  "chunkbasemod.crack.hidden_blocks": "This server hides chests and spawners until you see them; the seed cracker still recognises structures by their other blocks. Visit desert pyramids, jungle temples, swamp huts, igloos, shipwrecks or ocean monuments.",
   "chunkbasemod.crack.hint.reset": "No world seed fits: a structure was likely misread, or comes from another world. Keep only this world's structures, or clear all to start over.",
   "chunkbasemod.crack.hint.done": "Found: checking it against the server before showing the map.",
   "chunkbasemod.crack.milestone.first_structure": "Seed cracker: first structure recorded (%s). Keep exploring.",

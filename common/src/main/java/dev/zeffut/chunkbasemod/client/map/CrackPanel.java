@@ -201,6 +201,9 @@ final class CrackPanel {
                 // While it computes, the progress bar below says what is going on.
                 y = centred(graphics, font, List.of(CrackStatusText.hint(status)), y + 2, width, draw);
             }
+            if (SeedSession.blocksHidden() && !status.requirements().met()) {
+                y = centred(graphics, font, List.of(CrackStatusText.hiddenBlocks()), y + 2, width, draw);
+            }
         }
         y = buttons(status, y + GAP, width, draw);
         y = failureButtons(session.get(), status, y, width, draw);
